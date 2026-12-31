@@ -121,7 +121,9 @@ export function parseSession(text: string): Session | null {
         ? 'sessions'
         : sidebar.panel === 'git'
           ? 'git'
-          : 'home'
+          : sidebar.panel === 'antigravity'
+            ? 'antigravity'
+            : 'home'
   const leftPanel: RailPanelId =
     dualRail.left.length === 0 || dualRail.left.includes(rawLeftPanel)
       ? rawLeftPanel

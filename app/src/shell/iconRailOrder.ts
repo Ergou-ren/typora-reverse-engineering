@@ -3,7 +3,7 @@
 // order & docking math so every normalization, cross-side move, reorder, and
 // hit-test edge case is unit-tested cleanly.
 
-export const DEFAULT_RAIL_ORDER = ['home', 'search', 'sessions', 'git'] as const
+export const DEFAULT_RAIL_ORDER = ['home', 'search', 'sessions', 'git', 'antigravity'] as const
 
 export type RailPanelId = (typeof DEFAULT_RAIL_ORDER)[number]
 export type SidebarPanelId = RailPanelId

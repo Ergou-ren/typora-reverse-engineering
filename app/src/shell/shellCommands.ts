@@ -65,6 +65,8 @@ export interface ShellCommandHooks {
   togglePalette?: () => void
   focusSearch?: () => void
   openSessionsPanel?: () => void
+  openAntigravityPanel?: () => void
+  newAntigravitySession?: () => void
   checkForUpdates?: () => void
 }
 
@@ -418,6 +420,32 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
     scope: 'global',
     run: () => {
       hooks.openSessionsPanel?.()
+      return true
+    },
+  })
+
+  registerCommand({
+    id: 'antigravity.openPanel',
+    title: 'Open Antigravity CLI Panel',
+    titleKey: 'cmd.antigravity.openPanel',
+    palette: true,
+    keywords: ['antigravity', 'agy', 'acp', 'ai', 'agent', 'sidebar'],
+    scope: 'global',
+    run: () => {
+      hooks.openAntigravityPanel?.()
+      return true
+    },
+  })
+
+  registerCommand({
+    id: 'antigravity.newSession',
+    title: 'Antigravity: New Session',
+    titleKey: 'cmd.antigravity.newSession',
+    palette: true,
+    keywords: ['antigravity', 'agy', 'acp', 'session', 'new', 'xinjian'],
+    scope: 'global',
+    run: () => {
+      hooks.newAntigravitySession?.()
       return true
     },
   })

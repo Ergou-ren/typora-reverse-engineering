@@ -1194,6 +1194,61 @@ const en: typeof zh = {
   'git.diff.largeDesc': 'This file exceeds the inline diff size limit. Open the file directly.',
   'git.diff.emptyTitle': 'No Text Changes',
   'git.diff.emptyDesc': 'This file has no text differences in the selected view.',
+
+  // ---- Antigravity CLI Panel Phase 1 (ADR 0025, Issue #332) ----
+  'sidebar.antigravity': 'Antigravity CLI',
+  'sidebar.antigravityPending': '{count} pending Antigravity approval(s)',
+  'cmd.antigravity.openPanel': 'Open Antigravity CLI Panel',
+  'cmd.antigravity.newSession': 'Antigravity: New Session',
+  'antigravity.title': 'Antigravity',
+  'antigravity.newSession': 'New Session',
+  'antigravity.disconnect': 'Disconnect',
+  'antigravity.sandboxOn': 'Sandbox: On',
+  'antigravity.empty.noWorkspaceTitle': 'Open a Workspace Folder First',
+  'antigravity.empty.noWorkspaceDesc':
+    'Antigravity CLI runs inside your granted workspace root with sandbox enabled.',
+  'antigravity.empty.openFolder': 'Open Workspace Folder',
+  'antigravity.empty.readyTitle': 'Connect Antigravity CLI',
+  'antigravity.empty.readyDesc':
+    'Reuses your local agy login over official agy acp --stdio --sandbox inside this workspace.',
+  'antigravity.empty.notInstalledTitle': 'Antigravity CLI (agy) Not Found',
+  'antigravity.empty.notInstalledDesc':
+    'Install and sign in to the official agy CLI locally, then click Re-detect to connect.',
+  'antigravity.empty.connectAction': 'Detect & Connect agy acp',
+  'antigravity.empty.connecting': 'Connecting to agy acp…',
+  'antigravity.empty.connectSub': 'Launch securely with --stdio --sandbox',
+  'antigravity.empty.loginAction': 'Sign in via Terminal (agy login)',
+  'antigravity.empty.loginSub':
+    'Open built-in terminal and copy agy login (zero credential storage)',
+  'antigravity.empty.copyInstallAction': 'Copy Official Install Command',
+  'antigravity.empty.copiedInstall': 'Install Command Copied',
+  'antigravity.empty.openTerminalAction': 'Open Terminal to Install or Sign In',
+  'antigravity.empty.openTerminalSub': 'Run the install command or agy login in Pica terminal',
+  'antigravity.empty.reprobe': 'Re-detect agy Environment',
+  'antigravity.empty.probing': 'Detecting agy…',
+  'antigravity.stream.welcomeHint':
+    'Connected to agy acp with sandbox enabled. Click “@ Current Doc” to attach the active file and selection lines, or ask anything.',
+  'antigravity.stream.thinking': 'Antigravity is responding…',
+  'antigravity.stream.viewDiff': 'View Diff →',
+  'antigravity.perm.title': 'Approval Required',
+  'antigravity.perm.allowOnce': 'Allow Once',
+  'antigravity.perm.allowSession': 'Allow for Session',
+  'antigravity.perm.reject': 'Reject',
+  'antigravity.perm.otherSession': '{count} pending approval(s) in another session',
+  'antigravity.perm.jumpToSession': 'Switch Session',
+  'antigravity.composer.placeholder': 'Ask Antigravity or describe an edit…',
+  'antigravity.composer.attachCurrentDoc': '@ Current Doc',
+  'antigravity.composer.removeRef': 'Remove file context',
+  'antigravity.composer.send': 'Send',
+  'antigravity.composer.stop': 'Stop',
+  'antigravity.toast.loginTerminalHint':
+    'Opened terminal and copied `agy login` — paste to sign in',
+  'antigravity.toast.installCopied': 'Copied Antigravity CLI install command',
+  'antigravity.toast.noWorkspace': 'Open a local workspace folder first',
+  'antigravity.toast.noMarkdownDoc': 'No active Markdown document to attach',
+  'antigravity.toast.unsavedDoc': 'Save the untitled document before attaching its path',
+  'antigravity.toast.outsideWorkspace':
+    'Active document is outside the granted workspace and cannot be attached',
 }
 
 export default en

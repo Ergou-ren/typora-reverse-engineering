@@ -354,6 +354,32 @@ export interface Platform {
   gitPush(workspaceRoot: string): Promise<GitSyncResult>
   /** Computes structured diff hunks for a repo-relative file (staged or working tree) (ADR 0023). */
   gitFileDiff(workspaceRoot: string, relPath: string, staged: boolean): Promise<GitFileDiffResult>
+  /** Probes local installation & login state of Antigravity CLI (`agy`) without shell invocation (ADR 0025). */
+  antigravityProbe(): Promise<AntigravityProbeResult>
+  /** Spawns `agy acp --stdio --sandbox` in a granted workspace and opens/creates an ACP session (ADR 0025). */
+  antigravityConnect(workspaceRoot: string): Promise<AntigravityConnectResult>
+  /** Cleanly cancels active work and terminates the active Antigravity ACP subprocess (ADR 0025). */
+  antigravityDisconnect(): Promise<void>
+  /** Creates a new ACP session inside the granted workspace (ADR 0025). */
+  antigravitySessionNew(workspaceRoot: string): Promise<AntigravitySessionSummary>
+  /** Lists ACP sessions for the granted workspace (ADR 0025). */
+  antigravitySessionList(workspaceRoot: string): Promise<AntigravitySessionSummary[]>
+  /** Starts a streaming prompt turn with optional validated `@file` attachments (ADR 0025). */
+  antigravityPromptStart(
+    workspaceRoot: string,
+    sessionId: string,
+    prompt: string,
+    fileRefs?: AntigravityFileRef[],
+  ): Promise<AntigravityPromptResult>
+  /** Cancels the currently running turn in `sessionId` via ACP `session/cancel` (ADR 0025). */
+  antigravityPromptCancel(sessionId: string): Promise<void>
+  /** Replies to a pending ACP `session/request_permission` prompt (ADR 0025). */
+  antigravityRespondPermission(
+    requestId: string,
+    decision: AntigravityPermissionDecision,
+  ): Promise<void>
+  /** Subscribes to structured `antigravity-event` streaming notifications from Rust (ADR 0025). */
+  onAntigravityEvent(cb: (event: AntigravityEvent) => void): () => void
 }
 
 export interface WorkspaceFileEntry {
@@ -941,3 +967,110 @@ export interface GitSyncResult {
   updated: boolean
   headShort: string | null
 }
+
+export interface AntigravityProbeResult {
+  available: boolean
+  binaryPath: string | null
+  version: string | null
+  authenticated: boolean
+  installHint: string
+}
+
+export interface AntigravitySessionSummary {
+  sessionId: string
+  title: string
+  cwd: string
+  updatedAt: string | null
+}
+
+export interface AntigravityConnectResult {
+  connected: boolean
+  workspaceRoot: string
+  protocolVersion: number
+  agentName: string
+  agentVersion: string | null
+  sandboxEnabled: boolean
+  sessionId: string
+  sessions: AntigravitySessionSummary[]
+}
+
+export interface AntigravityFileRef {
+  relPath: string
+  startLine?: number | null
+  endLine?: number | null
+}
+
+export interface AntigravityPromptResult {
+  turnId: string
+  sessionId: string
+}
+
+export type AntigravityPermissionDecision = 'allow_once' | 'allow_session' | 'reject'
+
+export interface AntigravityPermissionOption {
+  optionId: string
+  name: string
+  kind: string
+}
+
+export type AntigravityEvent =
+  | {
+      type: 'statusChanged'
+      status: 'disconnected' | 'connecting' | 'connected' | 'error'
+      message: string | null
+    }
+  | {
+      type: 'sessionUpdated'
+      sessionId: string
+      title: string | null
+    }
+  | {
+      type: 'assistantDelta'
+      sessionId: string
+      turnId: string
+      delta: string
+    }
+  | {
+      type: 'toolCall'
+      sessionId: string
+      turnId: string
+      toolCallId: string
+      title: string
+      kind: string
+      status: string
+      input: string | null
+      output: string | null
+      locations: string[]
+    }
+  | {
+      type: 'fileChanged'
+      sessionId: string
+      turnId: string
+      relPath: string
+      status: string
+    }
+  | {
+      type: 'permissionRequest'
+      requestId: string
+      sessionId: string
+      turnId: string | null
+      toolCallId: string
+      title: string
+      kind: string
+      detail: string | null
+      locations: string[]
+      options: AntigravityPermissionOption[]
+    }
+  | {
+      type: 'turnCompleted'
+      sessionId: string
+      turnId: string
+      stopReason: string
+    }
+  | {
+      type: 'turnError'
+      sessionId: string
+      turnId: string | null
+      message: string
+      authRequired: boolean
+    }

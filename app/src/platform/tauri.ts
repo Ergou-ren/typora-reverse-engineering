@@ -47,6 +47,13 @@ import type {
   GitFileDiffResult,
   GitStatusResult,
   GitSyncResult,
+  AntigravityConnectResult,
+  AntigravityEvent,
+  AntigravityFileRef,
+  AntigravityPermissionDecision,
+  AntigravityProbeResult,
+  AntigravityPromptResult,
+  AntigravitySessionSummary,
 } from './types'
 import { detectPlatformOS } from './os'
 
@@ -552,6 +559,25 @@ export const tauriPlatform: Platform = {
   gitPush: (workspaceRoot) => invoke<GitSyncResult>('git_push', { workspaceRoot }),
   gitFileDiff: (workspaceRoot, relPath, staged) =>
     invoke<GitFileDiffResult>('git_file_diff', { workspaceRoot, relPath, staged }),
+  antigravityProbe: () => invoke<AntigravityProbeResult>('antigravity_probe'),
+  antigravityConnect: (workspaceRoot) =>
+    invoke<AntigravityConnectResult>('antigravity_connect', { workspaceRoot }),
+  antigravityDisconnect: () => invoke<void>('antigravity_disconnect'),
+  antigravitySessionNew: (workspaceRoot) =>
+    invoke<AntigravitySessionSummary>('antigravity_session_new', { workspaceRoot }),
+  antigravitySessionList: (workspaceRoot) =>
+    invoke<AntigravitySessionSummary[]>('antigravity_session_list', { workspaceRoot }),
+  antigravityPromptStart: (workspaceRoot, sessionId, prompt, fileRefs?: AntigravityFileRef[]) =>
+    invoke<AntigravityPromptResult>('antigravity_prompt_start', {
+      workspaceRoot,
+      sessionId,
+      prompt,
+      fileRefs: fileRefs ?? [],
+    }),
+  antigravityPromptCancel: (sessionId) => invoke<void>('antigravity_prompt_cancel', { sessionId }),
+  antigravityRespondPermission: (requestId, decision: AntigravityPermissionDecision) =>
+    invoke<void>('antigravity_respond_permission', { requestId, decision }),
+  onAntigravityEvent: (cb) => subscribeEvent<AntigravityEvent>('antigravity-event', cb),
   onFsChanged: (cb) => {
     let active = true
     let unlisten: (() => void) | null = null

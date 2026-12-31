@@ -941,4 +941,94 @@ describe('tauriPlatform terminal PTY bridge (ADR 0010)', () => {
       path: '/ws/guides',
     })
   })
+
+  it('wires all 8 Antigravity ACP commands and antigravity-event subscription with exact args (ADR 0025, Issue #332)', async () => {
+    harness.reset()
+    harness.invokeMock.mockClear()
+
+    harness.invokeMock.mockResolvedValueOnce({
+      available: true,
+      binaryPath: '/Users/dev/.local/bin/agy',
+      version: '1.6.1',
+      authenticated: true,
+      installHint: 'npm install -g @google/antigravity-cli || brew install antigravity-cli',
+    })
+    const probe = await tauriPlatform.antigravityProbe()
+    expect(probe.available).toBe(true)
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('antigravity_probe')
+
+    harness.invokeMock.mockResolvedValueOnce({
+      connected: true,
+      workspaceRoot: '/ws',
+      protocolVersion: 1,
+      agentName: 'Antigravity ACP Server',
+      agentVersion: '1.6.1',
+      sandboxEnabled: true,
+      sessionId: 'sess-1',
+      sessions: [],
+    })
+    const conn = await tauriPlatform.antigravityConnect('/ws')
+    expect(conn.sessionId).toBe('sess-1')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('antigravity_connect', {
+      workspaceRoot: '/ws',
+    })
+
+    harness.invokeMock.mockResolvedValueOnce({
+      sessionId: 'sess-2',
+      title: 'Session 2',
+      cwd: '/ws',
+      updatedAt: null,
+    })
+    await tauriPlatform.antigravitySessionNew('/ws')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('antigravity_session_new', {
+      workspaceRoot: '/ws',
+    })
+
+    harness.invokeMock.mockResolvedValueOnce([])
+    await tauriPlatform.antigravitySessionList('/ws')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('antigravity_session_list', {
+      workspaceRoot: '/ws',
+    })
+
+    harness.invokeMock.mockResolvedValueOnce({ turnId: 'turn-1', sessionId: 'sess-2' })
+    await tauriPlatform.antigravityPromptStart('/ws', 'sess-2', 'Review doc', [
+      { relPath: 'docs/a.md', startLine: 1, endLine: 5 },
+    ])
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('antigravity_prompt_start', {
+      workspaceRoot: '/ws',
+      sessionId: 'sess-2',
+      prompt: 'Review doc',
+      fileRefs: [{ relPath: 'docs/a.md', startLine: 1, endLine: 5 }],
+    })
+
+    harness.invokeMock.mockResolvedValueOnce(undefined)
+    await tauriPlatform.antigravityPromptCancel('sess-2')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('antigravity_prompt_cancel', {
+      sessionId: 'sess-2',
+    })
+
+    harness.invokeMock.mockResolvedValueOnce(undefined)
+    await tauriPlatform.antigravityRespondPermission('perm-1', 'allow_once')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('antigravity_respond_permission', {
+      requestId: 'perm-1',
+      decision: 'allow_once',
+    })
+
+    harness.invokeMock.mockResolvedValueOnce(undefined)
+    await tauriPlatform.antigravityDisconnect()
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('antigravity_disconnect')
+
+    const received: unknown[] = []
+    const unsub = tauriPlatform.onAntigravityEvent((ev) => received.push(ev))
+    await Promise.resolve()
+    await Promise.resolve()
+    harness.emit({
+      type: 'assistantDelta',
+      sessionId: 'sess-2',
+      turnId: 'turn-1',
+      delta: 'Hello',
+    } as unknown as MetadataDocumentUpdatedEvent)
+    expect(received).toHaveLength(1)
+    unsub()
+  })
 })

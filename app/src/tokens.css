@@ -552,6 +552,24 @@
   --git-diff-del-word: rgba(176, 56, 48, 0.22);
   --git-diff-hunk-bg: #f4efe5;
   --git-diff-hunk-fg: #5e5447;
+
+  /* Antigravity CLI Panel — Plan B + Scheme 1 Swiss Editorial (ADR 0025, Issue #332) — Warm Paper Light */
+  --agy-accent-bg: rgba(139, 83, 47, 0.11);
+  --agy-accent-hover-bg: rgba(139, 83, 47, 0.18);
+  --agy-accent-border: rgba(139, 83, 47, 0.26);
+  --agy-accent-fg: #6b3b1e;
+  --agy-status-ok: #2e7d47;
+  --agy-status-amber: #b36b14;
+  --agy-status-error: #a63a32;
+  --agy-perm-bg: #fdf7ea;
+  --agy-perm-border: #e2c285;
+  --agy-perm-fg: #7a4d0e;
+  --agy-perm-detail-bg: #f6eedc;
+  --agy-code-bg: #f5f0e6;
+  --agy-code-border: #e4dccd;
+  --agy-error-bg: #faecea;
+  --agy-error-border: #e6bdb8;
+  --agy-error-fg: #8c2b24;
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -1006,6 +1024,24 @@
   --git-diff-del-word: rgba(235, 124, 110, 0.28);
   --git-diff-hunk-bg: #332d25;
   --git-diff-hunk-fg: #bfb4a2;
+
+  /* Antigravity CLI Panel — Plan B + Scheme 1 Swiss Editorial (ADR 0025, Issue #332) — Warm Paper Dark */
+  --agy-accent-bg: rgba(212, 149, 99, 0.16);
+  --agy-accent-hover-bg: rgba(212, 149, 99, 0.24);
+  --agy-accent-border: rgba(212, 149, 99, 0.32);
+  --agy-accent-fg: #ecc097;
+  --agy-status-ok: #6bbf84;
+  --agy-status-amber: #e2b262;
+  --agy-status-error: #f08a82;
+  --agy-perm-bg: #332a1d;
+  --agy-perm-border: #6b532f;
+  --agy-perm-fg: #ecc783;
+  --agy-perm-detail-bg: #292217;
+  --agy-code-bg: #24201a;
+  --agy-code-border: #3d362c;
+  --agy-error-bg: #3b2624;
+  --agy-error-border: #6b3b36;
+  --agy-error-fg: #f3a49d;
 }
 
 /* Pure White palette (Issue #132 — 1A / Issue #280 — Scheme 1): crisp neutral
@@ -1463,6 +1499,24 @@
   --git-diff-del-word: rgba(180, 66, 66, 0.2);
   --git-diff-hunk-bg: #f2f5f9;
   --git-diff-hunk-fg: #3b5875;
+
+  /* Antigravity CLI Panel — Plan B + Scheme 1 Swiss Editorial (ADR 0025, Issue #332) — Pure White */
+  --agy-accent-bg: rgba(62, 99, 135, 0.1);
+  --agy-accent-hover-bg: rgba(62, 99, 135, 0.17);
+  --agy-accent-border: rgba(62, 99, 135, 0.24);
+  --agy-accent-fg: #2b4d6e;
+  --agy-status-ok: #2b7a4b;
+  --agy-status-amber: #b06a14;
+  --agy-status-error: #b43636;
+  --agy-perm-bg: #fdf8ec;
+  --agy-perm-border: #e4c78a;
+  --agy-perm-fg: #784b0c;
+  --agy-perm-detail-bg: #f7efdc;
+  --agy-code-bg: #f6f7f9;
+  --agy-code-border: #e4e7ed;
+  --agy-error-bg: #fdf2f2;
+  --agy-error-border: #ecc6c6;
+  --agy-error-fg: #992626;
 }
 
 /* True Black palette (Issue #132 — 1A): deep neutral obsidian dark layers
@@ -1915,4 +1969,22 @@
   --git-diff-del-word: rgba(237, 142, 142, 0.26);
   --git-diff-hunk-bg: #191d26;
   --git-diff-hunk-fg: #9eb7d1;
+
+  /* Antigravity CLI Panel — Plan B + Scheme 1 Swiss Editorial (ADR 0025, Issue #332) — True Black Dark */
+  --agy-accent-bg: rgba(122, 163, 204, 0.16);
+  --agy-accent-hover-bg: rgba(122, 163, 204, 0.24);
+  --agy-accent-border: rgba(122, 163, 204, 0.32);
+  --agy-accent-fg: #a8c9eb;
+  --agy-status-ok: #6fc28f;
+  --agy-status-amber: #e2b96f;
+  --agy-status-error: #f08a8a;
+  --agy-perm-bg: #262015;
+  --agy-perm-border: #63502b;
+  --agy-perm-fg: #eac984;
+  --agy-perm-detail-bg: #1d1810;
+  --agy-code-bg: #15161c;
+  --agy-code-border: #2a2c38;
+  --agy-error-bg: #2c1b1e;
+  --agy-error-border: #5e3138;
+  --agy-error-fg: #f5a0a0;
 }

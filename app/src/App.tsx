@@ -15,6 +15,7 @@ import { tableCommands } from './modules/table/commands'
 import { mindmapCommands } from './modules/mindmap/commands'
 import { gitCommands } from './modules/git/commands'
 import { refreshGitStatus } from './shell/gitStore'
+import { createAntigravitySession } from './shell/antigravityStore'
 import { startTasksStore } from './modules/tasks/taskStore'
 import { platform } from './platform'
 import { welcomeDocument } from './i18n/welcome'
@@ -513,6 +514,14 @@ export default function App() {
       },
       openSessionsPanel: () => {
         activateSidebarPanel('sessions')
+      },
+      openAntigravityPanel: () => {
+        activateSidebarPanel('antigravity')
+      },
+      newAntigravitySession: () => {
+        activateSidebarPanel('antigravity')
+        const root = getUi().workspaceRoot
+        if (root) void createAntigravitySession(root, platform)
       },
       checkForUpdates: () => {
         void updater.checkForUpdates({ manual: true })
