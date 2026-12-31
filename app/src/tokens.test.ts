@@ -1705,5 +1705,21 @@ describe('theme tokens', () => {
     const codexApproveRule = styles.match(/(?:^|\n)\.wb-codex-btn-c1\s*\{([^}]+)\}/)?.[1] ?? ''
     expect(codexApproveRule).toContain('var(--codex-send-bg)')
     expect(codexApproveRule).not.toContain('var(--sb-c1)')
+
+    // Guard Markdown Editor Scheme 1 context menu (`.wb-ftmenu` / `.wb-editor-ctx-menu`)
+    // WCAG AA >= 4.5:1 across all 4 themes with zero dark solid primary buttons (Issue #336).
+    for (const [themeName, vars] of [
+      ['warm-light', warmLightVars],
+      ['warm-dark', warmDarkVars],
+      ['pure-light', pureLightVars],
+      ['pure-dark', pureDarkVars],
+    ] as const) {
+      const textRatio = contrastRatio(vars, '--ftmenu-fg', '--ftmenu-bg')
+      expect(textRatio, `${themeName} ftmenu fg/bg >= 4.5`).toBeGreaterThanOrEqual(4.5)
+      const activeRatio = contrastRatio(vars, '--ftmenu-active-fg', '--ftmenu-active-bg')
+      expect(activeRatio, `${themeName} ftmenu active fg/bg >= 4.5`).toBeGreaterThanOrEqual(4.5)
+    }
+    expect(styles).toContain('.wb-editor-ctx-menu')
+    expect(styles).not.toContain('.wb-agent-selbar')
   })
 })

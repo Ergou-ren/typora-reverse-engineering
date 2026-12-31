@@ -33,6 +33,7 @@ fn defaults() -> Map<String, Value> {
     m.insert("dailyNotes.format".into(), json!("YYYY-MM-DD"));
     m.insert("epub.paperTone".into(), json!("default"));
     m.insert("terminal.surfaceTone".into(), json!("default"));
+    m.insert("agent.defaultTarget".into(), json!("lastActive"));
     m
 }
 
@@ -51,6 +52,7 @@ fn valid_values(key: &str) -> Option<&'static [&'static str]> {
         "dailyNotes.format" => Some(&["YYYY-MM-DD", "YYYY/MM/YYYY-MM-DD", "YYYY/YYYY-MM-DD"]),
         "epub.paperTone" => Some(&["default", "ivory", "warm", "sage"]),
         "terminal.surfaceTone" => Some(&["default", "mist", "slate"]),
+        "agent.defaultTarget" => Some(&["lastActive", "antigravity", "codex"]),
         _ => None,
     }
 }
@@ -108,6 +110,7 @@ fn known_keys() -> &'static [&'static str] {
         "dailyNotes.format",
         "epub.paperTone",
         "terminal.surfaceTone",
+        "agent.defaultTarget",
     ]
 }
 

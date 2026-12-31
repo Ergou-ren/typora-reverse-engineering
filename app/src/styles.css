@@ -12519,3 +12519,13 @@ body.wb-shelf-dragging {
   font-size: var(--text-2xs);
   opacity: 0.78;
 }
+
+/* ---- Markdown Editor Scheme 1 Context Menu (Issue #336) ---- */
+.wb-editor-ctx-menu {
+  min-width: 232px;
+  max-width: 300px;
+}
+
+.wb-editor-ctx-sub {
+  min-width: 176px;
+}

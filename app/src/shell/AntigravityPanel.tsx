@@ -36,6 +36,8 @@ import {
   respondAntigravityPermission,
   selectAntigravitySession,
   sendAntigravityPrompt,
+  setAntigravityComposerAttachments,
+  setAntigravityComposerDraft,
   subscribeAntigravity,
   type AntigravityToolCallItem,
 } from './antigravityStore'
@@ -124,11 +126,13 @@ export function AntigravityPanel({
   const agy = useSyncExternalStore(subscribeAntigravity, getAntigravityState)
   const root = ui.workspaceRoot
 
-  const [promptText, setPromptText] = useState('')
-  const [attachments, setAttachments] = useState<AntigravityFileRef[]>([])
+  const promptText = agy.composerDraft
+  const attachments = agy.composerAttachments
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false)
   const [installCopied, setInstallCopied] = useState(false)
   const composingRef = useRef(false)
+  const composerInputRef = useRef<HTMLTextAreaElement | null>(null)
+  const lastFocusedSeqRef = useRef(0)
   const sessionPopoverRef = useRef<HTMLDivElement | null>(null)
   const streamEndRef = useRef<HTMLDivElement | null>(null)
   const copiedTimerRef = useRef<number | null>(null)
@@ -206,6 +210,13 @@ export function AntigravityPanel({
     streamEndRef.current?.scrollIntoView?.({ block: 'end' })
   }, [messages.length, activePermissions.length])
 
+  useEffect(() => {
+    if (isConnected && agy.composerFocusSeq > lastFocusedSeqRef.current) {
+      lastFocusedSeqRef.current = agy.composerFocusSeq
+      composerInputRef.current?.focus()
+    }
+  }, [isConnected, agy.composerFocusSeq])
+
   const handleOpenLoginTerminal = async () => {
     const loginCmd = 'agy login'
     try {
@@ -282,7 +293,9 @@ export function AntigravityPanel({
       ...(startLine !== undefined ? { startLine, endLine } : {}),
     }
     const key = fileRefKey(nextRef)
-    setAttachments((prev) => (prev.some((a) => fileRefKey(a) === key) ? prev : [...prev, nextRef]))
+    if (!attachments.some((a) => fileRefKey(a) === key)) {
+      setAntigravityComposerAttachments([...attachments, nextRef])
+    }
   }
 
   const handleSend = async () => {
@@ -290,13 +303,13 @@ export function AntigravityPanel({
     const trimmed = promptText.trim()
     if (!trimmed && attachments.length === 0) return
     const refs = [...attachments]
-    setPromptText('')
-    setAttachments([])
+    setAntigravityComposerDraft('')
+    setAntigravityComposerAttachments([])
     const ok = await sendAntigravityPrompt(root, trimmed, refs, plat)
     if (!ok) {
       // Restore draft if sending failed before dispatch.
-      setPromptText(trimmed)
-      setAttachments(refs)
+      setAntigravityComposerDraft(trimmed)
+      setAntigravityComposerAttachments(refs)
     }
   }
 
@@ -753,7 +766,9 @@ export function AntigravityPanel({
                       className="wb-agy-ref-chip-remove"
                       aria-label={t('antigravity.composer.removeRef')}
                       onClick={() =>
-                        setAttachments((prev) => prev.filter((item) => fileRefKey(item) !== key))
+                        setAntigravityComposerAttachments(
+                          attachments.filter((item) => fileRefKey(item) !== key),
+                        )
                       }
                     >
                       <Icon icon={X} size={10} />
@@ -780,13 +795,14 @@ export function AntigravityPanel({
             </div>
 
             <textarea
+              ref={composerInputRef}
               className="wb-agy-input"
               data-testid="agy-prompt-input"
               rows={2}
               value={promptText}
               placeholder={t('antigravity.composer.placeholder')}
               aria-label={t('antigravity.composer.placeholder')}
-              onChange={(e) => setPromptText(e.target.value)}
+              onChange={(e) => setAntigravityComposerDraft(e.target.value)}
               onCompositionStart={() => {
                 composingRef.current = true
               }}

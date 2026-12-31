@@ -1365,6 +1365,43 @@ const en: typeof zh = {
   'antigravity.toast.unsavedDoc': 'Save the untitled document before attaching its path',
   'antigravity.toast.outsideWorkspace':
     'Active document is outside the granted workspace and cannot be attached',
+
+  // ---- Unified Agent Handoff & Markdown Editor Context Menu (Issue #336) ----
+  'prefs.agentDefaultTarget': 'Default Handoff Agent',
+  'prefs.agentDefaultTarget.lastActive': 'Last Active',
+  'prefs.agentDefaultTarget.antigravity': 'Antigravity',
+  'prefs.agentDefaultTarget.codex': 'Codex',
+  'cmd.agent.askSelection': 'Ask Agent about Selection / Current File',
+  'cmd.agent.polishSelection': 'Agent: Polish & Condense Selection',
+  'cmd.agent.verifySelection': 'Agent: Verify Selection Against Source Code',
+  'cmd.agent.explainSelection': 'Agent: Explain Selection',
+  'editor.menu.ariaLabel': 'Markdown Editor Context Menu',
+  'editor.menu.cut': 'Cut',
+  'editor.menu.copy': 'Copy',
+  'editor.menu.paste': 'Paste',
+  'editor.menu.selectAll': 'Select All',
+  'editor.menu.sendToAntigravity': 'Send to Antigravity',
+  'editor.menu.sendToCodex': 'Send to Codex',
+  'editor.menu.askAgentSubmenu': 'Ask Agent',
+  'editor.menu.presetPolish': 'Polish & Condense',
+  'editor.menu.presetVerify': 'Verify Against Source',
+  'editor.menu.presetExplain': 'Explain',
+  'editor.menu.clipboardUnavailable': 'Clipboard is unavailable — please use keyboard shortcuts',
+  'agent.prompt.polish':
+    'Polish and condense the selected passage while preserving technical accuracy and tone.',
+  'agent.prompt.verify':
+    'Verify the selected passage against the workspace source code and cite exact files/lines for any discrepancy.',
+  'agent.prompt.explain':
+    'Briefly explain the core logic and design intent of the selected passage or code.',
+  'agent.handoff.noSelection': 'Select text in a Markdown document first',
+  'agent.handoff.noWorkspace':
+    'No workspace open — placed context and prompt in the {agent} composer',
+  'agent.handoff.deferredDisconnected':
+    '{agent} is not connected yet — preserved context & prompt in composer for when you connect',
+  'agent.handoff.deferredStreaming':
+    '{agent} is currently responding — kept context & prompt in composer for the next turn',
+  'agent.handoff.sendFailed':
+    'Could not dispatch to {agent} — preserved context & prompt in the composer',
 }
 
 export default en
