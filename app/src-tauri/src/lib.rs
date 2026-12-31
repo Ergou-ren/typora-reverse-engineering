@@ -1,3 +1,4 @@
+mod codex;
 mod epub;
 mod fs_ops;
 mod git;
@@ -1232,6 +1233,7 @@ pub fn run() {
             current: Mutex::new(None),
         })
         .manage(terminal::TerminalManager::new())
+        .manage(std::sync::Arc::new(codex::CodexManager::new()))
         .manage(table::TableSessionManager::new())
         .invoke_handler(tauri::generate_handler![
             read_text_file,
@@ -1289,6 +1291,14 @@ pub fn run() {
             git::git_pull,
             git::git_push,
             git::git_file_diff,
+            codex::codex_probe,
+            codex::codex_connect,
+            codex::codex_disconnect,
+            codex::codex_thread_list,
+            codex::codex_thread_start,
+            codex::codex_turn_start,
+            codex::codex_turn_interrupt,
+            codex::codex_respond_approval,
             workspace::check_disk_change,
             workspace::check_disk_change_detail,
             workspace::watch_workspace,
@@ -1438,6 +1448,8 @@ pub fn run() {
         }
         tauri::RunEvent::Exit => {
             app.state::<terminal::TerminalManager>().kill_all();
+            app.state::<std::sync::Arc<codex::CodexManager>>()
+                .disconnect_all();
         }
         _ => {}
     });
