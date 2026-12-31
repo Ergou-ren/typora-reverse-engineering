@@ -354,6 +354,30 @@ export interface Platform {
   gitPush(workspaceRoot: string): Promise<GitSyncResult>
   /** Computes structured diff hunks for a repo-relative file (staged or working tree) (ADR 0023). */
   gitFileDiff(workspaceRoot: string, relPath: string, staged: boolean): Promise<GitFileDiffResult>
+  /** Probes whether `codex` CLI is installed and returns its version/path (ADR 0024). */
+  codexProbe(): Promise<CodexProbeResult>
+  /** Connects to a workspace-scoped `codex app-server` child process (ADR 0024). */
+  codexConnect(workspaceRoot: string): Promise<CodexConnectionInfo>
+  /** Cleanly disconnects and reaps the active `codex app-server` child process (ADR 0024). */
+  codexDisconnect(): Promise<void>
+  /** Lists Codex threads scoped to the granted workspace root (ADR 0024). */
+  codexThreadList(workspaceRoot: string): Promise<CodexThreadSummary[]>
+  /** Starts a new Codex thread scoped to the granted workspace root (ADR 0024). */
+  codexThreadStart(workspaceRoot: string): Promise<CodexThreadSummary>
+  /** Starts a Codex turn with prompt text, validated workspace context files, model & approval policy. */
+  codexTurnStart(
+    threadId: string,
+    input: string,
+    contextFiles: CodexContextFile[],
+    model?: string,
+    approvalPolicy?: CodexApprovalPolicy,
+  ): Promise<CodexTurnStartResult>
+  /** Interrupts an active Codex turn (ADR 0024). */
+  codexTurnInterrupt(threadId: string, turnId?: string): Promise<void>
+  /** Responds to a Server -> Client Codex approval request (ADR 0024). */
+  codexRespondApproval(requestId: string, decision: CodexApprovalDecision): Promise<void>
+  /** Subscribes to structured `codex-event` updates streamed from Rust (ADR 0024). */
+  onCodexEvent(cb: (event: CodexEvent) => void): () => void
 }
 
 export interface WorkspaceFileEntry {
@@ -941,3 +965,120 @@ export interface GitSyncResult {
   updated: boolean
   headShort: string | null
 }
+
+export type CodexApprovalDecision = 'allow_once' | 'allow_session' | 'decline'
+
+export type CodexApprovalPolicy = 'on-request' | 'untrusted' | 'on-failure'
+
+export interface CodexProbeResult {
+  available: boolean
+  binaryPath: string | null
+  version: string | null
+  error: string | null
+}
+
+export interface CodexConnectionInfo {
+  connected: boolean
+  workspaceRoot: string
+  binaryPath: string
+  serverName: string | null
+  serverVersion: string | null
+}
+
+export interface CodexThreadSummary {
+  id: string
+  title: string
+  createdAt: string | null
+  updatedAt: string | null
+  cwd: string | null
+}
+
+export interface CodexContextFile {
+  path: string
+  startLine?: number | null
+  endLine?: number | null
+  excerpt?: string | null
+}
+
+export interface CodexTurnStartResult {
+  threadId: string
+  turnId: string
+  status: string
+}
+
+export interface CodexChangedFile {
+  path: string
+  added: number
+  deleted: number
+  kind: string | null
+}
+
+export type CodexEvent =
+  | {
+      type: 'connectionState'
+      connected: boolean
+      workspaceRoot: string | null
+      serverVersion: string | null
+      reason: string | null
+    }
+  | {
+      type: 'threadUpdated'
+      thread: CodexThreadSummary
+    }
+  | {
+      type: 'turnStarted'
+      threadId: string
+      turnId: string
+    }
+  | {
+      type: 'assistantDelta'
+      threadId: string | null
+      turnId: string | null
+      itemId: string | null
+      delta: string
+    }
+  | {
+      type: 'toolActivity'
+      threadId: string | null
+      turnId: string | null
+      itemId: string
+      kind: string
+      title: string
+      detail: string | null
+      status: string
+    }
+  | {
+      type: 'fileChanges'
+      threadId: string | null
+      turnId: string | null
+      files: CodexChangedFile[]
+    }
+  | {
+      type: 'approvalRequest'
+      requestId: string
+      threadId: string | null
+      turnId: string | null
+      kind: string
+      title: string
+      command: string | null
+      patch: string | null
+      paths: string[]
+    }
+  | {
+      type: 'approvalResolved'
+      requestId: string
+      decision: string
+    }
+  | {
+      type: 'turnCompleted'
+      threadId: string | null
+      turnId: string | null
+      status: string
+      finalText: string | null
+    }
+  | {
+      type: 'error'
+      threadId: string | null
+      turnId: string | null
+      message: string
+    }

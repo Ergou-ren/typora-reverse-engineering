@@ -44,6 +44,8 @@ import { SearchPanel } from './search/SearchPanel'
 import { SessionsPanel } from './SessionsPanel'
 import { GitPanel } from './GitPanel'
 import { getGitState, subscribeGit } from './gitStore'
+import { CodexPanel } from './CodexPanel'
+import { getCodexState, subscribeCodex } from './codexStore'
 import { TasksWidget } from './TasksWidget'
 import { countRunningTerminals } from './sessionsModel'
 import {
@@ -63,6 +65,7 @@ import {
   RotateCw,
   Search,
   Settings,
+  Sparkles,
   Terminal,
 } from '../ui/Icon'
 
@@ -103,6 +106,7 @@ export function Sidebar(props: {
 }) {
   const ui = useSyncExternalStore(subscribeUi, getUi)
   const git = useSyncExternalStore(subscribeGit, getGitState)
+  const codex = useSyncExternalStore(subscribeCodex, getCodexState)
   const updater = useSyncExternalStore(subscribeUpdater, getUpdaterState)
   const [runningTerminals, setRunningTerminals] = useState(() =>
     countRunningTerminals(props.manager),
@@ -612,7 +616,9 @@ export function Sidebar(props: {
                 ? t('sidebar.search')
                 : panelId === 'sessions'
                   ? t('sidebar.sessions')
-                  : t('sidebar.git')
+                  : panelId === 'git'
+                    ? t('sidebar.git')
+                    : t('sidebar.codex')
 
           return (
             <button
@@ -650,6 +656,23 @@ export function Sidebar(props: {
                       aria-label={t('sidebar.gitChanges', { count: git.totalChanges })}
                     >
                       {git.totalChanges > 99 ? '99+' : git.totalChanges}
+                    </span>
+                  )}
+                </>
+              )}
+              {panelId === 'codex' && (
+                <>
+                  <Icon icon={Sparkles} size={16} />
+                  {codex.pendingApprovalCount > 0 && (
+                    <span
+                      className="wb-railbadge-count wb-railbadge-amber"
+                      data-testid="codex-rail-badge"
+                      data-count={codex.pendingApprovalCount}
+                      aria-label={t('sidebar.codexApprovals', {
+                        count: codex.pendingApprovalCount,
+                      })}
+                    >
+                      {codex.pendingApprovalCount}
                     </span>
                   )}
                 </>
@@ -716,6 +739,10 @@ export function Sidebar(props: {
           ) : ui.sidebarPanel === 'git' ? (
             <div className="wb-panelbody">
               <GitPanel controller={props.controller} manager={props.manager} />
+            </div>
+          ) : ui.sidebarPanel === 'codex' ? (
+            <div className="wb-panelbody">
+              <CodexPanel manager={props.manager} onNewTerminal={openNewTerminal} />
             </div>
           ) : (
             <>

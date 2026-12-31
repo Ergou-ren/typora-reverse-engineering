@@ -2,7 +2,7 @@
 // Pure functions — zero DOM/React dependencies in core order math so every
 // normalization, reorder, and drop-slot edge case is unit-tested cleanly.
 
-export const DEFAULT_RAIL_ORDER = ['home', 'search', 'sessions', 'git'] as const
+export const DEFAULT_RAIL_ORDER = ['home', 'search', 'sessions', 'git', 'codex'] as const
 
 export type RailPanelId = (typeof DEFAULT_RAIL_ORDER)[number]
 export type SidebarPanelId = RailPanelId

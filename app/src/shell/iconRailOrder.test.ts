@@ -19,11 +19,11 @@ describe('iconRailOrder pure model (Issue #322)', () => {
   })
 
   it('normalizes empty, null, non-array, duplicate, unknown, and partial inputs', () => {
-    expect(normalizeRailOrder(null)).toEqual(['home', 'search', 'sessions', 'git'])
-    expect(normalizeRailOrder(undefined)).toEqual(['home', 'search', 'sessions', 'git'])
-    expect(normalizeRailOrder('git')).toEqual(['home', 'search', 'sessions', 'git'])
-    expect(normalizeRailOrder({})).toEqual(['home', 'search', 'sessions', 'git'])
-    expect(normalizeRailOrder([])).toEqual(['home', 'search', 'sessions', 'git'])
+    expect(normalizeRailOrder(null)).toEqual(['home', 'search', 'sessions', 'git', 'codex'])
+    expect(normalizeRailOrder(undefined)).toEqual(['home', 'search', 'sessions', 'git', 'codex'])
+    expect(normalizeRailOrder('git')).toEqual(['home', 'search', 'sessions', 'git', 'codex'])
+    expect(normalizeRailOrder({})).toEqual(['home', 'search', 'sessions', 'git', 'codex'])
+    expect(normalizeRailOrder([])).toEqual(['home', 'search', 'sessions', 'git', 'codex'])
 
     // Deduplicates, drops unknown values, appends missing canonical IDs in default order
     expect(normalizeRailOrder(['git', 'unknown', 'git', 42, 'search'])).toEqual([
@@ -31,14 +31,16 @@ describe('iconRailOrder pure model (Issue #322)', () => {
       'search',
       'home',
       'sessions',
+      'codex',
     ])
 
-    // Preserves valid full permutation
+    // Backward-compatible with legacy 4-panel order (appends newly added 'codex')
     expect(normalizeRailOrder(['sessions', 'git', 'search', 'home'])).toEqual([
       'sessions',
       'git',
       'search',
       'home',
+      'codex',
     ])
   })
 
@@ -47,20 +49,32 @@ describe('iconRailOrder pure model (Issue #322)', () => {
 
     // Move forward (home -> index 2)
     const movedForward = reorderRailItems(base, 'home', 2)
-    expect(movedForward).toEqual(['search', 'sessions', 'home', 'git'])
-    expect(base).toEqual(['home', 'search', 'sessions', 'git']) // original untouched
+    expect(movedForward).toEqual(['search', 'sessions', 'home', 'git', 'codex'])
+    expect(base).toEqual(['home', 'search', 'sessions', 'git', 'codex']) // original untouched
 
     // Move backward (git -> index 0)
-    expect(reorderRailItems(base, 'git', 0)).toEqual(['git', 'home', 'search', 'sessions'])
+    expect(reorderRailItems(base, 'git', 0)).toEqual(['git', 'home', 'search', 'sessions', 'codex'])
 
     // Clamp negative & overflowing indices
-    expect(reorderRailItems(base, 'sessions', -10)).toEqual(['sessions', 'home', 'search', 'git'])
-    expect(reorderRailItems(base, 'home', 99)).toEqual(['search', 'sessions', 'git', 'home'])
+    expect(reorderRailItems(base, 'sessions', -10)).toEqual([
+      'sessions',
+      'home',
+      'search',
+      'git',
+      'codex',
+    ])
+    expect(reorderRailItems(base, 'home', 99)).toEqual([
+      'search',
+      'sessions',
+      'git',
+      'codex',
+      'home',
+    ])
 
     // Same-index no-op returns exact same array reference
     expect(reorderRailItems(base, 'search', 1)).toBe(base)
     expect(reorderRailItems(base, 'home', -5)).toBe(base)
-    expect(reorderRailItems(base, 'git', 99)).toBe(base)
+    expect(reorderRailItems(base, 'codex', 99)).toBe(base)
 
     // Invalid ID or non-finite index returns exact same array reference
     expect(reorderRailItems(base, 'bogus' as RailPanelId, 0)).toBe(base)
@@ -109,13 +123,13 @@ describe('iconRailOrder pure model (Issue #322)', () => {
   })
 
   it('persists and recovers rail order via localStorage cleanly', () => {
-    expect(readStoredRailOrder()).toEqual(['home', 'search', 'sessions', 'git'])
+    expect(readStoredRailOrder()).toEqual(['home', 'search', 'sessions', 'git', 'codex'])
 
-    writeStoredRailOrder(['git', 'sessions', 'home', 'search'])
-    expect(readStoredRailOrder()).toEqual(['git', 'sessions', 'home', 'search'])
+    writeStoredRailOrder(['git', 'sessions', 'home', 'search', 'codex'])
+    expect(readStoredRailOrder()).toEqual(['git', 'sessions', 'home', 'search', 'codex'])
 
     // Corrupt JSON gracefully falls back to default
     window.localStorage.setItem(RAIL_ORDER_STORAGE_KEY, '{corrupt')
-    expect(readStoredRailOrder()).toEqual(['home', 'search', 'sessions', 'git'])
+    expect(readStoredRailOrder()).toEqual(['home', 'search', 'sessions', 'git', 'codex'])
   })
 })

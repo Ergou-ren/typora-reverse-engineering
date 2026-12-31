@@ -195,19 +195,20 @@ describe('parseSession', () => {
 
   it('parses, normalizes, and captures sidebar.railOrder while keeping legacy sessions compatible (Issue #322)', () => {
     const legacy = parseSession(sessionJson())
-    expect(legacy?.sidebar.railOrder).toEqual(['home', 'search', 'sessions', 'git'])
+    expect(legacy?.sidebar.railOrder).toEqual(['home', 'search', 'sessions', 'git', 'codex'])
 
     const custom = parseSession(
       sessionJson({
         sidebar: {
           open: true,
-          panel: 'git',
+          panel: 'codex',
           homeTab: 'files',
           railOrder: ['git', 'sessions', 'home', 'search'],
         },
       }),
     )
-    expect(custom?.sidebar.railOrder).toEqual(['git', 'sessions', 'home', 'search'])
+    expect(custom?.sidebar.panel).toBe('codex')
+    expect(custom?.sidebar.railOrder).toEqual(['git', 'sessions', 'home', 'search', 'codex'])
 
     const dirty = parseSession(
       sessionJson({
@@ -219,11 +220,11 @@ describe('parseSession', () => {
         },
       }),
     )
-    expect(dirty?.sidebar.railOrder).toEqual(['sessions', 'home', 'search', 'git'])
+    expect(dirty?.sidebar.railOrder).toEqual(['sessions', 'home', 'search', 'git', 'codex'])
 
     const prevOrder = getUi().sidebarRailOrder
     try {
-      setUi({ sidebarRailOrder: ['git', 'home', 'sessions', 'search'] })
+      setUi({ sidebarRailOrder: ['git', 'home', 'sessions', 'search', 'codex'] })
       const fakeManager = {
         cards: [],
         tree: null,
@@ -231,10 +232,16 @@ describe('parseSession', () => {
         focused: null,
       } as unknown as CardManager
       const captured = captureSession(fakeManager, { x: 0, y: 0, w: 1200, h: 800 })
-      expect(captured.sidebar.railOrder).toEqual(['git', 'home', 'sessions', 'search'])
+      expect(captured.sidebar.railOrder).toEqual(['git', 'home', 'sessions', 'search', 'codex'])
 
       const roundTripped = parseSession(JSON.stringify(captured))
-      expect(roundTripped?.sidebar.railOrder).toEqual(['git', 'home', 'sessions', 'search'])
+      expect(roundTripped?.sidebar.railOrder).toEqual([
+        'git',
+        'home',
+        'sessions',
+        'search',
+        'codex',
+      ])
     } finally {
       setUi({ sidebarRailOrder: prevOrder })
     }

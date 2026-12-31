@@ -110,7 +110,9 @@ export function parseSession(text: string): Session | null {
             ? 'sessions'
             : sidebar.panel === 'git'
               ? 'git'
-              : 'home',
+              : sidebar.panel === 'codex'
+                ? 'codex'
+                : 'home',
       homeTab:
         sidebar.homeTab === 'outline'
           ? 'outline'

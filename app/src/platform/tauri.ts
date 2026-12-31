@@ -47,6 +47,11 @@ import type {
   GitFileDiffResult,
   GitStatusResult,
   GitSyncResult,
+  CodexProbeResult,
+  CodexConnectionInfo,
+  CodexThreadSummary,
+  CodexTurnStartResult,
+  CodexEvent,
 } from './types'
 import { detectPlatformOS } from './os'
 
@@ -552,6 +557,26 @@ export const tauriPlatform: Platform = {
   gitPush: (workspaceRoot) => invoke<GitSyncResult>('git_push', { workspaceRoot }),
   gitFileDiff: (workspaceRoot, relPath, staged) =>
     invoke<GitFileDiffResult>('git_file_diff', { workspaceRoot, relPath, staged }),
+  codexProbe: () => invoke<CodexProbeResult>('codex_probe'),
+  codexConnect: (workspaceRoot) => invoke<CodexConnectionInfo>('codex_connect', { workspaceRoot }),
+  codexDisconnect: () => invoke<void>('codex_disconnect'),
+  codexThreadList: (workspaceRoot) =>
+    invoke<CodexThreadSummary[]>('codex_thread_list', { workspaceRoot }),
+  codexThreadStart: (workspaceRoot) =>
+    invoke<CodexThreadSummary>('codex_thread_start', { workspaceRoot }),
+  codexTurnStart: (threadId, input, contextFiles, model, approvalPolicy) =>
+    invoke<CodexTurnStartResult>('codex_turn_start', {
+      threadId,
+      input,
+      contextFiles,
+      model: model ?? null,
+      approvalPolicy: approvalPolicy ?? null,
+    }),
+  codexTurnInterrupt: (threadId, turnId) =>
+    invoke<void>('codex_turn_interrupt', { threadId, turnId: turnId ?? null }),
+  codexRespondApproval: (requestId, decision) =>
+    invoke<void>('codex_respond_approval', { requestId, decision }),
+  onCodexEvent: (cb) => subscribeEvent<CodexEvent>('codex-event', cb),
   onFsChanged: (cb) => {
     let active = true
     let unlisten: (() => void) | null = null

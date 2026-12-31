@@ -357,7 +357,7 @@ describe('Sidebar refactor (Issue #272)', () => {
 
     // Zero HTML5 draggable attributes anywhere in the icon rail
     expect(rail.querySelectorAll('[draggable="true"]')).toHaveLength(0)
-    expect(getPanelOrder()).toEqual(['home', 'search', 'sessions', 'git'])
+    expect(getPanelOrder()).toEqual(['home', 'search', 'sessions', 'git', 'codex'])
     // Bottom utility container remains last child in the rail
     expect(rail.lastElementChild?.classList.contains('wb-iconrail-bottom')).toBe(true)
 
@@ -372,7 +372,7 @@ describe('Sidebar refactor (Issue #272)', () => {
     })
     expect(getUi().sidebarPanel).toBe('search')
     expect(getUi().sidebarOpen).toBe(true)
-    expect(getPanelOrder()).toEqual(['home', 'search', 'sessions', 'git'])
+    expect(getPanelOrder()).toEqual(['home', 'search', 'sessions', 'git', 'codex'])
 
     // 2. Dragging `git` upward past `home` (>= 6px) shows ghost + C1 indicator, reorders DOM,
     //    persists to localStorage, keeps bottom tools pinned, and suppresses trailing click
@@ -396,7 +396,7 @@ describe('Sidebar refactor (Issue #272)', () => {
     })
     expect(document.body.classList.contains('wb-rail-dragging')).toBe(false)
     expect(document.querySelector('.wb-rail-drag-ghost')).toBeNull()
-    expect(getPanelOrder()).toEqual(['git', 'home', 'search', 'sessions'])
+    expect(getPanelOrder()).toEqual(['git', 'home', 'search', 'sessions', 'codex'])
     // Active panel and sidebarOpen MUST remain untouched (still 'search', open)
     expect(getUi().sidebarPanel).toBe('search')
     expect(getUi().sidebarOpen).toBe(true)
@@ -406,6 +406,7 @@ describe('Sidebar refactor (Issue #272)', () => {
       'home',
       'search',
       'sessions',
+      'codex',
     ])
 
     // 3. Escape routed via ADR 0002 dispatcher cancels active drag cleanly without mutating order
@@ -430,7 +431,7 @@ describe('Sidebar refactor (Issue #272)', () => {
       })
       expect(document.querySelector('.wb-rail-drag-ghost')).toBeNull()
       expect(document.body.classList.contains('wb-rail-dragging')).toBe(false)
-      expect(getPanelOrder()).toEqual(['git', 'home', 'search', 'sessions'])
+      expect(getPanelOrder()).toEqual(['git', 'home', 'search', 'sessions', 'codex'])
     } finally {
       uninstall()
     }
@@ -444,12 +445,12 @@ describe('Sidebar refactor (Issue #272)', () => {
       window.dispatchEvent(makePointer('pointercancel', { clientY: 140 }))
     })
     expect(document.querySelector('.wb-rail-drag-ghost')).toBeNull()
-    expect(getPanelOrder()).toEqual(['git', 'home', 'search', 'sessions'])
+    expect(getPanelOrder()).toEqual(['git', 'home', 'search', 'sessions', 'codex'])
 
     // 5. Restoring persisted custom order updates DOM immediately
     act(() => {
-      setUi({ sidebarRailOrder: ['sessions', 'git', 'search', 'home'] })
+      setUi({ sidebarRailOrder: ['sessions', 'git', 'search', 'home', 'codex'] })
     })
-    expect(getPanelOrder()).toEqual(['sessions', 'git', 'search', 'home'])
+    expect(getPanelOrder()).toEqual(['sessions', 'git', 'search', 'home', 'codex'])
   })
 })

@@ -1,0 +1,152 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  browserPlatform,
+  clearBrowserMockCodex,
+  emitBrowserMockCodexEvent,
+  getBrowserMockCodexCalls,
+  seedBrowserMockCodex,
+} from '../platform/browser'
+import {
+  connectCodex,
+  createCodexThread,
+  disconnectCodex,
+  getCodexState,
+  interruptCodexTurn,
+  onCodexWorkspaceChange,
+  probeCodex,
+  resetCodexStoreForTest,
+  respondCodexApproval,
+  sendCodexTurn,
+} from './codexStore'
+
+describe('codexStore (ADR 0024, Issue #324)', () => {
+  beforeEach(() => {
+    clearBrowserMockCodex()
+    resetCodexStoreForTest()
+  })
+
+  afterEach(() => {
+    resetCodexStoreForTest()
+    clearBrowserMockCodex()
+  })
+
+  it('reports unavailable probe gracefully when codex CLI is missing', async () => {
+    const res = await probeCodex(browserPlatform)
+    expect(res.available).toBe(false)
+    expect(getCodexState().status).toBe('disconnected')
+  })
+
+  it('connects, loads threads, streams deltas/tools/files/approvals, and disconnects on workspace change', async () => {
+    seedBrowserMockCodex({
+      available: true,
+      binaryPath: '/opt/homebrew/bin/codex',
+      version: '0.180.0',
+      threads: [
+        {
+          id: 'thr-existing',
+          title: 'Architecture polish',
+          createdAt: '2026-12-31T10:00:00Z',
+          updatedAt: null,
+          cwd: '/ws-a',
+        },
+      ],
+    })
+
+    const ok = await connectCodex('/ws-a', browserPlatform)
+    expect(ok).toBe(true)
+    expect(getCodexState().status).toBe('connected')
+    expect(getCodexState().activeThreadId).toBe('thr-existing')
+
+    const created = await createCodexThread('/ws-a', browserPlatform)
+    expect(created).not.toBeNull()
+    const tid = created!.id
+    expect(getCodexState().activeThreadId).toBe(tid)
+
+    const sent = await sendCodexTurn(
+      '/ws-a',
+      'Refine section 2',
+      [{ path: 'docs/arch.md', startLine: 18, endLine: 32 }],
+      browserPlatform,
+    )
+    expect(sent).toBe(true)
+    const activeTurnId = getCodexState().activeTurnId!
+    expect(activeTurnId).toBeTruthy()
+
+    // Stream tool activity, assistant markdown delta, file diff summary, and approval request.
+    emitBrowserMockCodexEvent({
+      type: 'toolActivity',
+      threadId: tid,
+      turnId: activeTurnId,
+      itemId: 'tool-1',
+      kind: 'fileRead',
+      title: 'Read docs/arch.md',
+      detail: '32 lines',
+      status: 'completed',
+    })
+    emitBrowserMockCodexEvent({
+      type: 'assistantDelta',
+      threadId: tid,
+      turnId: activeTurnId,
+      itemId: 'msg-1',
+      delta: 'Updated **section 2**.',
+    })
+    emitBrowserMockCodexEvent({
+      type: 'fileChanges',
+      threadId: tid,
+      turnId: activeTurnId,
+      files: [{ path: 'docs/arch.md', added: 14, deleted: 6, kind: 'modified' }],
+    })
+    emitBrowserMockCodexEvent({
+      type: 'approvalRequest',
+      requestId: 'approval-1',
+      threadId: tid,
+      turnId: activeTurnId,
+      kind: 'commandExecution',
+      title: 'Run command',
+      command: 'npm run lint -- docs/',
+      patch: null,
+      paths: [],
+    })
+
+    let snap = getCodexState()
+    expect(snap.pendingApprovalCount).toBe(1)
+    const turn = snap.turnsByThread[tid][0]
+    expect(turn.assistantText).toBe('Updated **section 2**.')
+    expect(turn.tools).toHaveLength(1)
+    expect(turn.changedFiles).toEqual([
+      { path: 'docs/arch.md', added: 14, deleted: 6, kind: 'modified' },
+    ])
+
+    await respondCodexApproval('approval-1', 'allow_once', browserPlatform)
+    expect(getBrowserMockCodexCalls().approvalDecisions).toEqual([
+      { requestId: 'approval-1', decision: 'allow_once' },
+    ])
+    expect(getCodexState().pendingApprovalCount).toBe(0)
+
+    emitBrowserMockCodexEvent({
+      type: 'turnCompleted',
+      threadId: tid,
+      turnId: activeTurnId,
+      status: 'completed',
+      finalText: null,
+    })
+    snap = getCodexState()
+    expect(snap.activeTurnId).toBeNull()
+    expect(snap.turnsByThread[tid][0].status).toBe('completed')
+
+    // Interrupting an active turn delegates cleanly.
+    await sendCodexTurn('/ws-a', 'Long running task', [], browserPlatform)
+    await interruptCodexTurn(browserPlatform)
+    expect(getBrowserMockCodexCalls().interruptedTurns).toHaveLength(1)
+    expect(getCodexState().activeTurnId).toBeNull()
+
+    // Switching workspace disconnects cleanly so zero stale workspace server lingers.
+    await onCodexWorkspaceChange('/ws-b', browserPlatform)
+    expect(getCodexState().status).toBe('disconnected')
+    expect(getCodexState().workspaceRoot).toBe('/ws-b')
+    expect(getCodexState().threads).toEqual([])
+
+    await disconnectCodex(browserPlatform)
+    expect(getCodexState().status).toBe('disconnected')
+  })
+})

@@ -1,0 +1,265 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { EditorState } from '@codemirror/state'
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+import {
+  browserPlatform,
+  clearBrowserMockCodex,
+  clearBrowserMockGitRepos,
+  emitBrowserMockCodexEvent,
+  getBrowserMockCodexCalls,
+  seedBrowserMockCodex,
+  seedBrowserMockGitRepo,
+} from '../platform/browser'
+import type { CardManager } from './cardManager'
+import { CodexPanel } from './CodexPanel'
+import { resetCodexStoreForTest } from './codexStore'
+import { refreshGitStatus } from './gitStore'
+import { setUi } from './uiStore'
+
+describe('CodexPanel UI — Scheme 1 Swiss Editorial + Empty State C (ADR 0024, Issue #324)', () => {
+  let host: HTMLDivElement
+  let root: Root | null = null
+
+  beforeEach(() => {
+    clearBrowserMockCodex()
+    clearBrowserMockGitRepos()
+    resetCodexStoreForTest()
+    setUi({ workspaceRoot: '/ws' })
+    host = document.createElement('div')
+    document.body.appendChild(host)
+  })
+
+  afterEach(() => {
+    if (root) {
+      act(() => root!.unmount())
+      root = null
+    }
+    host.remove()
+    resetCodexStoreForTest()
+    clearBrowserMockCodex()
+    clearBrowserMockGitRepos()
+  })
+
+  function makeFakeManager(opts?: {
+    docPath?: string
+    docText?: string
+    selFrom?: number
+    selTo?: number
+  }) {
+    const openKind = vi.fn(async () => {})
+    const open = vi.fn(async () => {})
+    const docText = opts?.docText ?? '# 架构设计\n第二行\n第三行\n第四行'
+    const state = EditorState.create({
+      doc: docText,
+      selection:
+        opts?.selFrom !== undefined && opts?.selTo !== undefined
+          ? { anchor: opts.selFrom, head: opts.selTo }
+          : undefined,
+    })
+    const mdCard = {
+      kind: 'markdown',
+      path: () => opts?.docPath ?? '/ws/docs/架构设计.md',
+      title: () => '架构设计.md',
+      view: { state },
+    }
+    const manager = {
+      focused: mdCard,
+      lastMarkdownCard: mdCard,
+      openKind,
+      open,
+    } as unknown as CardManager
+    return { manager, openKind, open }
+  }
+
+  it('renders Empty State C when disconnected and opens local terminal on login/install action', async () => {
+    const onNewTerminal = vi.fn()
+    const { manager } = makeFakeManager()
+
+    root = createRoot(host)
+    act(() => {
+      root!.render(
+        <CodexPanel manager={manager} onNewTerminal={onNewTerminal} platform={browserPlatform} />,
+      )
+    })
+
+    expect(host.querySelector('[data-testid="codex-panel-empty"]')).not.toBeNull()
+    const terminalBtn = host.querySelector<HTMLButtonElement>(
+      '[data-testid="codex-terminal-login-btn"]',
+    )!
+    act(() => terminalBtn.click())
+    expect(onNewTerminal).toHaveBeenCalledTimes(1)
+
+    // Detecting when codex is unavailable stays gracefully in Empty State C with error message.
+    const connectBtn = host.querySelector<HTMLButtonElement>('[data-testid="codex-connect-btn"]')!
+    await act(async () => {
+      connectBtn.click()
+      await Promise.resolve()
+    })
+    expect(host.querySelector('[data-testid="codex-panel-empty"]')).not.toBeNull()
+    expect(host.querySelector('.wb-codex-empty-error')?.textContent).toContain('codex CLI')
+  })
+
+  it('supports @Current Doc selection lines, IME guard, safe XSS-free Markdown, collapsible tools, approval card, and Git Split Diff link', async () => {
+    seedBrowserMockCodex({
+      available: true,
+      binaryPath: '/opt/homebrew/bin/codex',
+      version: '0.180.0',
+      threads: [
+        {
+          id: 'thr-1',
+          title: '润色架构文档 §2',
+          createdAt: '2026-12-31T10:00:00Z',
+          updatedAt: null,
+          cwd: '/ws',
+        },
+      ],
+    })
+    seedBrowserMockGitRepo('/ws', {
+      branch: 'main',
+      unstaged: [{ path: 'docs/架构设计.md', code: 'M' }],
+    })
+    await refreshGitStatus('/ws', browserPlatform)
+
+    // Select lines 2–3 in the focused Markdown card.
+    const docText = '# 架构设计\n第二行内容\n第三行内容\n第四行'
+    const line2Start = docText.indexOf('第二行')
+    const line3End = docText.indexOf('第三行内容') + '第三行内容'.length
+    const { manager, openKind, open } = makeFakeManager({
+      docPath: '/ws/docs/架构设计.md',
+      docText,
+      selFrom: line2Start,
+      selTo: line3End,
+    })
+
+    root = createRoot(host)
+    act(() => {
+      root!.render(<CodexPanel manager={manager} platform={browserPlatform} />)
+    })
+
+    // Connect from Empty State C -> enters Scheme 1 connected stream.
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="codex-connect-btn"]')!.click()
+      await Promise.resolve()
+    })
+    expect(host.querySelector('[data-testid="codex-panel-connected"]')).not.toBeNull()
+
+    // Click "+ @当前文档" -> attaches chip with exact line range 2-3.
+    act(() => {
+      host.querySelector<HTMLButtonElement>('[data-testid="codex-attach-doc-btn"]')!.click()
+    })
+    const chip = host.querySelector('[data-testid="codex-attached-chip"]')
+    expect(chip?.textContent).toContain('架构设计.md')
+    expect(chip?.textContent).toContain('2-3')
+
+    // Type prompt and verify IME composition guards Mod+Enter against premature send.
+    const textarea = host.querySelector<HTMLTextAreaElement>(
+      '[data-testid="codex-composer-input"]',
+    )!
+    const nativeSetter = Object.getOwnPropertyDescriptor(
+      window.HTMLTextAreaElement.prototype,
+      'value',
+    )!.set!
+    act(() => {
+      nativeSetter.call(textarea, '把渲染管线一节改写得更精炼')
+      textarea.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+
+    act(() => {
+      textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+      textarea.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }),
+      )
+    })
+    expect(host.querySelectorAll('[data-testid="codex-turn"]')).toHaveLength(0)
+
+    // End composition and send via button.
+    await act(async () => {
+      textarea.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))
+      host.querySelector<HTMLButtonElement>('[data-testid="codex-send-btn"]')!.click()
+      await Promise.resolve()
+    })
+    expect(host.querySelectorAll('[data-testid="codex-turn"]')).toHaveLength(1)
+
+    // Stream tool activity, malicious-HTML-containing Markdown, file change, and approval card.
+    act(() => {
+      emitBrowserMockCodexEvent({
+        type: 'toolActivity',
+        threadId: 'thr-1',
+        turnId: 'turn-1',
+        itemId: 'tool-1',
+        kind: 'fileRead',
+        title: '修改 架构设计.md',
+        detail: 'Applied edit to section 2',
+        status: 'completed',
+      })
+      emitBrowserMockCodexEvent({
+        type: 'assistantDelta',
+        threadId: 'thr-1',
+        turnId: 'turn-1',
+        itemId: 'msg-1',
+        delta:
+          '已完成精炼。<script>window.__xss=1</script> [bad](javascript:alert(1)) **重点保留**',
+      })
+      emitBrowserMockCodexEvent({
+        type: 'fileChanges',
+        threadId: 'thr-1',
+        turnId: 'turn-1',
+        files: [{ path: 'docs/架构设计.md', added: 14, deleted: 6, kind: 'modified' }],
+      })
+      emitBrowserMockCodexEvent({
+        type: 'approvalRequest',
+        requestId: 'req-42',
+        threadId: 'thr-1',
+        turnId: 'turn-1',
+        kind: 'commandExecution',
+        title: 'Run lint',
+        command: 'npm run lint -- docs/',
+        patch: null,
+        paths: [],
+      })
+    })
+
+    // Collapsible tool details start collapsed and expand on click.
+    expect(host.querySelector('[data-testid="codex-tool-details"]')).toBeNull()
+    act(() => {
+      host.querySelector<HTMLButtonElement>('[data-testid="codex-tool-toggle"]')!.click()
+    })
+    expect(host.querySelector('[data-testid="codex-tool-details"]')?.textContent).toContain(
+      'Applied edit to section 2',
+    )
+
+    // Verify XSS safety: zero <script> tags and zero javascript: anchors in assistant body.
+    const assistant = host.querySelector('[data-testid="codex-assistant-body"]')!
+    expect(assistant.querySelectorAll('script')).toHaveLength(0)
+    expect(assistant.querySelectorAll('a[href^="javascript:"]')).toHaveLength(0)
+    expect(assistant.querySelector('strong')?.textContent).toBe('重点保留')
+
+    // Click "查看 Diff →" opens Pica's Git Split Diff card when inside a Git repo.
+    act(() => {
+      host.querySelector<HTMLButtonElement>('[data-testid="codex-open-diff-btn"]')!.click()
+    })
+    expect(openKind).toHaveBeenCalledWith('git-diff', {
+      path: null,
+      gitDiffTarget: {
+        workspaceRoot: '/ws',
+        relPath: 'docs/架构设计.md',
+        staged: false,
+      },
+    })
+    expect(open).not.toHaveBeenCalled()
+
+    // Inline approval card accepts explicit user approval via Soft C1 button.
+    const allowBtn = host.querySelector<HTMLButtonElement>('[data-approval-action="allow_once"]')!
+    await act(async () => {
+      allowBtn.click()
+      await Promise.resolve()
+    })
+    expect(getBrowserMockCodexCalls().approvalDecisions).toEqual([
+      { requestId: 'req-42', decision: 'allow_once' },
+    ])
+  })
+})
