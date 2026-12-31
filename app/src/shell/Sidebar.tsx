@@ -277,6 +277,8 @@ export function Sidebar(props: SidebarProps) {
         window.clearTimeout(railSuppressTimerRef.current)
         railSuppressTimerRef.current = null
       }
+      document.body.classList.remove('wb-resizing-col')
+      document.body.classList.remove('wb-resizing-row')
     }
   }, [])
 
@@ -331,7 +333,6 @@ export function Sidebar(props: SidebarProps) {
     return () => {
       window.removeEventListener('resize', onResize)
       if (rafId !== null) cancelAnimationFrame(rafId)
-      document.body.classList.remove('wb-resizing-col')
     }
   }, [isRight])
 
@@ -915,7 +916,7 @@ export function Sidebar(props: SidebarProps) {
       style={sidebarStyle}
     >
       <div ref={sidebarInnerRef} className="wb-sidebar-inner">
-        {activePanel === 'search' ? (
+        {railOrder.length === 0 ? null : activePanel === 'search' ? (
           <div className="wb-panelbody">
             <SearchPanel manager={props.manager} />
           </div>

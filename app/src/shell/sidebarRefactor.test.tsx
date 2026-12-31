@@ -630,7 +630,50 @@ describe('Sidebar refactor (Issue #272)', () => {
       uninstall()
     }
 
-    // 5. Drag `git` back from right to left, then move `sessions` back via right context menu -> right auto-hides!
+    // 5. Dropping in mid-stage neutral zone must NOT reorder source rail or dock to opposite side
+    const leftSearchBtn = host.querySelector<HTMLButtonElement>(
+      '[data-rail-side="left"] [data-rail-panel="search"]',
+    )!
+    vi.spyOn(leftSearchBtn, 'getBoundingClientRect').mockReturnValue({
+      left: 7,
+      top: 46,
+      width: 30,
+      height: 30,
+      right: 37,
+      bottom: 76,
+      x: 7,
+      y: 46,
+      toJSON: () => ({}),
+    } as DOMRect)
+    const orderBeforeMidDrop = [...getUi().sidebarRailOrder]
+    act(() => {
+      leftSearchBtn.dispatchEvent(makePointer('pointerdown', { clientX: 22, clientY: 60 }))
+      window.dispatchEvent(makePointer('pointermove', { clientX: 560, clientY: 14 }))
+    })
+    expect(host.querySelector('.wb-rail-dock-overlay')).toBeNull()
+    expect(host.querySelector('.wb-rail-drop-before, .wb-rail-drop-after')).toBeNull()
+    act(() => {
+      window.dispatchEvent(makePointer('pointerup', { clientX: 560, clientY: 14 }))
+    })
+    expect(getUi().sidebarRailOrder).toEqual(orderBeforeMidDrop)
+
+    // 6. Moving all remaining left panels to right unmounts hidden left drawer body (zero double-mount)
+    act(() => {
+      setUi({ sidebarRailOrder: [], rightRailOrder: ['home', 'search', 'sessions', 'git'] })
+    })
+    expect(
+      host.querySelector('[data-sidebar-side="left"] .wb-sidebar-inner')?.children,
+    ).toHaveLength(0)
+    act(() => {
+      setUi({
+        sidebarRailOrder: ['home', 'search'],
+        rightRailOrder: ['git', 'sessions'],
+        sidebarOpen: true,
+        rightSidebarOpen: true,
+      })
+    })
+
+    // 7. Drag `git` back from right to left, then move `sessions` back via right context menu -> right auto-hides!
     const rightGitBtn2 = host.querySelector<HTMLButtonElement>(
       '[data-rail-side="right"] [data-rail-panel="git"]',
     )!

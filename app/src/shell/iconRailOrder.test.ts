@@ -257,5 +257,54 @@ describe('iconRailOrder pure model (Issues #322 & #325)', () => {
       targetId: 'search',
       position: 'after',
     })
+
+    // Mid-stage neutral zone: dragging across the center of the editor returns null
+    // (must NOT flash or reorder source rail on release)
+    expect(
+      resolveRailDragTarget({
+        bodyRect,
+        sourceSide: 'left',
+        draggedId: 'home',
+        clientX: 520,
+        clientY: 68,
+        leftRects,
+        rightRects,
+      }),
+    ).toBeNull()
+
+    const twoRightRects: RailItemRect[] = [
+      { id: 'git', top: 10, height: 30 },
+      { id: 'sessions', top: 46, height: 30 },
+    ]
+    expect(
+      resolveRailDragTarget({
+        bodyRect,
+        sourceSide: 'right',
+        draggedId: 'git',
+        clientX: 600,
+        clientY: 68,
+        leftRects,
+        rightRects: twoRightRects,
+      }),
+    ).toBeNull()
+
+    // Dragging vertically within the right rail corridor reorders right rail
+    expect(
+      resolveRailDragTarget({
+        bodyRect,
+        sourceSide: 'right',
+        draggedId: 'git',
+        clientX: 1175,
+        clientY: 68,
+        leftRects,
+        rightRects: twoRightRects,
+      }),
+    ).toEqual({
+      kind: 'reorder',
+      side: 'right',
+      insertIndex: 1,
+      targetId: 'sessions',
+      position: 'after',
+    })
   })
 })

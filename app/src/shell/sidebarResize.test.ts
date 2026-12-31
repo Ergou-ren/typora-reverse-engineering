@@ -21,7 +21,7 @@ import {
   SIDEBAR_MIN_WIDTH,
   STAGE_MIN_WIDTH,
 } from './sidebarResize'
-import { getUi, setUi, subscribeUi } from './uiStore'
+import { dockRailPanel, getUi, setUi, subscribeUi, toggleRightSidebar } from './uiStore'
 import { Sidebar } from './Sidebar'
 import { createTreeModel } from './fileTree'
 import type { WorkspaceController } from './workspaceController'
@@ -116,6 +116,47 @@ describe('sidebarResize pure helpers (Issue #138)', () => {
     expect(1000 - ICON_RAIL_WIDTH * 2 - joint.leftWidth - joint.rightWidth).toBeGreaterThanOrEqual(
       STAGE_MIN_WIDTH,
     )
+
+    // Live store transition: docking a panel to the right while left is wide (420px)
+    // on a 1000px viewport IMMEDIATELY clamps both drawers so stage >= 360px
+    const prevInnerWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1000 })
+    try {
+      setUi({
+        sidebarOpen: true,
+        sidebarWidth: 420,
+        sidebarRailOrder: ['home', 'search', 'sessions', 'git'],
+        rightRailOrder: [],
+        rightSidebarOpen: false,
+        rightSidebarWidth: 256,
+      })
+      dockRailPanel('git', 'right')
+      const afterDock = getUi()
+      expect(afterDock.sidebarOpen).toBe(true)
+      expect(afterDock.rightSidebarOpen).toBe(true)
+      expect(
+        1000 - ICON_RAIL_WIDTH * 2 - afterDock.sidebarWidth - afterDock.rightSidebarWidth,
+      ).toBeGreaterThanOrEqual(STAGE_MIN_WIDTH)
+
+      // Expanding right sidebar via toggleRightSidebar() while left was widened also clamps immediately
+      toggleRightSidebar() // collapse right
+      setUi({ sidebarWidth: 440, rightSidebarWidth: 300 })
+      toggleRightSidebar() // re-open right
+      const afterReopen = getUi()
+      expect(afterReopen.rightSidebarOpen).toBe(true)
+      expect(
+        1000 - ICON_RAIL_WIDTH * 2 - afterReopen.sidebarWidth - afterReopen.rightSidebarWidth,
+      ).toBeGreaterThanOrEqual(STAGE_MIN_WIDTH)
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: prevInnerWidth })
+      setUi({
+        sidebarRailOrder: ['home', 'search', 'sessions', 'git'],
+        rightRailOrder: [],
+        rightSidebarOpen: false,
+        sidebarWidth: SIDEBAR_DEFAULT_WIDTH,
+        rightSidebarWidth: SIDEBAR_DEFAULT_WIDTH,
+      })
+    }
   })
 })
 

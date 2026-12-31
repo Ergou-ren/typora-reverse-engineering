@@ -298,6 +298,8 @@ export interface RailDragHitTestInput {
 /**
  * Pure unified hit-test for both same-side vertical icon rail reordering and
  * cross-side (`left <-> right`) docking across `.wb-body` (Issue #325).
+ * Same-side reordering is restricted to a horizontal corridor near the source
+ * rail so dragging across the middle of the stage stays neutral (`null`).
  */
 export function resolveRailDragTarget(input: RailDragHitTestInput): RailDragTarget | null {
   const { bodyRect, sourceSide, draggedId, clientX, clientY, leftRects, rightRects } = input
@@ -305,6 +307,7 @@ export function resolveRailDragTarget(input: RailDragHitTestInput): RailDragTarg
     return null
   }
   const dockZoneW = Math.min(280, Math.max(140, bodyRect.width * 0.28))
+  const reorderZoneW = Math.min(96, Math.max(64, bodyRect.width * 0.12))
 
   if (sourceSide === 'left') {
     if (clientX >= bodyRect.right - dockZoneW) {
@@ -316,6 +319,9 @@ export function resolveRailDragTarget(input: RailDragHitTestInput): RailDragTarg
         targetId: slot.targetId,
         position: slot.position,
       }
+    }
+    if (clientX > bodyRect.left + reorderZoneW) {
+      return null
     }
     const sameSide = computeRailDropSlot(leftRects, draggedId, clientY)
     if (!sameSide) return null
@@ -332,6 +338,9 @@ export function resolveRailDragTarget(input: RailDragHitTestInput): RailDragTarg
       targetId: slot.targetId,
       position: slot.position,
     }
+  }
+  if (clientX < bodyRect.right - reorderZoneW) {
+    return null
   }
   const sameSide = computeRailDropSlot(rightRects, draggedId, clientY)
   if (!sameSide) return null

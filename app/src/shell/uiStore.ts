@@ -1,6 +1,6 @@
 // Shell UI state (sidebar, workspace, notices, notifications, in-app dialog)
 // — external store so React re-renders only on meaningful changes.
-import { SIDEBAR_DEFAULT_WIDTH } from './sidebarResize'
+import { clampDualSidebarWidths, SIDEBAR_DEFAULT_WIDTH } from './sidebarResize'
 import {
   dualRailOrdersEqual,
   moveRailPanel,
@@ -395,6 +395,44 @@ export function setUi(patch: Partial<UiState>): void {
         ...(normalized.left.length === 0 ? { sidebarOpen: false } : {}),
       }
       writeStoredDualRailOrder(normalized)
+    }
+  }
+  // When both left and right drawers are expanded simultaneously, immediately
+  // clamp both widths jointly so the main stage always retains >= STAGE_MIN_WIDTH.
+  const viewportWidth =
+    typeof window !== 'undefined' && Number.isFinite(window.innerWidth) && window.innerWidth > 0
+      ? window.innerWidth
+      : undefined
+  if (
+    viewportWidth !== undefined &&
+    (patch.sidebarOpen !== undefined ||
+      patch.rightSidebarOpen !== undefined ||
+      patch.sidebarRailOrder !== undefined ||
+      patch.rightRailOrder !== undefined ||
+      patch.sidebarWidth !== undefined ||
+      patch.rightSidebarWidth !== undefined)
+  ) {
+    const nextLeftOrder = patch.sidebarRailOrder ?? state.sidebarRailOrder
+    const nextRightOrder = patch.rightRailOrder ?? state.rightRailOrder
+    const nextLeftOpen = (patch.sidebarOpen ?? state.sidebarOpen) && nextLeftOrder.length > 0
+    const nextRightOpen =
+      (patch.rightSidebarOpen ?? state.rightSidebarOpen) && nextRightOrder.length > 0
+    if (nextLeftOpen && nextRightOpen) {
+      const curLeftW = patch.sidebarWidth ?? state.sidebarWidth
+      const curRightW = patch.rightSidebarWidth ?? state.rightSidebarWidth
+      const clamped = clampDualSidebarWidths(curLeftW, curRightW, {
+        viewportWidth,
+        leftOpen: true,
+        rightOpen: true,
+        rightRailVisible: true,
+      })
+      if (clamped.leftWidth !== curLeftW || clamped.rightWidth !== curRightW) {
+        patch = {
+          ...patch,
+          sidebarWidth: clamped.leftWidth,
+          rightSidebarWidth: clamped.rightWidth,
+        }
+      }
     }
   }
   let changed = false
