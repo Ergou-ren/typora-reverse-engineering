@@ -1,0 +1,339 @@
+/* Lazy Git Diff Card styles — Scheme 3 v2 default Split Diff + Unified toggle
+ * (ADR 0023, Issue #318). 100% tokenized across all 4 Pica themes with zero
+ * hardcoded colors, font sizes, border radii, or durations. */
+
+.wb-gitdiff-root {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-ui);
+}
+
+.wb-gitdiff-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3-5);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  flex: 0 0 auto;
+}
+
+.wb-gitdiff-fileinfo {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.wb-gitdiff-filename {
+  font-size: var(--text-ui);
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.wb-gitdiff-relpath {
+  font-family: var(--mono-font);
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-gitdiff-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-family: var(--mono-font);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+
+.wb-gitdiff-stat-add {
+  color: var(--git-status-added);
+}
+
+.wb-gitdiff-stat-del {
+  color: var(--git-status-deleted);
+}
+
+.wb-gitdiff-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 0 auto;
+}
+
+.wb-gitdiff-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-0-5);
+  border-radius: var(--radius-md);
+  background: var(--sb-seg-bg);
+  gap: var(--space-0-5);
+}
+
+.wb-gitdiff-seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
+}
+
+.wb-gitdiff-seg-btn:hover {
+  color: var(--ink);
+}
+
+.wb-gitdiff-seg-btn.is-active {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--sb-tab-shadow);
+}
+
+.wb-gitdiff-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 24px;
+  padding: 0 var(--space-2-5);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
+}
+
+.wb-gitdiff-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.wb-gitdiff-btn.is-soft {
+  background: var(--git-commit-bg);
+  border-color: var(--git-commit-border);
+  color: var(--git-commit-fg);
+}
+
+.wb-gitdiff-btn.is-soft:hover:not(:disabled) {
+  background: var(--git-commit-hover-bg);
+}
+
+.wb-gitdiff-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.wb-gitdiff-subhead {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+  flex: 0 0 auto;
+}
+
+.wb-gitdiff-subhead.is-unified {
+  grid-template-columns: 1fr;
+}
+
+.wb-gitdiff-subhead-col {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-1-5) var(--space-3-5);
+  min-width: 0;
+}
+
+.wb-gitdiff-subhead-col + .wb-gitdiff-subhead-col {
+  border-left: 1px solid var(--line);
+}
+
+.wb-gitdiff-sha {
+  font-family: var(--mono-font);
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+
+.wb-gitdiff-stagepill {
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+  padding: var(--space-0-5) var(--space-1-5);
+  border-radius: var(--radius-control);
+  background: var(--sb-pill-subtle-bg);
+}
+
+.wb-gitdiff-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  font-family: var(--mono-font);
+  font-size: var(--text-md);
+  line-height: 1.6;
+}
+
+.wb-gitdiff-hunk {
+  border-bottom: 1px solid var(--line);
+}
+
+.wb-gitdiff-hunk:last-child {
+  border-bottom: none;
+}
+
+.wb-gitdiff-hunk-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--git-diff-hunk-bg);
+  color: var(--git-diff-hunk-fg);
+  font-size: var(--text-sm);
+  border-bottom: 1px solid var(--line);
+}
+
+.wb-gitdiff-hunk-bar.is-unified {
+  grid-template-columns: 1fr;
+}
+
+.wb-gitdiff-hunk-cell {
+  padding: var(--space-1) var(--space-3);
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wb-gitdiff-hunk-cell + .wb-gitdiff-hunk-cell {
+  border-left: 1px solid var(--line);
+}
+
+.wb-gitdiff-split-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.wb-gitdiff-cell {
+  display: grid;
+  grid-template-columns: 40px 18px 1fr;
+  min-width: 0;
+  align-items: start;
+}
+
+.wb-gitdiff-cell + .wb-gitdiff-cell {
+  border-left: 1px solid var(--line);
+}
+
+.wb-gitdiff-cell.is-del {
+  background: var(--git-diff-del-bg);
+}
+
+.wb-gitdiff-cell.is-add {
+  background: var(--git-diff-add-bg);
+}
+
+.wb-gitdiff-cell.is-empty {
+  background: var(--surface-2);
+}
+
+.wb-gitdiff-unified-row {
+  display: grid;
+  grid-template-columns: 40px 40px 18px 1fr;
+  min-width: 0;
+  align-items: start;
+}
+
+.wb-gitdiff-unified-row.is-del {
+  background: var(--git-diff-del-bg);
+}
+
+.wb-gitdiff-unified-row.is-add {
+  background: var(--git-diff-add-bg);
+}
+
+.wb-gitdiff-lno {
+  padding: 0 var(--space-2) 0 var(--space-1-5);
+  text-align: right;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-gitdiff-sign {
+  text-align: center;
+  user-select: none;
+  font-weight: 600;
+}
+
+.wb-gitdiff-sign.is-del {
+  color: var(--git-status-deleted);
+}
+
+.wb-gitdiff-sign.is-add {
+  color: var(--git-status-added);
+}
+
+.wb-gitdiff-code {
+  padding-right: var(--space-3);
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--ink);
+  min-width: 0;
+}
+
+.wb-gitdiff-mark-del {
+  background: var(--git-diff-del-word);
+  color: inherit;
+  border-radius: var(--radius-xs);
+  padding: 0 var(--space-0-5);
+}
+
+.wb-gitdiff-mark-add {
+  background: var(--git-diff-add-word);
+  color: inherit;
+  border-radius: var(--radius-xs);
+  padding: 0 var(--space-0-5);
+}
+
+.wb-gitdiff-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-6);
+  color: var(--ink-3);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  text-align: center;
+}
+
+.wb-gitdiff-state-title {
+  font-size: var(--text-ui);
+  font-weight: 600;
+  color: var(--ink);
+}

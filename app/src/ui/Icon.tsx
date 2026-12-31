@@ -2,7 +2,10 @@
 // All UI icons default to 16px, strokeWidth 1.75, and inherit token colors via
 // `currentColor` so light and dark themes stay consistent automatically.
 import {
+  ArrowDown,
+  ArrowRight,
   ArrowRightToLine,
+  ArrowUp,
   ArrowUpRight,
   BookOpen,
   Calendar,
@@ -23,16 +26,19 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  GitBranch,
   GripVertical,
   House,
   Info,
   Keyboard,
   Link2,
+  List,
   ListTodo,
   ListTree,
   Maximize2,
   MessageSquare,
   Minimize2,
+  Minus,
   Network,
   PanelLeft,
   PanelRight,
@@ -49,6 +55,7 @@ import {
   Trash2,
   TriangleAlert,
   Type,
+  Undo2,
   X,
   type LucideIcon,
 } from 'lucide-react'
@@ -110,9 +117,11 @@ export function CardKindIcon({
                   ? ListTodo
                   : kind === 'calendar'
                     ? Calendar
-                    : kind === 'pdf' || kind === 'epub'
-                      ? BookOpen
-                      : FileText
+                    : kind === 'git-diff'
+                      ? GitBranch
+                      : kind === 'pdf' || kind === 'epub'
+                        ? BookOpen
+                        : FileText
       }
       size={size}
       className={className}
@@ -150,7 +159,10 @@ export function MarkdownBadgeIcon({ size = 14, className }: { size?: number; cla
 }
 
 export {
+  ArrowDown,
+  ArrowRight,
   ArrowRightToLine,
+  ArrowUp,
   ArrowUpRight,
   BookOpen,
   Calendar,
@@ -171,16 +183,19 @@ export {
   Folder,
   FolderOpen,
   FolderPlus,
+  GitBranch,
   GripVertical,
   House,
   Info,
   Keyboard,
   Link2,
+  List,
   ListTodo,
   ListTree,
   Maximize2,
   MessageSquare,
   Minimize2,
+  Minus,
   Network,
   PanelLeft,
   PanelRight,
@@ -197,5 +212,6 @@ export {
   Trash2,
   TriangleAlert,
   Type,
+  Undo2,
   X,
 }

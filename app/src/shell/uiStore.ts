@@ -56,7 +56,7 @@ export interface UiState {
   /** Whether the sidebar mini-calendar widget is collapsed. */
   calendarWidgetCollapsed: boolean
   homeTab: 'files' | 'outline' | 'annotations' | 'backlinks'
-  sidebarPanel: 'home' | 'search' | 'sessions'
+  sidebarPanel: 'home' | 'search' | 'sessions' | 'git'
   /** Bumped to focus the search input (search.focus). */
   searchFocusVersion: number
   workspaceRoot: string | null

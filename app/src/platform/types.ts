@@ -328,6 +328,32 @@ export interface Platform {
   ): Promise<TableSaveResult>
   /** Releases a table session handle and its Rust-side buffers/indexes. */
   tableClose(sessionId: string): Promise<boolean>
+  /** Inspects Git repository status, branch, ahead/behind, staged/working changes & recent commits (ADR 0023). */
+  gitStatus(workspaceRoot: string): Promise<GitStatusResult>
+  /** Initializes a new Git repository inside a granted workspace root (ADR 0023). */
+  gitInit(workspaceRoot: string): Promise<GitStatusResult>
+  /** Stages relative paths (or all changes when `paths` is empty) in a granted repo (ADR 0023). */
+  gitStage(workspaceRoot: string, paths: string[]): Promise<void>
+  /** Unstages relative paths (or all staged files when `paths` is empty) in a granted repo (ADR 0023). */
+  gitUnstage(workspaceRoot: string, paths: string[]): Promise<void>
+  /** Discards working-tree edits or removes untracked paths inside a granted repo (ADR 0023). */
+  gitDiscard(workspaceRoot: string, paths: string[]): Promise<void>
+  /** Commits staged changes (or amends HEAD when `amend` is true) in a granted repo (ADR 0023). */
+  gitCommit(workspaceRoot: string, message: string, amend?: boolean): Promise<GitCommitSummary>
+  /** Lists local Git branches in a granted repo (ADR 0023). */
+  gitBranches(workspaceRoot: string): Promise<GitBranchInfo[]>
+  /** Safely checks out an existing local branch in a granted repo (ADR 0023). */
+  gitCheckoutBranch(workspaceRoot: string, name: string): Promise<void>
+  /** Creates a new local branch from HEAD (and optionally checks it out) in a granted repo (ADR 0023). */
+  gitCreateBranch(workspaceRoot: string, name: string, checkout?: boolean): Promise<GitBranchInfo>
+  /** Fetches remote tracking refs for the active branch with bounded auth retries (ADR 0023). */
+  gitFetch(workspaceRoot: string): Promise<GitSyncResult>
+  /** Performs a safe fast-forward pull for the active branch (ADR 0023). */
+  gitPull(workspaceRoot: string): Promise<GitSyncResult>
+  /** Pushes the active branch to its remote with bounded auth retries (ADR 0023). */
+  gitPush(workspaceRoot: string): Promise<GitSyncResult>
+  /** Computes structured diff hunks for a repo-relative file (staged or working tree) (ADR 0023). */
+  gitFileDiff(workspaceRoot: string, relPath: string, staged: boolean): Promise<GitFileDiffResult>
 }
 
 export interface WorkspaceFileEntry {
@@ -839,4 +865,79 @@ export interface TableSaveResult {
   format: TableFormat
   bytesWritten: number
   dirty: boolean
+}
+
+export type GitStatusCode = 'M' | 'A' | 'D' | 'R' | 'U'
+
+export interface GitFileStatus {
+  path: string
+  code: GitStatusCode
+  oldPath?: string | null
+}
+
+export interface GitCommitSummary {
+  sha: string
+  shortSha: string
+  message: string
+  author: string
+  timestamp: number
+}
+
+export interface GitStatusResult {
+  isRepo: boolean
+  branch: string | null
+  detached: boolean
+  headShort: string | null
+  upstream: string | null
+  ahead: number
+  behind: number
+  staged: GitFileStatus[]
+  unstaged: GitFileStatus[]
+  untracked: GitFileStatus[]
+  recentCommits: GitCommitSummary[]
+}
+
+export interface GitBranchInfo {
+  name: string
+  isCurrent: boolean
+  upstream: string | null
+  shortSha: string | null
+}
+
+export type GitDiffLineKind = 'context' | 'add' | 'del'
+
+export interface GitDiffLine {
+  kind: GitDiffLineKind
+  oldLine: number | null
+  newLine: number | null
+  content: string
+}
+
+export interface GitDiffHunk {
+  header: string
+  oldStart: number
+  oldLines: number
+  newStart: number
+  newLines: number
+  lines: GitDiffLine[]
+}
+
+export interface GitFileDiffResult {
+  path: string
+  staged: boolean
+  status: GitStatusCode
+  isBinary: boolean
+  isTooLarge: boolean
+  added: number
+  deleted: number
+  headShort: string | null
+  oldLabel: string
+  newLabel: string
+  hunks: GitDiffHunk[]
+}
+
+export interface GitSyncResult {
+  summary: string
+  updated: boolean
+  headShort: string | null
 }

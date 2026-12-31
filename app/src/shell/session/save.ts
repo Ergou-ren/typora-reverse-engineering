@@ -17,8 +17,8 @@ export function captureSession(
   const ui = getUi()
   const cards: Session['cards'] = {}
   for (const card of manager.cards) {
-    // Local terminal sessions are never persisted across restarts (ADR 0010 §2.3).
-    if (card.kind === 'terminal') continue
+    // Local terminal sessions and ephemeral Git diff cards are never persisted across restarts.
+    if (card.kind === 'terminal' || card.kind === 'git-diff') continue
     const path = card.path()
     if (!path) continue // untitled cards are covered by recovery
     const ref = manager.cardId(card)

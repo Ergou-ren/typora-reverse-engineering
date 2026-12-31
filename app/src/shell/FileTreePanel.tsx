@@ -4,6 +4,7 @@
 import { t } from '../i18n'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getUi, notifyError, notifySuccess, openConfirmDialog, setUi, subscribeUi } from './uiStore'
+import { getGitState, subscribeGit } from './gitStore'
 import { classifyFileIcon, computeRelativePath, type TreeRow } from './fileTree'
 import type { WorkspaceController } from './workspaceController'
 import type { CardManager } from './cardManager'
@@ -255,6 +256,7 @@ export function FileTreePanel(props: {
   onOpenTerminalInDir?: (dir: string) => void
 }) {
   const ui = useSyncExternalStore(subscribeUi, getUi)
+  const git = useSyncExternalStore(subscribeGit, getGitState)
   const clipboard = useSyncExternalStore(subscribeTreeClipboard, getTreeClipboard)
   void ui.treeVersion // re-render trigger
   const [, setCardTick] = useState(0)
@@ -701,9 +703,13 @@ export function FileTreePanel(props: {
 
   const renderTreeRow = (row: TreeRow) => {
     const normRow = normalizePath(row.path, os)
+    const slashRow = row.path.replace(/\\/g, '/').replace(/\/+$/, '') || '/'
     const isFocused = !row.isDir && focusedPath === normRow
     const isOpen = !row.isDir && openPaths.has(normRow)
     const isDirty = !row.isDir && dirtyPaths.has(normRow)
+    const gitBadge = !row.isDir ? (git.fileBadges.get(slashRow) ?? null) : null
+    const gitFolderDirty =
+      row.isDir && !props.controller.tree.isExpanded(row.path) && git.dirtyFolders.has(slashRow)
     const isContextTarget = contextTargetPath === row.path
     const isRenaming = inlineEdit?.mode === 'rename' && inlineEdit.path === row.path
     const guides = row.depth > 0 ? Array.from({ length: row.depth }, (_, g) => g) : null
@@ -796,6 +802,23 @@ export function FileTreePanel(props: {
             ) : (
               <>
                 <span className="wb-treename">{row.name}</span>
+                {gitBadge && (
+                  <span
+                    className={`wb-treegit-badge is-${gitBadge.toLowerCase()}`}
+                    data-git-badge={gitBadge}
+                    title={t('git.badge.fileStatus', { code: gitBadge })}
+                  >
+                    {gitBadge}
+                  </span>
+                )}
+                {gitFolderDirty && (
+                  <span
+                    className="wb-treegit-dot"
+                    data-git-folder-dirty="true"
+                    title={t('git.badge.folderDirty')}
+                    aria-label={t('git.badge.folderDirty')}
+                  />
+                )}
                 {isDirty ? (
                   <span
                     className="wb-treedot wb-treedot-dirty"

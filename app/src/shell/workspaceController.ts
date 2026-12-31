@@ -3,6 +3,7 @@
 import { t } from '../i18n'
 import { loadWorkspaceFiles, scheduleWorkspaceFilesRefresh } from './workspaceFiles'
 import { startWorkspaceIndexEvents, syncWorkspaceIndex } from './workspaceIndex'
+import { refreshGitStatus, scheduleGitRefresh } from './gitStore'
 import type { Platform } from '../platform/types'
 import type { CardManager } from './cardManager'
 import type { CardInstance } from './types'
@@ -65,6 +66,9 @@ export class WorkspaceController {
     if (typeof this.deps.platform.mdIndexSyncWorkspace === 'function') {
       void syncWorkspaceIndex(root, this.deps.platform)
     }
+    if (typeof this.deps.platform.gitStatus === 'function') {
+      scheduleGitRefresh(root, 120, this.deps.platform)
+    }
   }
 
   async openFolder(): Promise<void> {
@@ -101,8 +105,12 @@ export class WorkspaceController {
       if (typeof this.deps.platform.mdIndexSyncWorkspace === 'function') {
         void syncWorkspaceIndex(dir, this.deps.platform)
       }
+      if (typeof this.deps.platform.gitStatus === 'function') {
+        void refreshGitStatus(dir, this.deps.platform)
+      }
     } else {
       void syncWorkspaceIndex(null, this.deps.platform)
+      void refreshGitStatus(null, this.deps.platform)
     }
   }
 
@@ -171,6 +179,9 @@ export class WorkspaceController {
     if (getUi().workspaceRoot) {
       await this.tree.refreshForChangedPaths(paths)
       setUi({ treeVersion: getUi().treeVersion + 1 })
+      if (typeof this.deps.platform.gitStatus === 'function') {
+        scheduleGitRefresh(getUi().workspaceRoot, 260, this.deps.platform)
+      }
     }
     const os = this.deps.platform.os
     const unique = Array.from(new Set(paths.map((p) => normalizePath(p, os))))

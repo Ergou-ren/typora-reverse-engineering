@@ -174,7 +174,10 @@ src/perf/            性能测量工具
 ## 7. 依赖规约
 
 - **只用宽松许可证**：MIT、Apache 2.0、BSD、ISC、CC0-1.0、公有领域（CC0 和公有领域于 2026-12-06 经负责人确认加入）。不使用"源码公开但生产环境需要付费"的库。
-  - **已批准的例外**（2026-12-05，项目负责人确认）：`elkjs`（EPL-2.0 或 GPL-3.0-or-later，选用 EPL-2.0），作为 `mermaid` 的传递依赖，只在渲染 ELK 布局的图表时按需加载。分发时必须附带它的许可证声明，并说明源码获取方式。确定项目许可证（ADR 0007）时重新评估。新增任何例外都要先经负责人确认。
+  - **已批准的例外**：
+    - `elkjs`（2026-12-05，项目负责人确认）：EPL-2.0 或 GPL-3.0-or-later，选用 EPL-2.0，作为 `mermaid` 的传递依赖，只在渲染 ELK 布局的图表时按需加载。分发时必须附带它的许可证声明，并说明源码获取方式。
+    - `libgit2`（2026-12-31，项目负责人确认，ADR 0023）：`GPL-2.0-only WITH GCC-exception-2.0`（链接例外），经 Rust `git2` / `libgit2-sys`（`MIT OR Apache-2.0`）静态链接用于本地与远端 Git 集成。分发时须在 `THIRD_PARTY_NOTICES.txt` 附带其许可声明与源码获取方式。
+    - 确定项目许可证（ADR 0007）时统一复核上述例外；新增任何例外都要先经负责人确认。
 - **锁定确切版本**，优先选发布超过 7 天的版本，提交 `app/package-lock.json` 和 `app/src-tauri/Cargo.lock`。
 - 更新依赖后，在 `app/` 下用 `node scripts/gen-third-party-notices.mjs` 从已安装的 npm 包和 Apple 芯片 Mac 对应的 Cargo 本地缓存重新生成 [第三方软件声明](../app/THIRD_PARTY_NOTICES.txt)。检查版本、源码地址及随包许可原文，确认后提交。清单包含可选依赖和构建依赖，实际分发的代码、字体等资源还需逐项核对。
 - **依赖装在 `app/` 里。** 不要在仓库根目录执行 `npm install`。

@@ -1,5 +1,6 @@
 mod epub;
 mod fs_ops;
+mod git;
 mod import_image;
 mod metadata;
 mod recovery;
@@ -1275,6 +1276,19 @@ pub fn run() {
             fs_ops::copy_entry,
             fs_ops::trash_entry,
             fs_ops::reveal_in_file_manager,
+            git::git_status,
+            git::git_init,
+            git::git_stage,
+            git::git_unstage,
+            git::git_discard,
+            git::git_commit,
+            git::git_branches,
+            git::git_checkout_branch,
+            git::git_create_branch,
+            git::git_fetch,
+            git::git_pull,
+            git::git_push,
+            git::git_file_diff,
             workspace::check_disk_change,
             workspace::check_disk_change_detail,
             workspace::watch_workspace,

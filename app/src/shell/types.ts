@@ -90,6 +90,12 @@ export interface CardInput {
   sshTarget?: SshTargetInput
   /** Optional initial `YYYY-MM-DD` date for singleton calendar tool cards (ADR 0017). */
   initialDate?: string
+  /** Optional target descriptor when opening a lazy Git Diff card (ADR 0023). */
+  gitDiffTarget?: {
+    workspaceRoot: string
+    relPath: string
+    staged: boolean
+  }
 }
 
 // Declared for later steps (structure sidebar, bookmarks, suspend/resume,

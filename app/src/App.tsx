@@ -13,6 +13,8 @@ import { tasksCommands } from './modules/tasks/commands'
 import { drawingCommands, isDrawingExportableCard } from './modules/drawing/commands'
 import { tableCommands } from './modules/table/commands'
 import { mindmapCommands } from './modules/mindmap/commands'
+import { gitCommands } from './modules/git/commands'
+import { refreshGitStatus } from './shell/gitStore'
 import { startTasksStore } from './modules/tasks/taskStore'
 import { platform } from './platform'
 import { welcomeDocument } from './i18n/welcome'
@@ -245,6 +247,77 @@ registerShellModule({
   load: () =>
     import('./modules/mindmap/module').then((m) => m.mindmapModuleDefinition({}, mindmapHooks)),
 })
+
+const gitHooks = {
+  openPanel: () => {
+    setUi({ sidebarPanel: 'git', sidebarOpen: true })
+    const root = getUi().workspaceRoot
+    if (root) void refreshGitStatus(root, platform)
+  },
+  refresh: async () => {
+    const root = getUi().workspaceRoot
+    if (root) await refreshGitStatus(root, platform)
+  },
+  stageAll: async () => {
+    const root = getUi().workspaceRoot
+    if (!root) return
+    try {
+      await platform.gitStage(root, [])
+      await refreshGitStatus(root, platform)
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : String(err))
+    }
+  },
+  unstageAll: async () => {
+    const root = getUi().workspaceRoot
+    if (!root) return
+    try {
+      await platform.gitUnstage(root, [])
+      await refreshGitStatus(root, platform)
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : String(err))
+    }
+  },
+  fetch: async () => {
+    const root = getUi().workspaceRoot
+    if (!root) return
+    try {
+      const res = await platform.gitFetch(root)
+      await refreshGitStatus(root, platform)
+      notify('success', res.summary)
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : String(err))
+    }
+  },
+  pull: async () => {
+    const root = getUi().workspaceRoot
+    if (!root) return
+    try {
+      const res = await platform.gitPull(root)
+      await refreshGitStatus(root, platform)
+      notify('success', res.summary)
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : String(err))
+    }
+  },
+  push: async () => {
+    const root = getUi().workspaceRoot
+    if (!root) return
+    try {
+      const res = await platform.gitPush(root)
+      await refreshGitStatus(root, platform)
+      notify('success', res.summary)
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : String(err))
+    }
+  },
+}
+
+// Git Diff card is lazily loaded on first diff open (ADR 0023, Issue #318).
+registerShellModule({
+  id: 'git-diff',
+  load: () => import('./modules/git/module').then((m) => m.gitModuleDefinition(gitHooks)),
+})
 const md = markdownCommands({
   getMode: () => {
     const c = focusedCard()
@@ -281,6 +354,8 @@ const tableCmds = tableCommands(tableHooks)
 registerModule(tableCmds.commands, tableCmds.bindings)
 const mindmapCmds = mindmapCommands(mindmapHooks)
 registerModule(mindmapCmds.commands, mindmapCmds.bindings)
+const gitCmds = gitCommands(gitHooks)
+registerModule(gitCmds.commands, gitCmds.bindings)
 
 export default function App() {
   const [shell, setShell] = useState<{
