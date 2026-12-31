@@ -75,32 +75,82 @@ describe('CodexPanel UI — Scheme 1 Swiss Editorial + Empty State C (ADR 0024, 
     return { manager, openKind, open }
   }
 
-  it('renders Empty State C when disconnected and opens local terminal on login/install action', async () => {
+  it('renders Empty State C with allowlisted one-click installer, method toggle, live logs, cancel, and fallback when CLI is missing', async () => {
+    seedBrowserMockCodex({
+      available: false,
+      availableInstallers: ['npm', 'brew'],
+      onInstall: (method) => {
+        emitBrowserMockCodexEvent({
+          type: 'installOutput',
+          method,
+          line: 'Installing @openai/codex...',
+          stream: 'stdout',
+        })
+      },
+    })
     const onNewTerminal = vi.fn()
     const { manager } = makeFakeManager()
 
     root = createRoot(host)
-    act(() => {
+    await act(async () => {
       root!.render(
         <CodexPanel manager={manager} onNewTerminal={onNewTerminal} platform={browserPlatform} />,
       )
+      await Promise.resolve()
     })
 
     expect(host.querySelector('[data-testid="codex-panel-empty"]')).not.toBeNull()
+    // Should NOT dump raw English PATH error; renders clean bilingual install card instead.
+    expect(host.querySelector('.wb-codex-empty-error')).toBeNull()
+    expect(host.querySelector('[data-testid="codex-install-card"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="codex-install-cmd"]')?.textContent).toBe(
+      'npm install -g @openai/codex',
+    )
+
+    // Toggle to Homebrew updates exact allowlisted command preview.
+    act(() => {
+      host.querySelector<HTMLButtonElement>('[data-testid="codex-method-brew"]')!.click()
+    })
+    expect(host.querySelector('[data-testid="codex-install-cmd"]')?.textContent).toBe(
+      'brew install --cask codex',
+    )
+
+    // Click one-click auto-install -> starts install, streams logs, shows cancel button.
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="codex-auto-install-btn"]')!.click()
+      await Promise.resolve()
+    })
+    expect(getBrowserMockCodexCalls().installCalls).toEqual(['brew'])
+    expect(host.querySelector('[data-testid="codex-install-log"]')?.textContent).toContain(
+      'Installing @openai/codex...',
+    )
+
+    // Cancel install cleanly delegates to backend.
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="codex-cancel-install-btn"]')!.click()
+      await Promise.resolve()
+    })
+    expect(getBrowserMockCodexCalls().cancelInstallCount).toBe(1)
+
+    // Terminal fallback button opens Pica local terminal.
     const terminalBtn = host.querySelector<HTMLButtonElement>(
       '[data-testid="codex-terminal-login-btn"]',
     )!
     act(() => terminalBtn.click())
     expect(onNewTerminal).toHaveBeenCalledTimes(1)
 
-    // Detecting when codex is unavailable stays gracefully in Empty State C with error message.
-    const connectBtn = host.querySelector<HTMLButtonElement>('[data-testid="codex-connect-btn"]')!
+    // When neither npm nor brew is available, falls back to copy-command + terminal guidance.
+    seedBrowserMockCodex({
+      available: false,
+      availableInstallers: [],
+    })
     await act(async () => {
-      connectBtn.click()
+      host.querySelector<HTMLButtonElement>('[data-testid="codex-connect-btn"]')!.click()
       await Promise.resolve()
     })
-    expect(host.querySelector('[data-testid="codex-panel-empty"]')).not.toBeNull()
-    expect(host.querySelector('.wb-codex-empty-error')?.textContent).toContain('codex CLI')
+    expect(host.querySelector('[data-testid="codex-auto-install-btn"]')).toBeNull()
+    expect(host.querySelector('[data-testid="codex-no-pkg-mgr-hint"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="codex-copy-cmd-btn"]')).not.toBeNull()
   })
 
   it('supports @Current Doc selection lines, IME guard, safe XSS-free Markdown, collapsible tools, approval card, and Git Split Diff link', async () => {

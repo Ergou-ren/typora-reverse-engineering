@@ -7,10 +7,12 @@ import {
   seedBrowserMockCodex,
 } from '../platform/browser'
 import {
+  cancelCodexInstall,
   connectCodex,
   createCodexThread,
   disconnectCodex,
   getCodexState,
+  installCodexCli,
   interruptCodexTurn,
   onCodexWorkspaceChange,
   probeCodex,
@@ -191,5 +193,69 @@ describe('codexStore (ADR 0024, Issue #324)', () => {
     expect(snap.activeTurnId).toBeNull()
     expect(snap.turnsByThread['thr-fast'][0].status).toBe('completed')
     expect(snap.turnsByThread['thr-fast'][0].assistantText).toBe('Done immediately.')
+  })
+
+  it('streams allowlisted CLI install output, auto re-probes & connects on success, and supports cancel', async () => {
+    seedBrowserMockCodex({
+      available: false,
+      availableInstallers: ['npm', 'brew'],
+      onInstall: (method) => {
+        emitBrowserMockCodexEvent({
+          type: 'installOutput',
+          method,
+          line: 'added 12 packages in 2s',
+          stream: 'stdout',
+        })
+      },
+    })
+
+    const probeBefore = await probeCodex(browserPlatform)
+    expect(probeBefore.available).toBe(false)
+    expect(probeBefore.availableInstallers).toEqual(['npm', 'brew'])
+
+    const started = await installCodexCli('npm', '/ws-install', browserPlatform)
+    expect(started).toBe(true)
+    expect(getBrowserMockCodexCalls().installCalls).toEqual(['npm'])
+    expect(getCodexState().installing).toBe(true)
+    expect(getCodexState().installLogs).toEqual(['added 12 packages in 2s'])
+
+    // Simulate CLI now present once installer finishes with exit 0 -> auto re-probe & connect.
+    seedBrowserMockCodex({
+      available: true,
+      binaryPath: '/opt/homebrew/bin/codex',
+      version: '0.180.0',
+      availableInstallers: ['npm', 'brew'],
+      threads: [],
+    })
+    emitBrowserMockCodexEvent({
+      type: 'installFinished',
+      method: 'npm',
+      success: true,
+      exitCode: 0,
+      cancelled: false,
+      error: null,
+    })
+
+    // Flush microtasks for auto re-probe & auto-connect.
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(getCodexState().installing).toBe(false)
+    expect(getCodexState().installSucceeded).toBe(true)
+    expect(getCodexState().status).toBe('connected')
+
+    // Cancellation cleanly forwards to backend and clears installing state.
+    seedBrowserMockCodex({
+      available: false,
+      availableInstallers: ['brew'],
+    })
+    await disconnectCodex(browserPlatform)
+    await installCodexCli('brew', '/ws-install', browserPlatform)
+    expect(getCodexState().installing).toBe(true)
+    await cancelCodexInstall(browserPlatform)
+    expect(getBrowserMockCodexCalls().cancelInstallCount).toBe(1)
+    expect(getCodexState().installing).toBe(false)
   })
 })

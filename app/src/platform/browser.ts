@@ -8,6 +8,8 @@ import type {
   CodexApprovalDecision,
   CodexConnectionInfo,
   CodexEvent,
+  CodexInstallMethod,
+  CodexInstallStarted,
   CodexProbeResult,
   CodexThreadSummary,
   EpubBookMeta,
@@ -67,6 +69,7 @@ interface BrowserMockCodexState {
   binaryPath: string | null
   version: string | null
   error: string | null
+  availableInstallers: CodexInstallMethod[]
   connected: boolean
   workspaceRoot: string | null
   threads: CodexThreadSummary[]
@@ -74,6 +77,9 @@ interface BrowserMockCodexState {
   nextTurnSeq: number
   approvalDecisions: Array<{ requestId: string; decision: CodexApprovalDecision }>
   interruptedTurns: Array<{ threadId: string; turnId?: string }>
+  installCalls: CodexInstallMethod[]
+  cancelInstallCount: number
+  onInstall?: (method: CodexInstallMethod) => void
   onTurnStart?: (args: {
     threadId: string
     input: string
@@ -90,6 +96,7 @@ const browserMockCodex: BrowserMockCodexState = {
   binaryPath: null,
   version: null,
   error: 'codex CLI not found in browser mock',
+  availableInstallers: [],
   connected: false,
   workspaceRoot: null,
   threads: [],
@@ -97,6 +104,8 @@ const browserMockCodex: BrowserMockCodexState = {
   nextTurnSeq: 1,
   approvalDecisions: [],
   interruptedTurns: [],
+  installCalls: [],
+  cancelInstallCount: 0,
 }
 
 /** Test helper: configures in-memory Codex mock state for `browserPlatform`. */
@@ -105,6 +114,9 @@ export function seedBrowserMockCodex(patch: Partial<BrowserMockCodexState>): voi
   if (patch.threads) {
     browserMockCodex.threads = patch.threads.map((t) => ({ ...t }))
   }
+  if (patch.availableInstallers) {
+    browserMockCodex.availableInstallers = [...patch.availableInstallers]
+  }
 }
 
 /** Test helper: emits a synthetic `CodexEvent` to all browserPlatform listeners. */
@@ -112,14 +124,18 @@ export function emitBrowserMockCodexEvent(event: CodexEvent): void {
   for (const cb of browserCodexListeners) cb(event)
 }
 
-/** Test helper: reads recorded approval decisions / interrupts from the browser mock. */
+/** Test helper: reads recorded approval decisions / interrupts / install calls from the browser mock. */
 export function getBrowserMockCodexCalls(): {
   approvalDecisions: Array<{ requestId: string; decision: CodexApprovalDecision }>
   interruptedTurns: Array<{ threadId: string; turnId?: string }>
+  installCalls: CodexInstallMethod[]
+  cancelInstallCount: number
 } {
   return {
     approvalDecisions: [...browserMockCodex.approvalDecisions],
     interruptedTurns: [...browserMockCodex.interruptedTurns],
+    installCalls: [...browserMockCodex.installCalls],
+    cancelInstallCount: browserMockCodex.cancelInstallCount,
   }
 }
 
@@ -129,6 +145,7 @@ export function clearBrowserMockCodex(): void {
   browserMockCodex.binaryPath = null
   browserMockCodex.version = null
   browserMockCodex.error = 'codex CLI not found in browser mock'
+  browserMockCodex.availableInstallers = []
   browserMockCodex.connected = false
   browserMockCodex.workspaceRoot = null
   browserMockCodex.threads = []
@@ -136,6 +153,9 @@ export function clearBrowserMockCodex(): void {
   browserMockCodex.nextTurnSeq = 1
   browserMockCodex.approvalDecisions = []
   browserMockCodex.interruptedTurns = []
+  browserMockCodex.installCalls = []
+  browserMockCodex.cancelInstallCount = 0
+  browserMockCodex.onInstall = undefined
   browserMockCodex.onTurnStart = undefined
 }
 
@@ -1531,7 +1551,24 @@ export const browserPlatform: Platform = {
     binaryPath: browserMockCodex.binaryPath,
     version: browserMockCodex.version,
     error: browserMockCodex.available ? null : browserMockCodex.error,
+    availableInstallers: [...browserMockCodex.availableInstallers],
   }),
+  codexInstall: async (method): Promise<CodexInstallStarted> => {
+    if (method !== 'npm' && method !== 'brew') {
+      throw new Error(`unsupported install method '${String(method)}'`)
+    }
+    if (!browserMockCodex.availableInstallers.includes(method)) {
+      throw new Error(`${method} was not found in browser mock`)
+    }
+    browserMockCodex.installCalls.push(method)
+    const commandPreview =
+      method === 'npm' ? 'npm install -g @openai/codex' : 'brew install --cask codex'
+    browserMockCodex.onInstall?.(method)
+    return { method, commandPreview }
+  },
+  codexCancelInstall: async () => {
+    browserMockCodex.cancelInstallCount += 1
+  },
   codexConnect: async (workspaceRoot): Promise<CodexConnectionInfo> => {
     if (!browserMockCodex.available) {
       throw new Error(browserMockCodex.error ?? 'codex CLI not found')

@@ -44,6 +44,14 @@ pub struct CodexProbeResult {
     pub binary_path: Option<String>,
     pub version: Option<String>,
     pub error: Option<String>,
+    pub available_installers: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CodexInstallStarted {
+    pub method: String,
+    pub command_preview: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -157,6 +165,20 @@ pub enum CodexEvent {
         thread_id: Option<String>,
         turn_id: Option<String>,
         message: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    InstallOutput {
+        method: String,
+        line: String,
+        stream: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    InstallFinished {
+        method: String,
+        success: bool,
+        exit_code: Option<i32>,
+        cancelled: bool,
+        error: Option<String>,
     },
 }
 
@@ -492,6 +514,24 @@ fn collect_search_dirs(path_env: Option<&std::ffi::OsStr>, home: Option<&Path>) 
             push_unique(home_dir.join(".volta").join("bin"));
             push_unique(home_dir.join(".bun").join("bin"));
             push_unique(home_dir.join(".pnpm-global").join("bin"));
+            push_unique(home_dir.join("Library").join("pnpm"));
+            push_unique(
+                home_dir
+                    .join(".fnm")
+                    .join("aliases")
+                    .join("default")
+                    .join("bin"),
+            );
+            push_unique(home_dir.join(".asdf").join("shims"));
+            push_unique(home_dir.join(".mise").join("shims"));
+            push_unique(
+                home_dir
+                    .join(".local")
+                    .join("share")
+                    .join("mise")
+                    .join("shims"),
+            );
+            push_unique(home_dir.join(".nodenv").join("shims"));
         }
     }
 
@@ -512,9 +552,9 @@ fn collect_search_dirs(path_env: Option<&std::ffi::OsStr>, home: Option<&Path>) 
     dirs
 }
 
-fn find_codex_binary_in_dirs(dirs: &[PathBuf]) -> Option<PathBuf> {
+fn find_named_binary_in_dirs(dirs: &[PathBuf], names: &[&str]) -> Option<PathBuf> {
     for dir in dirs {
-        for name in candidate_binary_names() {
+        for name in names {
             let candidate = dir.join(name);
             if is_executable_file(&candidate) {
                 return Some(candidate);
@@ -522,6 +562,76 @@ fn find_codex_binary_in_dirs(dirs: &[PathBuf]) -> Option<PathBuf> {
         }
     }
     None
+}
+
+fn find_codex_binary_in_dirs(dirs: &[PathBuf]) -> Option<PathBuf> {
+    find_named_binary_in_dirs(dirs, candidate_binary_names())
+}
+
+fn npm_binary_names() -> &'static [&'static str] {
+    #[cfg(windows)]
+    {
+        &["npm.cmd", "npm.exe", "npm"]
+    }
+    #[cfg(not(windows))]
+    {
+        &["npm"]
+    }
+}
+
+fn brew_binary_names() -> &'static [&'static str] {
+    #[cfg(windows)]
+    {
+        &[]
+    }
+    #[cfg(not(windows))]
+    {
+        &["brew"]
+    }
+}
+
+/// Strictly allowlisted package-manager specs for one-click Codex CLI installation.
+/// Never accepts arbitrary command strings or invokes a shell.
+fn resolve_installer_spec(
+    method: &str,
+    dirs: &[PathBuf],
+) -> Result<(PathBuf, &'static [&'static str], &'static str), String> {
+    match method {
+        "npm" => {
+            let bin = find_named_binary_in_dirs(dirs, npm_binary_names()).ok_or_else(|| {
+                "npm was not found in PATH or standard install directories".to_string()
+            })?;
+            Ok((
+                bin,
+                &["install", "-g", "@openai/codex"],
+                "npm install -g @openai/codex",
+            ))
+        }
+        "brew" => {
+            let bin = find_named_binary_in_dirs(dirs, brew_binary_names()).ok_or_else(|| {
+                "brew was not found in PATH or standard install directories".to_string()
+            })?;
+            Ok((
+                bin,
+                &["install", "--cask", "codex"],
+                "brew install --cask codex",
+            ))
+        }
+        other => Err(format!(
+            "unsupported install method '{other}' (allowed: npm, brew)"
+        )),
+    }
+}
+
+fn detect_available_installers_in_dirs(dirs: &[PathBuf]) -> Vec<String> {
+    let mut out = Vec::new();
+    if find_named_binary_in_dirs(dirs, npm_binary_names()).is_some() {
+        out.push("npm".to_string());
+    }
+    if find_named_binary_in_dirs(dirs, brew_binary_names()).is_some() {
+        out.push("brew".to_string());
+    }
+    out
 }
 
 /// Builds a deduplicated `PATH` placing `binary.parent()` first followed by all
@@ -623,12 +733,18 @@ fn run_version_probe(binary: &Path) -> Result<String, String> {
 }
 
 pub fn probe_codex_sync() -> CodexProbeResult {
-    let Some(bin) = find_codex_binary() else {
+    let path_env = std::env::var_os("PATH");
+    let home = user_home_dir();
+    let dirs = collect_search_dirs(path_env.as_deref(), home.as_deref());
+    let available_installers = detect_available_installers_in_dirs(&dirs);
+
+    let Some(bin) = find_codex_binary_in_dirs(&dirs) else {
         return CodexProbeResult {
             available: false,
             binary_path: None,
             version: None,
             error: Some("codex CLI not found in PATH or standard install directories".into()),
+            available_installers,
         };
     };
     let bin_str = bin.to_string_lossy().into_owned();
@@ -642,12 +758,14 @@ pub fn probe_codex_sync() -> CodexProbeResult {
                 Some(version)
             },
             error: None,
+            available_installers,
         },
         Err(err) => CodexProbeResult {
             available: false,
             binary_path: Some(bin_str),
             version: None,
             error: Some(err),
+            available_installers,
         },
     }
 }
@@ -1423,10 +1541,36 @@ impl Drop for CodexSession {
     }
 }
 
+/// Active single-flight installer child process managed by `CodexManager`.
+struct InstallJob {
+    child: Mutex<Option<Child>>,
+    cancelled: AtomicBool,
+    finished: AtomicBool,
+}
+
+impl InstallJob {
+    fn cancel_and_reap(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+        let mut guard = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(ref mut child) = *guard {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        *guard = None;
+    }
+}
+
+impl Drop for InstallJob {
+    fn drop(&mut self) {
+        self.cancel_and_reap();
+    }
+}
+
 /// Global Tauri-managed Codex app-server lifecycle manager.
 pub struct CodexManager {
     session: Mutex<Option<Arc<CodexSession>>>,
     connect_lock: Mutex<()>,
+    install_job: Mutex<Option<Arc<InstallJob>>>,
 }
 
 impl Default for CodexManager {
@@ -1440,10 +1584,12 @@ impl CodexManager {
         Self {
             session: Mutex::new(None),
             connect_lock: Mutex::new(()),
+            install_job: Mutex::new(None),
         }
     }
 
     pub fn disconnect_all(&self) {
+        self.cancel_install();
         let prev = self
             .session
             .lock()
@@ -1452,6 +1598,208 @@ impl CodexManager {
         if let Some(session) = prev {
             session.shutdown(Some("disconnected"));
         }
+    }
+
+    pub fn cancel_install(&self) {
+        let prev = self
+            .install_job
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(job) = prev {
+            job.cancel_and_reap();
+        }
+    }
+
+    fn start_install(&self, method: &str, emit: EventSink) -> Result<CodexInstallStarted, String> {
+        let path_env = std::env::var_os("PATH");
+        let home = user_home_dir();
+        let dirs = collect_search_dirs(path_env.as_deref(), home.as_deref());
+        let (binary, args, preview) = resolve_installer_spec(method, &dirs)?;
+        self.start_install_with_command(method, &binary, args, preview, emit)
+    }
+
+    fn start_install_with_command(
+        &self,
+        method: &str,
+        binary: &Path,
+        args: &[&str],
+        command_preview: &str,
+        emit: EventSink,
+    ) -> Result<CodexInstallStarted, String> {
+        {
+            let mut guard = self.install_job.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(ref existing) = *guard {
+                if !existing.finished.load(Ordering::SeqCst) {
+                    return Err("a Codex CLI installation is already in progress".into());
+                }
+            }
+            *guard = None;
+        }
+
+        let mut cmd = Command::new(binary);
+        cmd.args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if let Some(enriched_path) = enriched_path_for_binary(binary) {
+            cmd.env("PATH", enriched_path);
+        }
+
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("failed to start {method} installer: {e}"))?;
+
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+
+        let job = Arc::new(InstallJob {
+            child: Mutex::new(Some(child)),
+            cancelled: AtomicBool::new(false),
+            finished: AtomicBool::new(false),
+        });
+        {
+            let mut guard = self.install_job.lock().unwrap_or_else(|e| e.into_inner());
+            *guard = Some(Arc::clone(&job));
+        }
+
+        let spawn_pipe_reader = |pipe: Box<dyn std::io::Read + Send>,
+                                 stream: &'static str,
+                                 method_name: String,
+                                 sink: EventSink|
+         -> Arc<AtomicBool> {
+            let done = Arc::new(AtomicBool::new(false));
+            let done_clone = Arc::clone(&done);
+            let spawned = std::thread::Builder::new()
+                .name(format!("codex-install-{stream}"))
+                .spawn(move || {
+                    let mut reader = BufReader::new(pipe);
+                    let mut buf = Vec::new();
+                    loop {
+                        buf.clear();
+                        match reader.read_until(b'\n', &mut buf) {
+                            Ok(0) | Err(_) => break,
+                            Ok(_) => {
+                                let raw = String::from_utf8_lossy(&buf);
+                                let line = raw
+                                    .trim_end_matches(['\r', '\n'])
+                                    .chars()
+                                    .take(512)
+                                    .collect::<String>();
+                                if !line.is_empty() {
+                                    sink(CodexEvent::InstallOutput {
+                                        method: method_name.clone(),
+                                        line,
+                                        stream: stream.to_string(),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    done_clone.store(true, Ordering::SeqCst);
+                });
+            if spawned.is_err() {
+                done.store(true, Ordering::SeqCst);
+            }
+            done
+        };
+
+        let out_done = stdout.map(|p| {
+            spawn_pipe_reader(Box::new(p), "stdout", method.to_string(), Arc::clone(&emit))
+        });
+        let err_done = stderr.map(|p| {
+            spawn_pipe_reader(Box::new(p), "stderr", method.to_string(), Arc::clone(&emit))
+        });
+
+        let wait_job = Arc::clone(&job);
+        let wait_method = method.to_string();
+        let wait_emit = Arc::clone(&emit);
+        let _ = std::thread::Builder::new()
+            .name("codex-install-wait".into())
+            .spawn(move || {
+                let mut exit_code: Option<i32> = None;
+                let mut success = false;
+                let mut error: Option<String> = None;
+
+                loop {
+                    if wait_job.cancelled.load(Ordering::SeqCst) {
+                        wait_job.cancel_and_reap();
+                        break;
+                    }
+                    let poll_res = {
+                        let mut guard = wait_job.child.lock().unwrap_or_else(|e| e.into_inner());
+                        match guard.as_mut() {
+                            Some(child) => match child.try_wait() {
+                                Ok(Some(status)) => {
+                                    *guard = None;
+                                    Some(Ok(status))
+                                }
+                                Ok(None) => None,
+                                Err(err) => {
+                                    *guard = None;
+                                    Some(Err(err.to_string()))
+                                }
+                            },
+                            None => Some(Err("installer process already reaped".into())),
+                        }
+                    };
+                    match poll_res {
+                        Some(Ok(status)) => {
+                            exit_code = status.code();
+                            success = status.success();
+                            if !success && !wait_job.cancelled.load(Ordering::SeqCst) {
+                                error = Some(format!(
+                                    "installer exited with status {}",
+                                    exit_code
+                                        .map(|c| c.to_string())
+                                        .unwrap_or_else(|| "signal".into())
+                                ));
+                            }
+                            break;
+                        }
+                        Some(Err(msg)) => {
+                            if !wait_job.cancelled.load(Ordering::SeqCst) {
+                                error = Some(msg);
+                            }
+                            break;
+                        }
+                        None => std::thread::sleep(Duration::from_millis(30)),
+                    }
+                }
+
+                // Drain remaining buffered stdout/stderr lines with a bounded grace window
+                // so a background grandchild (e.g. brew/npm helper) inheriting pipe FDs can
+                // never block InstallFinished or leave single-flight locked.
+                let drain_deadline = std::time::Instant::now() + Duration::from_millis(250);
+                while std::time::Instant::now() < drain_deadline {
+                    let out_ok = out_done
+                        .as_ref()
+                        .map(|d| d.load(Ordering::SeqCst))
+                        .unwrap_or(true);
+                    let err_ok = err_done
+                        .as_ref()
+                        .map(|d| d.load(Ordering::SeqCst))
+                        .unwrap_or(true);
+                    if out_ok && err_ok {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                wait_job.finished.store(true, Ordering::SeqCst);
+                let cancelled = wait_job.cancelled.load(Ordering::SeqCst);
+                wait_emit(CodexEvent::InstallFinished {
+                    method: wait_method,
+                    success: success && !cancelled,
+                    exit_code,
+                    cancelled,
+                    error: if cancelled { None } else { error },
+                });
+            });
+
+        Ok(CodexInstallStarted {
+            method: method.to_string(),
+            command_preview: command_preview.to_string(),
+        })
     }
 
     fn install_session(&self, next: Arc<CodexSession>) {
@@ -1716,6 +2064,29 @@ pub async fn codex_probe() -> Result<CodexProbeResult, String> {
     tauri::async_runtime::spawn_blocking(probe_codex_sync)
         .await
         .map_err(|e| format!("codex probe task failed: {e}"))
+}
+
+#[tauri::command]
+pub async fn codex_install(
+    app: AppHandle,
+    manager: State<'_, Arc<CodexManager>>,
+    method: String,
+) -> Result<CodexInstallStarted, String> {
+    let mgr = Arc::clone(&*manager);
+    let sink = app_event_sink(app);
+    tauri::async_runtime::spawn_blocking(move || mgr.start_install(&method, sink))
+        .await
+        .map_err(|e| format!("codex install task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn codex_cancel_install(manager: State<'_, Arc<CodexManager>>) -> Result<(), String> {
+    let mgr = Arc::clone(&*manager);
+    tauri::async_runtime::spawn_blocking(move || {
+        mgr.cancel_install();
+    })
+    .await
+    .map_err(|e| format!("codex cancel install task failed: {e}"))
 }
 
 #[tauri::command]
@@ -2469,5 +2840,189 @@ mod tests {
         assert_ne!(rc2, 0, "dropped child {pid2} must be reaped via Drop");
 
         let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn install_allowlist_and_expanded_version_manager_dirs_work_safely() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let fake_home = tmpdir("installer-dirs");
+        let mise_shims = fake_home.join(".local/share/mise/shims");
+        let fnm_bin = fake_home.join(".fnm/aliases/default/bin");
+        let pnpm_dir = fake_home.join("Library/pnpm");
+        std::fs::create_dir_all(&mise_shims).unwrap();
+        std::fs::create_dir_all(&fnm_bin).unwrap();
+        std::fs::create_dir_all(&pnpm_dir).unwrap();
+
+        let fake_npm = fnm_bin.join("npm");
+        std::fs::write(&fake_npm, "#!/bin/sh\necho npm\n").unwrap();
+        std::fs::set_permissions(&fake_npm, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let fake_brew = mise_shims.join("brew");
+        std::fs::write(&fake_brew, "#!/bin/sh\necho brew\n").unwrap();
+        std::fs::set_permissions(&fake_brew, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let dirs: Vec<PathBuf> = collect_search_dirs(None, Some(&fake_home))
+            .into_iter()
+            .filter(|d| d.starts_with(&fake_home))
+            .collect();
+        assert!(dirs.contains(&pnpm_dir));
+        assert!(dirs.contains(&fnm_bin));
+        assert!(dirs.contains(&mise_shims));
+        assert!(dirs.contains(&fake_home.join(".asdf/shims")));
+        assert!(dirs.contains(&fake_home.join(".mise/shims")));
+        assert!(dirs.contains(&fake_home.join(".nodenv/shims")));
+
+        assert_eq!(
+            detect_available_installers_in_dirs(&dirs),
+            vec!["npm".to_string(), "brew".to_string()]
+        );
+
+        // Strict allowlist refuses arbitrary methods or shell injection strings.
+        assert!(resolve_installer_spec("curl", &dirs).is_err());
+        assert!(resolve_installer_spec("npm; rm -rf /", &dirs).is_err());
+        let (npm_bin, npm_args, npm_preview) = resolve_installer_spec("npm", &dirs).unwrap();
+        assert_eq!(npm_bin, fake_npm);
+        assert_eq!(npm_args, &["install", "-g", "@openai/codex"]);
+        assert_eq!(npm_preview, "npm install -g @openai/codex");
+
+        let (brew_bin, brew_args, brew_preview) = resolve_installer_spec("brew", &dirs).unwrap();
+        assert_eq!(brew_bin, fake_brew);
+        assert_eq!(brew_args, &["install", "--cask", "codex"]);
+        assert_eq!(brew_preview, "brew install --cask codex");
+
+        let _ = std::fs::remove_dir_all(&fake_home);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn mock_installer_streams_logs_enforces_single_flight_and_reaps_on_cancel() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tmpdir("mock-install");
+        let ok_script = dir.join("fake-npm-ok");
+        std::fs::write(
+            &ok_script,
+            "#!/bin/sh\necho \"installing $1 $2 $3\"\necho \"warn line\" >&2\nexit 0\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&ok_script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let events: Arc<Mutex<Vec<CodexEvent>>> = Arc::new(Mutex::new(Vec::new()));
+        let events_clone = Arc::clone(&events);
+        let sink: EventSink = Arc::new(move |ev| {
+            events_clone.lock().unwrap().push(ev);
+        });
+
+        let mgr = CodexManager::new();
+        let started = mgr
+            .start_install_with_command(
+                "npm",
+                &ok_script,
+                &["install", "-g", "@openai/codex"],
+                "npm install -g @openai/codex",
+                Arc::clone(&sink),
+            )
+            .unwrap();
+        assert_eq!(started.method, "npm");
+
+        // Wait for InstallFinished.
+        let mut finished = false;
+        for _ in 0..100 {
+            if events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| matches!(e, CodexEvent::InstallFinished { success: true, .. }))
+            {
+                finished = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            finished,
+            "expected InstallFinished(success=true), got events: {:?}",
+            events.lock().unwrap()
+        );
+        {
+            let guard = events.lock().unwrap();
+            assert!(guard.iter().any(|e| matches!(
+                e,
+                CodexEvent::InstallOutput { stream, line, .. }
+                    if stream == "stdout" && line.contains("@openai/codex")
+            )));
+            assert!(guard.iter().any(|e| matches!(
+                e,
+                CodexEvent::InstallOutput { stream, line, .. }
+                    if stream == "stderr" && line.contains("warn line")
+            )));
+        }
+
+        // Now launch a long-running installer and verify single-flight rejection + cancel reaping.
+        let slow_script = dir.join("fake-npm-slow");
+        std::fs::write(&slow_script, "#!/bin/sh\nexec /bin/sleep 30\n").unwrap();
+        std::fs::set_permissions(&slow_script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        events.lock().unwrap().clear();
+        mgr.start_install_with_command(
+            "npm",
+            &slow_script,
+            &[],
+            "npm install -g @openai/codex",
+            Arc::clone(&sink),
+        )
+        .unwrap();
+
+        // Capture child PID while running, and verify a second concurrent install is rejected.
+        let child_pid = mgr
+            .install_job
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .child
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .id();
+        let dup_err = mgr
+            .start_install_with_command(
+                "npm",
+                &ok_script,
+                &[],
+                "npm install -g @openai/codex",
+                Arc::clone(&sink),
+            )
+            .unwrap_err();
+        assert!(dup_err.contains("already in progress"));
+
+        // Cancel must kill + reap the child leaving zero orphans and emit cancelled=true.
+        mgr.cancel_install();
+        let rc = unsafe { libc::kill(child_pid as libc::pid_t, 0) };
+        assert_ne!(rc, 0, "cancelled install child {child_pid} must be reaped");
+
+        let mut saw_cancelled = false;
+        for _ in 0..100 {
+            if events.lock().unwrap().iter().any(|e| {
+                matches!(
+                    e,
+                    CodexEvent::InstallFinished {
+                        success: false,
+                        cancelled: true,
+                        ..
+                    }
+                )
+            }) {
+                saw_cancelled = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(saw_cancelled, "expected InstallFinished(cancelled=true)");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

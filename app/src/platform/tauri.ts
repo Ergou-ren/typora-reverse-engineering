@@ -48,6 +48,7 @@ import type {
   GitStatusResult,
   GitSyncResult,
   CodexProbeResult,
+  CodexInstallStarted,
   CodexConnectionInfo,
   CodexThreadSummary,
   CodexTurnStartResult,
@@ -558,6 +559,8 @@ export const tauriPlatform: Platform = {
   gitFileDiff: (workspaceRoot, relPath, staged) =>
     invoke<GitFileDiffResult>('git_file_diff', { workspaceRoot, relPath, staged }),
   codexProbe: () => invoke<CodexProbeResult>('codex_probe'),
+  codexInstall: (method) => invoke<CodexInstallStarted>('codex_install', { method }),
+  codexCancelInstall: () => invoke<void>('codex_cancel_install'),
   codexConnect: (workspaceRoot) => invoke<CodexConnectionInfo>('codex_connect', { workspaceRoot }),
   codexDisconnect: () => invoke<void>('codex_disconnect'),
   codexThreadList: (workspaceRoot) =>

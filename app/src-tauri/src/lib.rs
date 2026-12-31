@@ -1292,6 +1292,8 @@ pub fn run() {
             git::git_push,
             git::git_file_diff,
             codex::codex_probe,
+            codex::codex_install,
+            codex::codex_cancel_install,
             codex::codex_connect,
             codex::codex_disconnect,
             codex::codex_thread_list,

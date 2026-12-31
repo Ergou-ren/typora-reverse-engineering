@@ -8,6 +8,7 @@ import type {
   CodexChangedFile,
   CodexContextFile,
   CodexEvent,
+  CodexInstallMethod,
   CodexProbeResult,
   CodexThreadSummary,
   Platform,
@@ -62,6 +63,12 @@ export interface CodexState {
   model: string
   approvalPolicy: CodexApprovalPolicy
   pendingApprovalCount: number
+  installing: boolean
+  installMethod: CodexInstallMethod | null
+  installCommand: string | null
+  installLogs: string[]
+  installError: string | null
+  installSucceeded: boolean
 }
 
 export const CODEX_MODELS = ['gpt-5-codex', 'gpt-5.4', 'o4-mini'] as const
@@ -71,7 +78,13 @@ export const CODEX_APPROVAL_POLICIES: readonly CodexApprovalPolicy[] = [
   'on-failure',
 ] as const
 
+export const CODEX_INSTALL_COMMANDS: Record<CodexInstallMethod, string> = {
+  npm: 'npm install -g @openai/codex',
+  brew: 'brew install --cask codex',
+}
+
 const MAX_TOOL_DETAIL_CHARS = 4000
+const MAX_INSTALL_LOG_LINES = 200
 
 let localTurnSeq = 1
 
@@ -90,6 +103,12 @@ function initialState(): CodexState {
     model: 'gpt-5-codex',
     approvalPolicy: 'on-request',
     pendingApprovalCount: 0,
+    installing: false,
+    installMethod: null,
+    installCommand: null,
+    installLogs: [],
+    installError: null,
+    installSucceeded: false,
   }
 }
 
@@ -97,6 +116,7 @@ let state: CodexState = initialState()
 const listeners = new Set<() => void>()
 let activeEventUnsub: (() => void) | null = null
 let activeEventPlatform: Platform | null = null
+let pendingInstallContext: { workspaceRoot: string | null; platform: Platform } | null = null
 
 function emit(): void {
   for (const l of listeners) l()
@@ -381,7 +401,48 @@ export function applyCodexEvent(event: CodexEvent): void {
         activeTurnId: null,
         error: event.message,
       })
+      return
     }
+    case 'installOutput': {
+      const nextLogs = [...state.installLogs, event.line]
+      const trimmed =
+        nextLogs.length > MAX_INSTALL_LOG_LINES
+          ? nextLogs.slice(nextLogs.length - MAX_INSTALL_LOG_LINES)
+          : nextLogs
+      setState({
+        ...state,
+        installLogs: trimmed,
+      })
+      return
+    }
+    case 'installFinished': {
+      const ctx = pendingInstallContext
+      pendingInstallContext = null
+      const installError =
+        event.success || event.cancelled
+          ? null
+          : (event.error ??
+            (event.exitCode !== null ? `Exit code ${event.exitCode}` : 'Installation failed'))
+      setState({
+        ...state,
+        installing: false,
+        installSucceeded: event.success,
+        installError,
+      })
+      if (event.success) {
+        const targetPlatform = ctx?.platform ?? activeEventPlatform ?? defaultPlatform
+        const targetRoot = ctx?.workspaceRoot ?? state.workspaceRoot
+        void finalizeCodexInstall(targetRoot, targetPlatform)
+      }
+      return
+    }
+  }
+}
+
+async function finalizeCodexInstall(workspaceRoot: string | null, p: Platform): Promise<void> {
+  const probe = await probeCodex(p)
+  if (probe.available && workspaceRoot) {
+    await connectCodex(workspaceRoot, p)
   }
 }
 
@@ -414,7 +475,8 @@ export function startCodexEvents(p: Platform = defaultPlatform): () => void {
 export async function probeCodex(p: Platform = defaultPlatform): Promise<CodexProbeResult> {
   setState({
     ...state,
-    status: state.status === 'connected' ? 'connected' : 'probing',
+    status:
+      state.status === 'connected' || state.status === 'connecting' ? state.status : 'probing',
     error: null,
   })
   try {
@@ -423,8 +485,11 @@ export async function probeCodex(p: Platform = defaultPlatform): Promise<CodexPr
       ...state,
       probe,
       binaryPath: probe.binaryPath,
-      status: state.status === 'connected' ? 'connected' : 'disconnected',
-      error: probe.available ? null : probe.error,
+      status:
+        state.status === 'connected' || state.status === 'connecting'
+          ? state.status
+          : 'disconnected',
+      error: null,
     })
     return probe
   } catch (err) {
@@ -434,6 +499,7 @@ export async function probeCodex(p: Platform = defaultPlatform): Promise<CodexPr
       binaryPath: null,
       version: null,
       error: msg,
+      availableInstallers: [],
     }
     setState({
       ...state,
@@ -443,6 +509,65 @@ export async function probeCodex(p: Platform = defaultPlatform): Promise<CodexPr
     })
     return fallback
   }
+}
+
+export async function installCodexCli(
+  method: CodexInstallMethod,
+  workspaceRoot: string | null,
+  p: Platform = defaultPlatform,
+): Promise<boolean> {
+  if (state.installing) return false
+  ensureCodexEventsSubscribed(p)
+  pendingInstallContext = { workspaceRoot, platform: p }
+  setState({
+    ...state,
+    installing: true,
+    installMethod: method,
+    installCommand: CODEX_INSTALL_COMMANDS[method],
+    installLogs: [],
+    installError: null,
+    installSucceeded: false,
+    error: null,
+  })
+  try {
+    const started = await p.codexInstall(method)
+    if (state.installing) {
+      setState({
+        ...state,
+        installMethod: started.method,
+        installCommand: started.commandPreview,
+      })
+    }
+    return true
+  } catch (err) {
+    pendingInstallContext = null
+    const msg = err instanceof Error ? err.message : String(err)
+    setState({
+      ...state,
+      installing: false,
+      installError: msg,
+    })
+    return false
+  }
+}
+
+export async function cancelCodexInstall(p: Platform = defaultPlatform): Promise<void> {
+  pendingInstallContext = null
+  try {
+    await p.codexCancelInstall()
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    setState({
+      ...state,
+      installing: false,
+      installError: msg,
+    })
+    return
+  }
+  setState({
+    ...state,
+    installing: false,
+  })
 }
 
 export async function connectCodex(
@@ -458,7 +583,7 @@ export async function connectCodex(
         ...state,
         probe,
         status: 'disconnected',
-        error: probe.error,
+        error: null,
       })
       return false
     }
@@ -718,6 +843,7 @@ export function resetCodexStoreForTest(): void {
   activeEventUnsub?.()
   activeEventUnsub = null
   activeEventPlatform = null
+  pendingInstallContext = null
   localTurnSeq = 1
   state = initialState()
   emit()

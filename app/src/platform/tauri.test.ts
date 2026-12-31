@@ -942,7 +942,7 @@ describe('tauriPlatform terminal PTY bridge (ADR 0010)', () => {
     })
   })
 
-  it('invokes all 8 Codex app-server commands and subscribes to codex-event (ADR 0024, Issue #324)', async () => {
+  it('invokes all 10 Codex app-server & installer commands and subscribes to codex-event (ADR 0024, Issue #324)', async () => {
     harness.reset()
     harness.invokeMock.mockClear()
     harness.listenMock.mockClear()
@@ -952,10 +952,25 @@ describe('tauriPlatform terminal PTY bridge (ADR 0010)', () => {
       binaryPath: '/opt/homebrew/bin/codex',
       version: '0.180.0',
       error: null,
+      availableInstallers: ['npm', 'brew'],
     })
     const probe = await tauriPlatform.codexProbe()
     expect(probe.available).toBe(true)
+    expect(probe.availableInstallers).toEqual(['npm', 'brew'])
     expect(harness.invokeMock).toHaveBeenLastCalledWith('codex_probe')
+
+    harness.invokeMock.mockResolvedValueOnce({
+      method: 'npm',
+      commandPreview: 'npm install -g @openai/codex',
+    })
+    const started = await tauriPlatform.codexInstall('npm')
+    expect(started.method).toBe('npm')
+    expect(started.commandPreview).toBe('npm install -g @openai/codex')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('codex_install', { method: 'npm' })
+
+    harness.invokeMock.mockResolvedValueOnce(undefined)
+    await tauriPlatform.codexCancelInstall()
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('codex_cancel_install')
 
     harness.invokeMock.mockResolvedValueOnce({
       connected: true,

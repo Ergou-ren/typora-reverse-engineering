@@ -354,8 +354,12 @@ export interface Platform {
   gitPush(workspaceRoot: string): Promise<GitSyncResult>
   /** Computes structured diff hunks for a repo-relative file (staged or working tree) (ADR 0023). */
   gitFileDiff(workspaceRoot: string, relPath: string, staged: boolean): Promise<GitFileDiffResult>
-  /** Probes whether `codex` CLI is installed and returns its version/path (ADR 0024). */
+  /** Probes whether `codex` CLI is installed and returns its version/path & available installers (ADR 0024). */
   codexProbe(): Promise<CodexProbeResult>
+  /** Starts an allowlisted Codex CLI installation (`npm` or `brew`), streaming progress on `codex-event` (ADR 0024). */
+  codexInstall(method: CodexInstallMethod): Promise<CodexInstallStarted>
+  /** Cancels any active Codex CLI installation and reaps the child process (ADR 0024). */
+  codexCancelInstall(): Promise<void>
   /** Connects to a workspace-scoped `codex app-server` child process (ADR 0024). */
   codexConnect(workspaceRoot: string): Promise<CodexConnectionInfo>
   /** Cleanly disconnects and reaps the active `codex app-server` child process (ADR 0024). */
@@ -970,11 +974,19 @@ export type CodexApprovalDecision = 'allow_once' | 'allow_session' | 'decline'
 
 export type CodexApprovalPolicy = 'on-request' | 'untrusted' | 'on-failure'
 
+export type CodexInstallMethod = 'npm' | 'brew'
+
 export interface CodexProbeResult {
   available: boolean
   binaryPath: string | null
   version: string | null
   error: string | null
+  availableInstallers: CodexInstallMethod[]
+}
+
+export interface CodexInstallStarted {
+  method: CodexInstallMethod
+  commandPreview: string
 }
 
 export interface CodexConnectionInfo {
@@ -1081,4 +1093,18 @@ export type CodexEvent =
       threadId: string | null
       turnId: string | null
       message: string
+    }
+  | {
+      type: 'installOutput'
+      method: string
+      line: string
+      stream: 'stdout' | 'stderr'
+    }
+  | {
+      type: 'installFinished'
+      method: string
+      success: boolean
+      exitCode: number | null
+      cancelled: boolean
+      error: string | null
     }
