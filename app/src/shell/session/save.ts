@@ -69,6 +69,14 @@ export function captureSession(
     },
     stage: remapTree(manager.tree, persistedRef),
     shelf: manager.shelf.filter((ref) => Boolean(cards[ref])),
+    shelfDock: {
+      dock: ui.shelfDock.dock,
+      edgeOffsetRatio: ui.shelfDock.edgeOffsetRatio,
+      floatingPos: {
+        xRatio: ui.shelfDock.floatingPos.xRatio,
+        yRatio: ui.shelfDock.floatingPos.yRatio,
+      },
+    },
     focused: focusedRef && cards[focusedRef] ? focusedRef : null,
     cards,
     window: win,

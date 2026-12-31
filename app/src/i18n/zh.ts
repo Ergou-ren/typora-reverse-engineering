@@ -232,6 +232,13 @@ const zh = {
   'shelf.swapHint': '点击与「{title}」互换位置',
   'shelf.clickToSwap': '点击交换 ⇄',
   'shelf.releaseToSwap': '松开 ⌃ 切换',
+  'shelf.dragHandle': '拖动移动调度区或吸附舞台四边',
+  'shelf.dockedRight': '调度区（停靠右侧）',
+  'shelf.dockedLeft': '调度区（停靠左侧）',
+  'shelf.dockedTop': '调度区（停靠顶部）',
+  'shelf.dockedBottom': '调度区（停靠底部）',
+  'shelf.floating': '调度区（悬浮）',
+  'shelf.snapPreview': '松手吸附到此边缘',
 
   // ---- search panel ----
   'search.placeholder': '在工作区中搜索…',

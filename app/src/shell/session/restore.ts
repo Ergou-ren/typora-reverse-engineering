@@ -3,6 +3,7 @@ import type { Platform } from '../../platform/types'
 import type { CardManager } from '../cardManager'
 import { clampSidebarWidth, SIDEBAR_DEFAULT_WIDTH } from '../sidebarResize'
 import { normalizeRailOrder } from '../iconRailOrder'
+import { normalizeShelfDockState } from '../shelf/shelfModel'
 import { notify, setUi } from '../uiStore'
 import type { WorkspaceController } from '../workspaceController'
 import { parseSession } from './model'
@@ -38,6 +39,7 @@ export async function restoreWorkbenchSession(
     ...(session.sidebar.railOrder
       ? { sidebarRailOrder: normalizeRailOrder(session.sidebar.railOrder) }
       : {}),
+    ...(session.shelfDock ? { shelfDock: normalizeShelfDockState(session.shelfDock) } : {}),
   })
   if (session.workspaceRoot) void controller.setRoot(session.workspaceRoot)
   const missing = await manager.restoreSession(session)

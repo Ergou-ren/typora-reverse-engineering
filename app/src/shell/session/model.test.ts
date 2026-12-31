@@ -239,6 +239,72 @@ describe('parseSession', () => {
       setUi({ sidebarRailOrder: prevOrder })
     }
   })
+
+  it('parses, normalizes, and captures shelfDock while keeping legacy sessions compatible (Issue #326)', () => {
+    const legacy = parseSession(sessionJson())
+    expect(legacy?.shelfDock).toEqual({
+      dock: 'right',
+      edgeOffsetRatio: 0.5,
+      floatingPos: { xRatio: 0.5, yRatio: 0.5 },
+    })
+
+    const dockedTop = parseSession(
+      sessionJson({
+        shelfDock: {
+          dock: 'top',
+          edgeOffsetRatio: 0.35,
+          floatingPos: { xRatio: 0.2, yRatio: 0.8 },
+        },
+      }),
+    )
+    expect(dockedTop?.shelfDock).toEqual({
+      dock: 'top',
+      edgeOffsetRatio: 0.35,
+      floatingPos: { xRatio: 0.2, yRatio: 0.8 },
+    })
+
+    const invalid = parseSession(
+      sessionJson({
+        shelfDock: {
+          dock: 'bogus-edge',
+          edgeOffsetRatio: -9,
+          floatingPos: { xRatio: 42, yRatio: 'bad' },
+        },
+      }),
+    )
+    expect(invalid?.shelfDock).toEqual({
+      dock: 'right',
+      edgeOffsetRatio: 0,
+      floatingPos: { xRatio: 1, yRatio: 0.5 },
+    })
+
+    const prevDock = getUi().shelfDock
+    try {
+      setUi({
+        shelfDock: {
+          dock: 'floating',
+          edgeOffsetRatio: 0.5,
+          floatingPos: { xRatio: 0.42, yRatio: 0.64 },
+        },
+      })
+      const fakeManager = {
+        cards: [],
+        tree: null,
+        shelf: [],
+        focused: null,
+      } as unknown as CardManager
+      const captured = captureSession(fakeManager, { x: 0, y: 0, w: 1200, h: 800 })
+      expect(captured.shelfDock).toEqual({
+        dock: 'floating',
+        edgeOffsetRatio: 0.5,
+        floatingPos: { xRatio: 0.42, yRatio: 0.64 },
+      })
+      const roundTripped = parseSession(JSON.stringify(captured))
+      expect(roundTripped?.shelfDock).toEqual(captured.shelfDock)
+    } finally {
+      setUi({ shelfDock: prevDock })
+    }
+  })
 })
 
 describe('treeRefs', () => {

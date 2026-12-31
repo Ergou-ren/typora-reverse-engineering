@@ -1,17 +1,44 @@
-// Shelf overlay (§5, Issue #278 — Scheme 7v5): right-edge compact layered
-// paper-spine tabs ("bottom-over-top") with single-tab pull-out, Pure White
-// preview card, click-to-swap and the ⌃Tab switcher.
+// Shelf overlay (§5, Issue #278 Scheme 7v5 + Issue #326 4-edge docking,
+// floating island & pointer-drag reorder): compact layered paper-spine tabs
+// with single-tab pull-out, Pure White preview card, click-to-swap, dual
+// conflict-free Pointer Events gestures, and the ⌃Tab switcher.
 import { t } from '../../i18n'
 import { CardKindIcon, Icon, X } from '../../ui/Icon'
 import { isSshTerminalCard } from '../sessionsModel'
 import { stats } from '../../perf/stats'
-import { useEffect, useMemo, useRef, useState, useCallback, useSyncExternalStore } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useCallback,
+  useSyncExternalStore,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from 'react'
 import type { CardManager } from '../cardManager'
 import type { CardInstance } from '../types'
 import {
+  computeShelfContainerPosition,
+  computeShelfPreviewPosition,
+  computeShelfReorderSlot,
+  computeShelfSnapTarget,
   computeSpineStackLayout,
   formatShelfPreviewSubtitle,
   formatShelfSpineTitle,
+  isPointerNearDockEdge,
+  SHELF_DETACH_THRESHOLD_PX,
+  SHELF_FLOATING_HANDLE_HEIGHT,
+  SHELF_FLOATING_THICKNESS,
+  SHELF_HORIZONTAL_EXPANDED_THICKNESS,
+  SHELF_REORDER_THRESHOLD_PX,
+  SHELF_SPINE_THICKNESS,
+  SHELF_VERTICAL_EXPANDED_THICKNESS,
+  shelfOrientationFor,
+  type ShelfDockMode,
+  type ShelfReorderSlot,
+  type ShelfSnapResult,
 } from './shelfModel'
 import {
   extractMarkdownPreviewBlocks,
@@ -21,13 +48,29 @@ import {
 } from './markdownPreview'
 import { runSwapAnimation, cancelSwapAnimation } from './swapAnimation'
 import { reducer, initialSwitcher, type SwitcherState } from './tabSwitcher'
-import { getUi, notify, subscribeUi } from '../uiStore'
+import { getUi, notify, setUi, subscribeUi } from '../uiStore'
 import { registerKeyInterceptor } from '../../commands/dispatcher'
 import { useSettings, motionScale } from '../../settings/store'
 import { platform } from '../../platform'
 import { shelfSwitcherApi } from './switcherApi'
 
 type ShelfCardStatus = 'dirty' | 'running' | null
+
+type ShelfDragState =
+  | {
+      kind: 'reorder'
+      fromIdx: number
+      cardId: string
+      drop: ShelfReorderSlot | null
+    }
+  | {
+      kind: 'dock'
+      left: number
+      top: number
+      width: number
+      height: number
+      snap: ShelfSnapResult
+    }
 
 function shelfCardStatus(card: CardInstance | null | undefined): ShelfCardStatus {
   if (!card) return null
@@ -59,6 +102,47 @@ function shelfCardFallbackLabel(card: CardInstance): string {
   }
   if (card.kind === 'pdf' || card.kind === 'epub') return t('shelf.reader')
   return t('shelf.document')
+}
+
+function dockAriaLabel(dock: ShelfDockMode): string {
+  switch (dock) {
+    case 'left':
+      return t('shelf.dockedLeft')
+    case 'top':
+      return t('shelf.dockedTop')
+    case 'bottom':
+      return t('shelf.dockedBottom')
+    case 'floating':
+      return t('shelf.floating')
+    default:
+      return t('shelf.dockedRight')
+  }
+}
+
+function readStageBounds(stage: HTMLDivElement | null): {
+  left: number
+  top: number
+  width: number
+  height: number
+} {
+  const rect = stage?.getBoundingClientRect()
+  const hasRect = Boolean(rect && rect.width > 0 && rect.height > 0)
+  const width = hasRect
+    ? rect!.width
+    : stage && stage.clientWidth > 0
+      ? stage.clientWidth
+      : window.innerWidth || 1000
+  const height = hasRect
+    ? rect!.height
+    : stage && stage.clientHeight > 0
+      ? stage.clientHeight
+      : window.innerHeight || 600
+  return {
+    left: hasRect ? rect!.left : 0,
+    top: hasRect ? rect!.top : 0,
+    width,
+    height,
+  }
 }
 
 function getMarkdownPreviewDoc(card: CardInstance | null | undefined): PreviewLineDoc | null {
@@ -218,12 +302,13 @@ export function Shelf(props: {
   manager: CardManager
   stageRef: React.RefObject<HTMLDivElement | null>
 }) {
-  const { manager } = props
+  const { manager, stageRef } = props
   // oxlint-disable-next-line -- bench-only counter
   stats.shelfRenders++
   const [, force] = useState(0)
   const focusMode = useSyncExternalStore(subscribeUi, () => getUi().focusMode)
   const workspaceRoot = useSyncExternalStore(subscribeUi, () => getUi().workspaceRoot)
+  const dockState = useSyncExternalStore(subscribeUi, () => getUi().shelfDock)
   const appSettings = useSettings()
   const displayMode = appSettings['shelf.displayMode'] // autoHide | float | floatAvoid
   const swapVariant = appSettings['motion.swap']
@@ -233,11 +318,18 @@ export function Shelf(props: {
   const [hovered, setHovered] = useState<number | null>(null)
   const [switcher, setSwitcher] = useState<SwitcherState>(initialSwitcher)
   const [suppressHover, setSuppressHover] = useState(false)
+  const [dragState, setDragState] = useState<ShelfDragState | null>(null)
+  const [stageSize, setStageSize] = useState<{ width: number; height: number }>(() => ({
+    width: typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1000,
+    height: typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 600,
+  }))
   const rootRef = useRef<HTMLDivElement>(null)
-  const [shelfTop, setShelfTop] = useState(0)
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const graceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const dragCancelRef = useRef<(() => void) | null>(null)
+  const suppressClickRef = useRef(false)
+  const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
     const unsubChange = manager.onChange(() => force((n) => n + 1))
@@ -248,8 +340,48 @@ export function Shelf(props: {
     }
   }, [manager])
 
+  // Observe stage bounds so docked offsets & floating island stay strictly
+  // clamped inside the visible stage across window resizes and sidebar toggles.
+  useLayoutEffect(() => {
+    const syncSize = () => {
+      const b = readStageBounds(stageRef.current)
+      setStageSize((prev) =>
+        prev.width === b.width && prev.height === b.height
+          ? prev
+          : { width: b.width, height: b.height },
+      )
+    }
+    syncSize()
+    const stage = stageRef.current
+    let ro: ResizeObserver | null = null
+    if (stage && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(syncSize)
+      ro.observe(stage)
+    }
+    window.addEventListener('resize', syncSize)
+    return () => {
+      ro?.disconnect()
+      window.removeEventListener('resize', syncSize)
+    }
+  }, [stageRef])
+
+  useEffect(() => {
+    return () => {
+      dragCancelRef.current?.()
+      document.body.classList.remove('wb-shelf-dragging')
+      if (suppressClickTimerRef.current) {
+        clearTimeout(suppressClickTimerRef.current)
+        suppressClickTimerRef.current = null
+      }
+      if (leaveTimer.current) clearTimeout(leaveTimer.current)
+      if (graceTimer.current) clearTimeout(graceTimer.current)
+      if (peekTimer.current) clearTimeout(peekTimer.current)
+    }
+  }, [])
+
   const shelfIds = manager.shelf
   const empty = shelfIds.length === 0
+  const dock = dockState.dock
 
   // ---- reveal / retract (§5.2 auto-hide) ----
   const reveal = useCallback(() => {
@@ -264,8 +396,8 @@ export function Shelf(props: {
   const scheduleRetract = useCallback(() => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current)
     leaveTimer.current = setTimeout(() => {
-      // don't retract while the switcher is active
-      setRevealed((r) => (switcher.active ? r : false))
+      // don't retract while the switcher or a pointer drag is active
+      setRevealed((r) => (switcher.active || dragCancelRef.current ? r : false))
     }, 380)
   }, [switcher.active])
 
@@ -294,17 +426,25 @@ export function Shelf(props: {
     }
   }, [shelfIds.length, peek])
 
-  // edge hover: mouse within 14px of the window's right edge reveals
+  // edge hover: pointer within 14px of the currently docked stage edge reveals
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
       if (suppressHover) setSuppressHover(false)
-      if (empty || focusMode) return
-      const nearEdge = window.innerWidth - e.clientX <= 14
+      if (empty || focusMode || dock === 'floating') return
+      const b = readStageBounds(stageRef.current)
+      const nearEdge = isPointerNearDockEdge(
+        dock,
+        e.clientX - b.left,
+        e.clientY - b.top,
+        b.width,
+        b.height,
+        14,
+      )
       if (nearEdge) reveal()
     }
     window.addEventListener('mousemove', onMove)
     return () => window.removeEventListener('mousemove', onMove)
-  }, [empty, focusMode, reveal, suppressHover])
+  }, [empty, focusMode, dock, reveal, suppressHover, stageRef])
 
   // ---- ⌃Tab switcher (§5.5) ----
   const dispatch = useCallback(
@@ -325,10 +465,14 @@ export function Shelf(props: {
   useEffect(() => {
     // ⌃Tab/⇧⌃Tab keydowns reach the reducer through the command table
     // (shelf.next/previous, bound to Ctrl-Tab/Ctrl-Shift-Tab). What the
-    // table can't express — Escape-while-active and keydown-prevention
-    // when focus is outside any editor — goes through the dispatcher's
-    // interceptor chain, keeping it the only window keydown listener.
+    // table can't express — Escape during drag or switcher and keydown
+    // prevention when focus is outside any editor — goes through the
+    // dispatcher's interceptor chain, keeping it the only window keydown listener.
     const unregister = registerKeyInterceptor((e) => {
+      if (e.key === 'Escape' && dragCancelRef.current) {
+        dragCancelRef.current()
+        return true
+      }
       if (e.key === 'Escape' && switcher.active) {
         dispatch({ type: 'escape' })
         return true
@@ -353,10 +497,11 @@ export function Shelf(props: {
     }
   }, [switcher.active, shelfIds.length, empty, dispatch, reveal])
 
-  // Cancel any active shelf overlay/switcher when focus mode activates.
+  // Cancel any active shelf overlay/switcher/drag when focus mode activates.
   useEffect(() => {
     return subscribeUi(() => {
       if (!getUi().focusMode) return
+      dragCancelRef.current?.()
       dispatch({ type: 'escape' })
       setRevealed(false)
       setHovered(null)
@@ -387,7 +532,7 @@ export function Shelf(props: {
     if (peekTimer.current) clearTimeout(peekTimer.current)
     setHovered(null)
     setSuppressHover(true)
-    const stage = props.stageRef.current
+    const stage = stageRef.current
     const focused = manager.focused
     if (!stage || !focused) {
       await manager.swapIn(cardId)
@@ -426,24 +571,274 @@ export function Shelf(props: {
     await manager.swapIn(cardId, { skipOutgoingSnapshot: true })
   }
 
-  // §5.2 display modes: float/floatAvoid never retract; floatAvoid dims and
-  // indents when the user works in the covered card.
-  const alwaysShown = displayMode !== 'autoHide'
-  const shown = alwaysShown || revealed
+  // ---- dual conflict-free Pointer Events gestures (Issue #326) ----
+  const startPointerGesture = (
+    e: ReactPointerEvent<HTMLElement>,
+    opts: { mode: 'spine'; fromIdx: number; cardId: string } | { mode: 'handle' },
+  ) => {
+    if (e.button !== 0) return
+    if (opts.mode === 'spine' && (e.target as HTMLElement | null)?.closest('.wb-shelfclose')) {
+      return
+    }
+    dragCancelRef.current?.()
 
-  useEffect(() => {
-    if (shown) setShelfTop(rootRef.current?.getBoundingClientRect().top ?? 0)
-  }, [shown, hovered, switcher, shelfIds.length])
+    const pointerId = e.pointerId
+    const startX = e.clientX
+    const startY = e.clientY
+    const originDockState = getUi().shelfDock
+    const originDock = originDockState.dock
+    const originOrientation = shelfOrientationFor(originDock)
+    const originIsHorizontal = originOrientation === 'horizontal'
+    const bounds = readStageBounds(stageRef.current)
+    const count = manager.shelf.length
+    const originCompactLayout = computeSpineStackLayout(
+      count,
+      null,
+      originIsHorizontal ? bounds.width : bounds.height,
+    )
+    const verticalCompactLayout = computeSpineStackLayout(count, null, bounds.height)
+    const originThickness =
+      originDock === 'floating' ? SHELF_FLOATING_THICKNESS : SHELF_SPINE_THICKNESS
+    const originHandleH = originDock === 'floating' ? SHELF_FLOATING_HANDLE_HEIGHT : 0
+    const originBox = computeShelfContainerPosition({
+      dockState: originDockState,
+      stageWidth: bounds.width,
+      stageHeight: bounds.height,
+      stackMainLength: originCompactLayout.totalHeight,
+      compactMainLength: originCompactLayout.totalHeight,
+      thickness: originThickness,
+      compactThickness: originThickness,
+      handleHeight: originHandleH,
+    })
 
-  // float-and-dodge (§5.2): interacting with the stage area under the shelf
-  // dims/shrinks/indents it; nearing the right edge (24px) or hovering the
-  // shelf restores it.
+    const rootRect = rootRef.current?.getBoundingClientRect()
+    const hasRootRect = Boolean(rootRect && rootRect.width > 0 && rootRect.height > 0)
+    const startStageX = startX - bounds.left
+    const startStageY = startY - bounds.top
+
+    const draggedW = SHELF_FLOATING_THICKNESS
+    const draggedH = verticalCompactLayout.totalHeight + SHELF_FLOATING_HANDLE_HEIGHT
+    const grabOffsetX =
+      opts.mode === 'handle' || originIsHorizontal
+        ? draggedW / 2
+        : Math.max(0, Math.min(draggedW, startStageX - originBox.left))
+    const grabOffsetY =
+      opts.mode === 'handle'
+        ? SHELF_FLOATING_HANDLE_HEIGHT / 2
+        : originIsHorizontal
+          ? draggedH / 2
+          : Math.max(0, Math.min(draggedH, startStageY - originBox.top))
+
+    const originSlot =
+      opts.mode === 'spine' ? (originCompactLayout.slots[opts.fromIdx] ?? null) : null
+    const originSlotCenter = originSlot
+      ? originSlot.top +
+        (opts.mode === 'spine' && opts.fromIdx < count - 1
+          ? originCompactLayout.step / 2
+          : originSlot.height / 2)
+      : 0
+
+    let phase: 'pending' | 'reorder' | 'dock' = 'pending'
+    let disposed = false
+    let latestDrop: ShelfReorderSlot | null = null
+    let latestSnap: ShelfSnapResult | null = null
+
+    const scheduleSuppressClick = () => {
+      suppressClickRef.current = true
+      if (suppressClickTimerRef.current) clearTimeout(suppressClickTimerRef.current)
+      suppressClickTimerRef.current = setTimeout(() => {
+        suppressClickTimerRef.current = null
+        suppressClickRef.current = false
+      }, 0)
+    }
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('pointercancel', onPointerCancel)
+      window.removeEventListener('blur', onWindowBlur)
+      document.body.classList.remove('wb-shelf-dragging')
+      setDragState(null)
+      if (dragCancelRef.current === cancel) {
+        dragCancelRef.current = null
+      }
+    }
+
+    const cancel = () => {
+      if (disposed) return
+      disposed = true
+      if (phase !== 'pending') scheduleSuppressClick()
+      cleanup()
+    }
+
+    const updateDockDrag = (clientX: number, clientY: number) => {
+      const liveBounds = readStageBounds(stageRef.current)
+      const pointerX = clientX - liveBounds.left
+      const pointerY = clientY - liveBounds.top
+      const left = Math.max(0, Math.min(liveBounds.width - draggedW, pointerX - grabOffsetX))
+      const top = Math.max(0, Math.min(liveBounds.height - draggedH, pointerY - grabOffsetY))
+      const horizontalCompactLayout = computeSpineStackLayout(count, null, liveBounds.width)
+      const snap = computeShelfSnapTarget({
+        pointerX,
+        pointerY,
+        shelfRect: { left, top, width: draggedW, height: draggedH },
+        stageWidth: liveBounds.width,
+        stageHeight: liveBounds.height,
+        compactMainLength: verticalCompactLayout.totalHeight,
+        compactHorizontalLength: horizontalCompactLayout.totalHeight,
+      })
+      latestSnap = snap
+      setDragState({
+        kind: 'dock',
+        left,
+        top,
+        width: draggedW,
+        height: draggedH,
+        snap,
+      })
+    }
+
+    const updateReorderDrag = (clientX: number, clientY: number) => {
+      if (opts.mode !== 'spine') return
+      let pointerOffset: number
+      if (hasRootRect && rootRef.current) {
+        const curRect = rootRef.current.getBoundingClientRect()
+        pointerOffset = originIsHorizontal
+          ? clientX - curRect.left
+          : clientY - (curRect.top + originHandleH)
+      } else {
+        pointerOffset =
+          originSlotCenter + (originIsHorizontal ? clientX - startX : clientY - startY)
+      }
+      const nextDrop = computeShelfReorderSlot(originCompactLayout, opts.fromIdx, pointerOffset)
+      latestDrop = nextDrop
+      setDragState((prev) => {
+        if (
+          prev?.kind === 'reorder' &&
+          prev.drop?.insertIndex === nextDrop?.insertIndex &&
+          prev.drop?.indicatorOffset === nextDrop?.indicatorOffset
+        ) {
+          return prev
+        }
+        return {
+          kind: 'reorder',
+          fromIdx: opts.fromIdx,
+          cardId: opts.cardId,
+          drop: nextDrop,
+        }
+      })
+    }
+
+    const enterActiveDrag = (nextPhase: 'reorder' | 'dock') => {
+      phase = nextPhase
+      if (graceTimer.current) clearTimeout(graceTimer.current)
+      if (leaveTimer.current) clearTimeout(leaveTimer.current)
+      if (peekTimer.current) clearTimeout(peekTimer.current)
+      setHovered(null)
+      setDodged(false)
+      setRevealed(true)
+      document.body.classList.add('wb-shelf-dragging')
+      dragCancelRef.current = cancel
+    }
+
+    const onPointerMove = (ev: PointerEvent) => {
+      if (disposed || ev.pointerId !== pointerId) return
+      const dx = ev.clientX - startX
+      const dy = ev.clientY - startY
+      if (phase === 'pending') {
+        if (opts.mode === 'handle') {
+          if (Math.hypot(dx, dy) < 2) return
+          enterActiveDrag('dock')
+          updateDockDrag(ev.clientX, ev.clientY)
+          return
+        }
+        const mainDelta = originIsHorizontal ? Math.abs(dx) : Math.abs(dy)
+        const crossDelta = originIsHorizontal ? Math.abs(dy) : Math.abs(dx)
+        if (crossDelta >= SHELF_DETACH_THRESHOLD_PX) {
+          enterActiveDrag('dock')
+          updateDockDrag(ev.clientX, ev.clientY)
+          return
+        }
+        if (count > 1 && mainDelta >= SHELF_REORDER_THRESHOLD_PX && mainDelta >= crossDelta) {
+          enterActiveDrag('reorder')
+          updateReorderDrag(ev.clientX, ev.clientY)
+          return
+        }
+        return
+      }
+      if (phase === 'reorder') {
+        updateReorderDrag(ev.clientX, ev.clientY)
+      } else {
+        updateDockDrag(ev.clientX, ev.clientY)
+      }
+    }
+
+    const onPointerUp = (ev: PointerEvent) => {
+      if (disposed || ev.pointerId !== pointerId) return
+      disposed = true
+      if (phase === 'reorder' && opts.mode === 'spine') {
+        scheduleSuppressClick()
+        const drop = latestDrop
+        cleanup()
+        if (drop) {
+          manager.reorderShelf(opts.fromIdx, drop.insertIndex)
+        }
+        return
+      }
+      if (phase === 'dock') {
+        scheduleSuppressClick()
+        const snap = latestSnap
+        cleanup()
+        if (snap) {
+          setUi({
+            shelfDock: {
+              dock: snap.dock,
+              edgeOffsetRatio: snap.edgeOffsetRatio,
+              floatingPos: snap.floatingPos,
+            },
+          })
+        }
+        return
+      }
+      cleanup()
+    }
+
+    const onPointerCancel = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return
+      cancel()
+    }
+
+    const onWindowBlur = () => {
+      cancel()
+    }
+
+    window.addEventListener('pointermove', onPointerMove)
+    window.addEventListener('pointerup', onPointerUp)
+    window.addEventListener('pointercancel', onPointerCancel)
+    window.addEventListener('blur', onWindowBlur)
+  }
+
+  // §5.2 display modes: float/floatAvoid never retract; floating island has no
+  // edge to hide against so it stays visible even in autoHide mode.
+  const alwaysShown = displayMode !== 'autoHide' || dock === 'floating'
+  const shown = alwaysShown || revealed || dragState !== null
+
+  // float-and-dodge (§5.2): interacting with the stage area dims/indents the
+  // shelf; nearing the currently docked edge (24px) or hovering restores it.
   useEffect(() => {
     if (displayMode !== 'floatAvoid') return
-    const stage = props.stageRef.current
-    const dodge = () => setDodged(true)
+    const stage = stageRef.current
+    const dodge = () => {
+      if (!dragCancelRef.current) setDodged(true)
+    }
     const onMove = (e: MouseEvent) => {
-      if (window.innerWidth - e.clientX <= 24) setDodged(false)
+      if (dock === 'floating') return
+      const b = readStageBounds(stageRef.current)
+      if (
+        isPointerNearDockEdge(dock, e.clientX - b.left, e.clientY - b.top, b.width, b.height, 24)
+      ) {
+        setDodged(false)
+      }
     }
     stage?.addEventListener('mousedown', dodge)
     stage?.addEventListener('keydown', dodge, true)
@@ -453,8 +848,7 @@ export function Shelf(props: {
       stage?.removeEventListener('keydown', dodge, true)
       window.removeEventListener('mousemove', onMove)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayMode, props.stageRef.current])
+  }, [displayMode, dock, stageRef])
 
   // preference demos (§9): "preview swap" swaps in the first shelf card;
   // "preview thumbnails" walks the hover highlight down the stack. An empty
@@ -503,13 +897,71 @@ export function Shelf(props: {
 
   if (empty || focusMode) return null
 
-  // ---- Scheme 7v5 layered spine geometry ----
-  const stageH = props.stageRef.current?.clientHeight ?? 600
-  const selectedRaw = switcher.active ? switcher.selected : hovered
+  // ---- Scheme 7v5 layered spine geometry (4 edges + floating island) ----
+  const stageW = stageSize.width
+  const stageH = stageSize.height
+  const isDockDragging = dragState?.kind === 'dock'
+  const activeDock: ShelfDockMode = isDockDragging ? 'floating' : dock
+  const activeOrientation = shelfOrientationFor(activeDock)
+  const isHorizontal = activeOrientation === 'horizontal'
+  const activeHandleH = activeDock === 'floating' ? SHELF_FLOATING_HANDLE_HEIGHT : 0
+
+  const selectedRaw = dragState ? null : switcher.active ? switcher.selected : hovered
   const selected =
     selectedRaw !== null && selectedRaw >= 0 && selectedRaw < shelfIds.length ? selectedRaw : null
-  const edgeLayout = computeSpineStackLayout(shelfIds.length, null, stageH)
-  const stackLayout = computeSpineStackLayout(shelfIds.length, selected, stageH)
+
+  const mainStageSpan = isHorizontal ? stageW : stageH
+  const edgeLayout = computeSpineStackLayout(shelfIds.length, null, mainStageSpan)
+  const stackLayout = computeSpineStackLayout(shelfIds.length, selected, mainStageSpan)
+
+  const compactThickness =
+    activeDock === 'floating' ? SHELF_FLOATING_THICKNESS : SHELF_SPINE_THICKNESS
+  const expandedThickness = isHorizontal
+    ? SHELF_HORIZONTAL_EXPANDED_THICKNESS
+    : SHELF_VERTICAL_EXPANDED_THICKNESS
+  const currentThickness = selected !== null ? expandedThickness : compactThickness
+
+  const edgeBox = computeShelfContainerPosition({
+    dockState,
+    stageWidth: stageW,
+    stageHeight: stageH,
+    stackMainLength: edgeLayout.totalHeight,
+    compactMainLength: edgeLayout.totalHeight,
+    thickness: SHELF_SPINE_THICKNESS,
+    compactThickness: SHELF_SPINE_THICKNESS,
+    handleHeight: 0,
+  })
+  const stackBox = computeShelfContainerPosition({
+    dockState,
+    stageWidth: stageW,
+    stageHeight: stageH,
+    stackMainLength: stackLayout.totalHeight,
+    compactMainLength: edgeLayout.totalHeight,
+    thickness: currentThickness,
+    compactThickness,
+    handleHeight: activeHandleH,
+  })
+
+  const edgeContainerStyle: CSSProperties = isHorizontal
+    ? { left: edgeBox.left, width: edgeBox.width }
+    : { top: edgeBox.top, height: edgeBox.height }
+
+  const shelfContainerStyle: CSSProperties = isDockDragging
+    ? {
+        left: dragState.left,
+        top: dragState.top,
+        width: dragState.width,
+        height: dragState.height,
+      }
+    : activeDock === 'floating'
+      ? {
+          left: stackBox.left,
+          top: stackBox.top,
+          height: stackBox.height,
+        }
+      : isHorizontal
+        ? { left: stackBox.left, width: stackBox.width }
+        : { top: stackBox.top, height: stackBox.height }
 
   const selectedCard = selected !== null ? manager.byId(shelfIds[selected]) : null
   const selectedSlot = selected !== null ? stackLayout.slots[selected] : null
@@ -521,18 +973,57 @@ export function Shelf(props: {
   const selectedMdStartLine =
     selectedCard && selectedMdDoc ? (manager.restoredScrollTopLine?.(selectedCard) ?? 1) : 1
 
-  const previewTop =
+  const previewPos =
     selectedSlot !== null
-      ? Math.max(12, Math.min(window.innerHeight - 310, shelfTop + selectedSlot.centerY - 140))
-      : 0
+      ? computeShelfPreviewPosition({
+          dock: activeDock,
+          anchorRect: isHorizontal
+            ? {
+                left: stackBox.left + selectedSlot.top,
+                top: activeDock === 'top' ? 0 : Math.max(0, stageH - expandedThickness),
+                width: selectedSlot.height,
+                height: expandedThickness,
+              }
+            : {
+                left:
+                  activeDock === 'right'
+                    ? Math.max(0, stageW - expandedThickness)
+                    : activeDock === 'left'
+                      ? 0
+                      : stackBox.left,
+                top: stackBox.top + activeHandleH + selectedSlot.top,
+                width: expandedThickness,
+                height: selectedSlot.height,
+              },
+          stageWidth: stageW,
+          stageHeight: stageH,
+        })
+      : null
 
   return (
     <>
+      {/* 4-edge dashed snap zone preview while dragging the whole shelf */}
+      {isDockDragging && dragState.snap.previewRect && (
+        <div
+          className="wb-shelf-snap-preview"
+          data-snap-edge={dragState.snap.dock}
+          aria-label={t('shelf.snapPreview')}
+          style={{
+            left: dragState.snap.previewRect.left,
+            top: dragState.snap.previewRect.top,
+            width: dragState.snap.previewRect.width,
+            height: dragState.snap.previewRect.height,
+          }}
+        />
+      )}
+
       {/* Unhovered compact layered paper-spine edge (bottom-over-top, no count pill) */}
-      {!shown && (
+      {!shown && activeDock !== 'floating' && (
         <div
           className="wb-shelfedge"
-          style={{ height: edgeLayout.totalHeight }}
+          data-dock={activeDock}
+          data-orientation={activeOrientation}
+          style={edgeContainerStyle}
           onMouseEnter={reveal}
         >
           {shelfIds.map((id, i) => {
@@ -540,17 +1031,16 @@ export function Shelf(props: {
             const slot = edgeLayout.slots[i]
             const isSsh = isSshTerminalCard(card)
             const statusDot = shelfCardStatus(card)
+            const tabStyle: CSSProperties = isHorizontal
+              ? { left: slot.top, width: slot.height, zIndex: slot.zIndex }
+              : { top: slot.top, height: slot.height, zIndex: slot.zIndex }
             return (
               <div
                 key={id}
                 className="wb-shelfedge-tab"
                 data-card-kind={card?.kind ?? 'markdown'}
                 data-depth={i < shelfIds.length - 1 ? 'back' : 'front'}
-                style={{
-                  top: slot.top,
-                  height: slot.height,
-                  zIndex: slot.zIndex,
-                }}
+                style={tabStyle}
                 onMouseEnter={() => {
                   reveal()
                   if (!suppressHover && !switcher.active) setHovered(i)
@@ -565,11 +1055,17 @@ export function Shelf(props: {
           })}
         </div>
       )}
+
       <div
         ref={rootRef}
-        className={`wb-shelf ${shown ? 'revealed' : ''} ${dodged && alwaysShown ? 'dodged' : ''}`}
-        style={{ height: stackLayout.totalHeight }}
+        className={`wb-shelf ${shown ? 'revealed' : ''} ${dodged && alwaysShown && !dragState ? 'dodged' : ''} ${dragState ? 'is-dragging' : ''}`}
+        data-dock={activeDock}
+        data-orientation={activeOrientation}
+        data-dragging={dragState ? dragState.kind : undefined}
+        aria-label={dockAriaLabel(activeDock)}
+        style={shelfContainerStyle}
         onMouseLeave={() => {
+          if (dragCancelRef.current) return
           // 120ms grace before treating it as a real leave
           if (graceTimer.current) clearTimeout(graceTimer.current)
           graceTimer.current = setTimeout(() => {
@@ -583,6 +1079,22 @@ export function Shelf(props: {
           if (dodged) setDodged(false)
         }}
       >
+        {/* Ultra-slim 3-dot grip handle for the floating compact island */}
+        {activeDock === 'floating' && (
+          <div
+            className="wb-shelf-handle"
+            role="button"
+            tabIndex={-1}
+            aria-label={t('shelf.dragHandle')}
+            title={t('shelf.dragHandle')}
+            onPointerDown={(e) => startPointerGesture(e, { mode: 'handle' })}
+          >
+            <span className="wb-shelf-handle-dot" />
+            <span className="wb-shelf-handle-dot" />
+            <span className="wb-shelf-handle-dot" />
+          </div>
+        )}
+
         {shelfIds.map((id, i) => {
           const card = manager.byId(id)
           const slot = stackLayout.slots[i]
@@ -590,20 +1102,39 @@ export function Shelf(props: {
           const isSsh = isSshTerminalCard(card)
           const statusDot = shelfCardStatus(card)
           const spineTitle = formatShelfSpineTitle(card?.title() ?? '')
+          const isDraggedSlot = dragState?.kind === 'reorder' && dragState.fromIdx === i
+          const slotStyle: CSSProperties = isHorizontal
+            ? {
+                left: slot.top,
+                width: slot.height,
+                zIndex: slot.zIndex,
+              }
+            : {
+                top: activeHandleH + slot.top,
+                height: slot.height,
+                zIndex: slot.zIndex,
+              }
           return (
             <div
               key={id}
               className="wb-shelfslot"
+              data-card-id={id}
               data-expanded={isSel ? 'true' : 'false'}
-              style={{
-                top: slot.top,
-                height: slot.height,
-                zIndex: slot.zIndex,
-              }}
+              data-dragging-slot={isDraggedSlot ? 'true' : undefined}
+              style={slotStyle}
               onMouseEnter={() => {
-                if (!suppressHover && !switcher.active) setHovered(i)
+                if (!dragState && !suppressHover && !switcher.active) setHovered(i)
               }}
-              onClick={() => void doSwap(id, i)}
+              onPointerDown={(e) =>
+                startPointerGesture(e, { mode: 'spine', fromIdx: i, cardId: id })
+              }
+              onClick={() => {
+                if (suppressClickRef.current) {
+                  suppressClickRef.current = false
+                  return
+                }
+                void doSwap(id, i)
+              }}
             >
               <div
                 className={`wb-shelfthumb ${isSel ? 'selected' : ''}`}
@@ -621,6 +1152,7 @@ export function Shelf(props: {
                     type="button"
                     className="wb-shelfclose"
                     aria-label={t('card.closeTip')}
+                    onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation()
                       void manager.closeShelfCard(id)
@@ -633,13 +1165,30 @@ export function Shelf(props: {
             </div>
           )
         })}
+
+        {/* 2px soft C1 insertion line while reordering spines along stack axis */}
+        {dragState?.kind === 'reorder' && dragState.drop && (
+          <div
+            className="wb-shelf-insert-line"
+            data-orientation={activeOrientation}
+            style={
+              isHorizontal
+                ? { left: dragState.drop.indicatorOffset }
+                : { top: activeHandleH + dragState.drop.indicatorOffset }
+            }
+          />
+        )}
       </div>
-      {/* Pure White preview card (§5.4, Issue #278) — not pointer-interactive */}
-      {shown && selected !== null && selectedCard && (
+
+      {/* Pure White preview card (§5.4, Issue #278 / #326) — opens inward & clamped inside stage */}
+      {shown && !dragState && selected !== null && selectedCard && previewPos && (
         <div
           className="wb-shelfpreview"
+          data-placement={previewPos.placement}
+          data-dock={activeDock}
           style={{
-            top: previewTop,
+            left: previewPos.left,
+            top: previewPos.top,
           }}
         >
           <div className="wb-shelfpreview-head">

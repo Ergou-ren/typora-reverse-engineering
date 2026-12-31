@@ -8,6 +8,13 @@ import {
   writeStoredRailOrder,
   type RailPanelId,
 } from './iconRailOrder'
+import {
+  normalizeShelfDockState,
+  readStoredShelfDockState,
+  shelfDockStatesEqual,
+  writeStoredShelfDockState,
+  type ShelfDockState,
+} from './shelf/shelfModel'
 import type { SshSavedHost } from '../platform/types'
 
 export type NoticeKind = 'changed' | 'deleted'
@@ -66,6 +73,8 @@ export interface UiState {
   sidebarPanel: RailPanelId
   /** User-ordered left icon rail panels (Issue #322); persisted via session.json + localStorage. */
   sidebarRailOrder: RailPanelId[]
+  /** Shelf docking position & floating coordinates (Issue #326); persisted via session.json + localStorage. */
+  shelfDock: ShelfDockState
   /** Bumped to focus the search input (search.focus). */
   searchFocusVersion: number
   workspaceRoot: string | null
@@ -105,6 +114,7 @@ let state: UiState = {
   homeTab: 'files',
   sidebarPanel: 'home',
   sidebarRailOrder: readStoredRailOrder(),
+  shelfDock: readStoredShelfDockState(),
   searchFocusVersion: 0,
   workspaceRoot: null,
   treeVersion: 0,
@@ -344,6 +354,17 @@ export function setUi(patch: Partial<UiState>): void {
     } else {
       patch = { ...patch, sidebarRailOrder: normalized }
       writeStoredRailOrder(normalized)
+    }
+  }
+  if (patch.shelfDock !== undefined) {
+    const normalized = normalizeShelfDockState(patch.shelfDock)
+    if (shelfDockStatesEqual(state.shelfDock, normalized)) {
+      const rest = { ...patch }
+      delete rest.shelfDock
+      patch = rest
+    } else {
+      patch = { ...patch, shelfDock: normalized }
+      writeStoredShelfDockState(normalized)
     }
   }
   let changed = false

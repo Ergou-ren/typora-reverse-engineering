@@ -3,13 +3,27 @@ import {
   collapse,
   swap,
   remove,
+  reorder,
   overlapFor,
   thumbCenters,
   cropForThumb,
   dockMagnifyTransforms,
   computeSpineStackLayout,
+  computeShelfReorderSlot,
+  computeShelfContainerPosition,
+  computeShelfSnapTarget,
+  computeShelfPreviewPosition,
+  isPointerNearDockEdge,
+  normalizeShelfDockState,
+  shelfDockStatesEqual,
+  shelfOrientationFor,
   formatShelfSpineTitle,
   formatShelfPreviewSubtitle,
+  DEFAULT_SHELF_DOCK_STATE,
+  SHELF_EDGE_SNAP_PX,
+  SHELF_FLOATING_HANDLE_HEIGHT,
+  SHELF_FLOATING_THICKNESS,
+  SHELF_SPINE_THICKNESS,
   SPINE_BELOW_GAP,
   SPINE_EXPANDED_HEIGHT,
 } from './shelfModel'
@@ -216,5 +230,280 @@ describe('Scheme 7v5 layered spine geometry & labels (Issue #278)', () => {
         fallbackLabel: '文档',
       }),
     ).toBe('文档')
+  })
+})
+
+describe('Shelf reorder, 4-edge docking & floating island geometry (Issue #326)', () => {
+  it('reorders shelf immutably, clamps out-of-bounds target, and returns same ref on no-op/invalid', () => {
+    const base = ['a', 'b', 'c', 'd']
+    expect(reorder(base, 0, 2)).toEqual(['b', 'c', 'a', 'd'])
+    expect(reorder(base, 3, 1)).toEqual(['a', 'd', 'b', 'c'])
+    expect(reorder(base, 0, 99)).toEqual(['b', 'c', 'd', 'a'])
+    expect(reorder(base, 3, -5)).toEqual(['d', 'a', 'b', 'c'])
+    expect(base).toEqual(['a', 'b', 'c', 'd'])
+
+    expect(reorder(base, 1, 1)).toBe(base)
+    expect(reorder(base, -1, 2)).toBe(base)
+    expect(reorder(base, 4, 1)).toBe(base)
+    expect(reorder(base, Number.NaN, 1)).toBe(base)
+    expect(reorder(['only'], 0, 0)).toBeDefined()
+    const single = ['only']
+    expect(reorder(single, 0, 1)).toBe(single)
+  })
+
+  it('resolves reorder drop slots along compact 22px overlapping spines without jitter', () => {
+    // 4 compact spines: step=22, last=30 -> total=96 (midpoints: 11, 33, 55, 81)
+    const layout = computeSpineStackLayout(4, null, 600)
+    expect(layout.totalHeight).toBe(96)
+
+    // Dragging index 0 onto itself (rawSlot 0 or 1) is a no-op
+    expect(computeShelfReorderSlot(layout, 0, 5)).toBeNull()
+    expect(computeShelfReorderSlot(layout, 0, 20)).toBeNull()
+
+    // Past slot 1 midpoint (33) -> moves index 0 to index 1, indicator at slot 2 top (44)
+    expect(computeShelfReorderSlot(layout, 0, 40)).toEqual({
+      insertIndex: 1,
+      rawSlot: 2,
+      indicatorOffset: 44,
+    })
+    // Past last midpoint (81) -> moves index 0 to index 3, indicator at totalHeight (96)
+    expect(computeShelfReorderSlot(layout, 0, 90)).toEqual({
+      insertIndex: 3,
+      rawSlot: 4,
+      indicatorOffset: 96,
+    })
+    // Dragging index 3 before slot 0 midpoint (11) -> moves index 3 to index 0, indicator at 0
+    expect(computeShelfReorderSlot(layout, 3, 4)).toEqual({
+      insertIndex: 0,
+      rawSlot: 0,
+      indicatorOffset: 0,
+    })
+  })
+
+  it('normalizes untrusted ShelfDockState inputs safely and defaults to right', () => {
+    expect(normalizeShelfDockState(undefined)).toEqual(DEFAULT_SHELF_DOCK_STATE)
+    expect(normalizeShelfDockState(null)).toEqual(DEFAULT_SHELF_DOCK_STATE)
+    expect(
+      normalizeShelfDockState({
+        dock: 'diagonal',
+        edgeOffsetRatio: Number.NaN,
+        floatingPos: { xRatio: 5, yRatio: -3 },
+      }),
+    ).toEqual({
+      dock: 'right',
+      edgeOffsetRatio: 0.5,
+      floatingPos: { xRatio: 1, yRatio: 0 },
+    })
+    expect(
+      normalizeShelfDockState({
+        dock: 'bottom',
+        edgeOffsetRatio: 0.25,
+        floatingPos: { xRatio: 0.3, yRatio: 0.7 },
+      }),
+    ).toEqual({
+      dock: 'bottom',
+      edgeOffsetRatio: 0.25,
+      floatingPos: { xRatio: 0.3, yRatio: 0.7 },
+    })
+    expect(shelfOrientationFor('right')).toBe('vertical')
+    expect(shelfOrientationFor('left')).toBe('vertical')
+    expect(shelfOrientationFor('floating')).toBe('vertical')
+    expect(shelfOrientationFor('top')).toBe('horizontal')
+    expect(shelfOrientationFor('bottom')).toBe('horizontal')
+    expect(
+      shelfDockStatesEqual(DEFAULT_SHELF_DOCK_STATE, normalizeShelfDockState({ dock: 'right' })),
+    ).toBe(true)
+  })
+
+  it('computes 1:1 compact 4-edge & floating container positions and clamps on stage resize', () => {
+    const compact = computeSpineStackLayout(4, null, 600)
+    expect(compact.totalHeight).toBe(96)
+
+    const right = computeShelfContainerPosition({
+      dockState: { dock: 'right', edgeOffsetRatio: 0.5, floatingPos: { xRatio: 0.5, yRatio: 0.5 } },
+      stageWidth: 1000,
+      stageHeight: 600,
+      stackMainLength: compact.totalHeight,
+      thickness: SHELF_SPINE_THICKNESS,
+    })
+    expect(right).toEqual({
+      left: 975,
+      top: 252,
+      width: 25,
+      height: 96,
+      orientation: 'vertical',
+    })
+
+    const top = computeShelfContainerPosition({
+      dockState: { dock: 'top', edgeOffsetRatio: 0.5, floatingPos: { xRatio: 0.5, yRatio: 0.5 } },
+      stageWidth: 1000,
+      stageHeight: 600,
+      stackMainLength: compact.totalHeight,
+      thickness: SHELF_SPINE_THICKNESS,
+    })
+    expect(top).toEqual({
+      left: 452,
+      top: 0,
+      width: 96,
+      height: 25,
+      orientation: 'horizontal',
+    })
+
+    // Resized smaller stage clamps floating island strictly inside visible bounds
+    const clampedFloat = computeShelfContainerPosition({
+      dockState: {
+        dock: 'floating',
+        edgeOffsetRatio: 0.5,
+        floatingPos: { xRatio: 1, yRatio: 1 },
+      },
+      stageWidth: 400,
+      stageHeight: 300,
+      stackMainLength: compact.totalHeight,
+      thickness: SHELF_FLOATING_THICKNESS,
+      handleHeight: SHELF_FLOATING_HANDLE_HEIGHT,
+    })
+    expect(clampedFloat.left + clampedFloat.width).toBeLessThanOrEqual(400)
+    expect(clampedFloat.top + clampedFloat.height).toBeLessThanOrEqual(300)
+    expect(clampedFloat.width).toBe(26)
+    expect(clampedFloat.height).toBe(96 + SHELF_FLOATING_HANDLE_HEIGHT)
+  })
+
+  it('snaps within <= 48px of all 4 edges and parks in-place as floating when > 48px away', () => {
+    const baseOpts = { stageWidth: 1000, stageHeight: 600, compactMainLength: 96 }
+
+    // Exactly at 48px from left edge -> snaps to left
+    const leftSnap = computeShelfSnapTarget({
+      ...baseOpts,
+      pointerX: SHELF_EDGE_SNAP_PX,
+      pointerY: 300,
+      shelfRect: { left: 48, top: 250, width: 26, height: 108 },
+    })
+    expect(leftSnap.dock).toBe('left')
+    expect(leftSnap.previewRect).not.toBeNull()
+    expect(leftSnap.previewRect!.left).toBe(0)
+
+    // 49px away from all edges -> stays floating with null previewRect
+    const floatCenter = computeShelfSnapTarget({
+      ...baseOpts,
+      pointerX: 480,
+      pointerY: 300,
+      shelfRect: { left: 467, top: 246, width: 26, height: 108 },
+    })
+    expect(floatCenter.dock).toBe('floating')
+    expect(floatCenter.previewRect).toBeNull()
+    expect(floatCenter.floatingPos.xRatio).toBeGreaterThan(0.4)
+    expect(floatCenter.floatingPos.xRatio).toBeLessThan(0.6)
+
+    // Just outside 48px threshold (49px from left) -> floating
+    const justOutside = computeShelfSnapTarget({
+      ...baseOpts,
+      pointerX: 60,
+      pointerY: 300,
+      shelfRect: { left: SHELF_EDGE_SNAP_PX + 1, top: 246, width: 26, height: 108 },
+    })
+    expect(justOutside.dock).toBe('floating')
+    expect(justOutside.previewRect).toBeNull()
+
+    // Top, bottom, right edges
+    expect(
+      computeShelfSnapTarget({
+        ...baseOpts,
+        pointerX: 500,
+        pointerY: 30,
+        shelfRect: { left: 487, top: 20, width: 26, height: 108 },
+      }).dock,
+    ).toBe('top')
+    expect(
+      computeShelfSnapTarget({
+        ...baseOpts,
+        pointerX: 500,
+        pointerY: 575,
+        shelfRect: { left: 487, top: 480, width: 26, height: 108 },
+      }).dock,
+    ).toBe('bottom')
+    expect(
+      computeShelfSnapTarget({
+        ...baseOpts,
+        pointerX: 970,
+        pointerY: 300,
+        shelfRect: { left: 955, top: 246, width: 26, height: 108 },
+      }).dock,
+    ).toBe('right')
+  })
+
+  it('positions Pure White preview card inward for all 5 dock states and clamps strictly inside stage', () => {
+    const rightPos = computeShelfPreviewPosition({
+      dock: 'right',
+      anchorRect: { left: 959, top: 240, width: 41, height: 104 },
+      stageWidth: 1000,
+      stageHeight: 600,
+    })
+    expect(rightPos.placement).toBe('left')
+    expect(rightPos.left + 344).toBeLessThanOrEqual(959)
+
+    const leftPos = computeShelfPreviewPosition({
+      dock: 'left',
+      anchorRect: { left: 0, top: 240, width: 41, height: 104 },
+      stageWidth: 1000,
+      stageHeight: 600,
+    })
+    expect(leftPos.placement).toBe('right')
+    expect(leftPos.left).toBeGreaterThanOrEqual(51)
+
+    const topPos = computeShelfPreviewPosition({
+      dock: 'top',
+      anchorRect: { left: 450, top: 0, width: 104, height: 36 },
+      stageWidth: 1000,
+      stageHeight: 600,
+    })
+    expect(topPos.placement).toBe('bottom')
+    expect(topPos.top).toBeGreaterThanOrEqual(46)
+
+    const bottomPos = computeShelfPreviewPosition({
+      dock: 'bottom',
+      anchorRect: { left: 450, top: 564, width: 104, height: 36 },
+      stageWidth: 1000,
+      stageHeight: 600,
+    })
+    expect(bottomPos.placement).toBe('top')
+    expect(bottomPos.top + 286).toBeLessThanOrEqual(564)
+
+    // Floating on left half -> opens right; floating on right half -> opens left
+    const floatLeftHalf = computeShelfPreviewPosition({
+      dock: 'floating',
+      anchorRect: { left: 180, top: 240, width: 41, height: 104 },
+      stageWidth: 1000,
+      stageHeight: 600,
+    })
+    expect(floatLeftHalf.placement).toBe('right')
+
+    const floatRightHalf = computeShelfPreviewPosition({
+      dock: 'floating',
+      anchorRect: { left: 720, top: 240, width: 41, height: 104 },
+      stageWidth: 1000,
+      stageHeight: 600,
+    })
+    expect(floatRightHalf.placement).toBe('left')
+
+    // Clamped inside narrow/short viewport
+    const clamped = computeShelfPreviewPosition({
+      dock: 'top',
+      anchorRect: { left: 5, top: 0, width: 104, height: 36 },
+      stageWidth: 400,
+      stageHeight: 350,
+    })
+    expect(clamped.left).toBeGreaterThanOrEqual(12)
+    expect(clamped.left + 344).toBeLessThanOrEqual(400 - 12)
+    expect(clamped.top).toBeGreaterThanOrEqual(12)
+    expect(clamped.top + 286).toBeLessThanOrEqual(350 - 12)
+  })
+
+  it('checks edge proximity per docked edge and returns false for floating', () => {
+    expect(isPointerNearDockEdge('right', 990, 300, 1000, 600, 14)).toBe(true)
+    expect(isPointerNearDockEdge('right', 900, 300, 1000, 600, 14)).toBe(false)
+    expect(isPointerNearDockEdge('left', 10, 300, 1000, 600, 14)).toBe(true)
+    expect(isPointerNearDockEdge('top', 500, 12, 1000, 600, 14)).toBe(true)
+    expect(isPointerNearDockEdge('bottom', 500, 590, 1000, 600, 14)).toBe(true)
+    expect(isPointerNearDockEdge('floating', 995, 300, 1000, 600, 14)).toBe(false)
   })
 })
