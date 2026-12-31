@@ -949,7 +949,8 @@ describe('MermaidVisualStudio & CM6 hover pill (Issue #311)', () => {
     })
 
     expect(getUi().sidebarOpen).toBe(true)
-    expect(getUi().sidebarPanel).toBe('antigravity')
+    expect(getUi().sidebarPanel).toBe('agent')
+    expect(getUi().activeAgentEngine).toBe('antigravity')
     const agyAfterHover = getAntigravityState()
     expect(agyAfterHover.composerAttachments).toEqual([
       { relPath: 'docs/arch.md', startLine: 3, endLine: 6 },

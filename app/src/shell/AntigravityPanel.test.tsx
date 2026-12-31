@@ -131,8 +131,9 @@ describe('AntigravityPanel (ADR 0025, Issue #332)', () => {
     setUi({
       workspaceRoot: '/ws',
       sidebarOpen: true,
-      sidebarPanel: 'antigravity',
-      sidebarRailOrder: ['home', 'search', 'sessions', 'git', 'codex', 'antigravity'],
+      sidebarPanel: 'agent',
+      activeAgentEngine: 'antigravity',
+      sidebarRailOrder: ['home', 'search', 'sessions', 'git', 'agent'],
       rightRailOrder: [],
     })
   })
@@ -359,7 +360,7 @@ describe('AntigravityPanel (ADR 0025, Issue #332)', () => {
         options: [],
       })
     })
-    const railBadge = host.querySelector('[data-testid="antigravity-rail-badge"]')
+    const railBadge = host.querySelector('[data-testid="agent-rail-badge"]')
     expect(railBadge).not.toBeNull()
     expect(railBadge?.getAttribute('data-count')).toBe('1')
 
@@ -373,10 +374,10 @@ describe('AntigravityPanel (ADR 0025, Issue #332)', () => {
       })
     })
     await act(async () => {
-      setUi({ sidebarPanel: 'antigravity' })
+      setUi({ sidebarPanel: 'agent', activeAgentEngine: 'antigravity' })
       root!.render(<AntigravityPanel controller={h.controller} manager={h.manager} plat={h.plat} />)
     })
-    expect(getUi().sidebarPanel).toBe('antigravity')
+    expect(getUi().sidebarPanel).toBe('agent')
     expect(host.textContent).toContain('Streamed in background')
     expect(host.querySelector('[data-testid="agy-streaming"]')).toBeNull()
   })

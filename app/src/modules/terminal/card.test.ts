@@ -861,8 +861,9 @@ describe('TerminalCard', () => {
       sidebarPanel: 'home',
       rightSidebarOpen: false,
       rightSidebarPanel: null,
-      sidebarRailOrder: ['home', 'search', 'sessions', 'git', 'codex', 'antigravity'],
+      sidebarRailOrder: ['home', 'search', 'sessions', 'git', 'agent'],
       rightRailOrder: [],
+      activeAgentEngine: 'antigravity',
       notifications: [],
       toast: null,
     })
@@ -908,7 +909,8 @@ describe('TerminalCard', () => {
     diagnoseBtn.click()
     await flushMicrotasks()
     expect(getUi().sidebarOpen).toBe(true)
-    expect(getUi().sidebarPanel).toBe('codex')
+    expect(getUi().sidebarPanel).toBe('agent')
+    expect(getUi().activeAgentEngine).toBe('codex')
     expect(getCodexState().composerDraft).toContain('Terminal · zsh · app/src-tauri')
     expect(getCodexState().composerDraft).toContain('error[E0599]: no method named `foo` found')
     expect(getCodexState().composerDraft).not.toContain('\x1b[')
@@ -974,7 +976,8 @@ describe('TerminalCard', () => {
     sendSelBtn.click()
     await flushMicrotasks()
     expect(document.body.querySelector('.wb-term-ctx-menu')).toBeNull()
-    expect(getUi().sidebarPanel).toBe('antigravity')
+    expect(getUi().sidebarPanel).toBe('agent')
+    expect(getUi().activeAgentEngine).toBe('antigravity')
     expect(getAntigravityState().composerDraft).toContain('Terminal · zsh · app/src-tauri')
     expect(getAntigravityState().composerDraft).toContain('panic: index out of bounds')
     expect(getAntigravityState().composerDraft).not.toContain('error[E0599]')

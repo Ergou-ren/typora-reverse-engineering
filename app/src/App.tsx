@@ -19,6 +19,7 @@ import { requestAgentCommitMessage, requestAgentReviewFileDiff } from './shell/g
 import { createAntigravitySession } from './shell/antigravityStore'
 import { codexCommands } from './shell/codexCommands'
 import { agentHandoffCommands } from './shell/agentHandoffCommands'
+import { recordLastActiveAgent } from './shell/agentHandoff'
 import { EditorContextMenu } from './shell/EditorContextMenu'
 import { connectCodex, createCodexThread, disconnectCodex } from './shell/codexStore'
 import { startTasksStore } from './modules/tasks/taskStore'
@@ -53,6 +54,7 @@ import { RightSidebar, Sidebar } from './shell/Sidebar'
 import { resolveTerminalCwd } from './shell/terminalCwd'
 import { Stage } from './shell/stage/Stage'
 import {
+  activateAgentPanel,
   activateSidebarPanel,
   getUi,
   notify,
@@ -403,28 +405,36 @@ registerModule(gitCmds.commands, gitCmds.bindings)
 const codexCmds = codexCommands({
   togglePanel: () => {
     const cur = getUi()
-    if (cur.rightRailOrder.includes('codex')) {
-      if (cur.rightSidebarOpen && cur.rightSidebarPanel === 'codex') {
+    if (cur.rightRailOrder.includes('agent')) {
+      if (
+        cur.rightSidebarOpen &&
+        cur.rightSidebarPanel === 'agent' &&
+        cur.activeAgentEngine === 'codex'
+      ) {
         setUi({ rightSidebarOpen: false })
       } else {
-        activateSidebarPanel('codex')
+        recordLastActiveAgent('codex')
+        activateAgentPanel('codex')
       }
       return
     }
-    if (cur.sidebarOpen && cur.sidebarPanel === 'codex') {
+    if (cur.sidebarOpen && cur.sidebarPanel === 'agent' && cur.activeAgentEngine === 'codex') {
       setUi({ sidebarOpen: false })
     } else {
-      activateSidebarPanel('codex')
+      recordLastActiveAgent('codex')
+      activateAgentPanel('codex')
     }
   },
   newThread: async () => {
-    activateSidebarPanel('codex')
+    recordLastActiveAgent('codex')
+    activateAgentPanel('codex')
     const root = getUi().workspaceRoot
     if (!root) return
     await createCodexThread(root, platform)
   },
   connect: async () => {
-    activateSidebarPanel('codex')
+    recordLastActiveAgent('codex')
+    activateAgentPanel('codex')
     const root = getUi().workspaceRoot
     if (!root) return
     await connectCodex(root, platform)
@@ -589,11 +599,34 @@ export default function App() {
       openSessionsPanel: () => {
         activateSidebarPanel('sessions')
       },
+      toggleAgentPanel: () => {
+        const cur = getUi()
+        if (cur.rightRailOrder.includes('agent')) {
+          if (cur.rightSidebarOpen && cur.rightSidebarPanel === 'agent') {
+            setUi({ rightSidebarOpen: false })
+          } else {
+            activateAgentPanel()
+          }
+          return
+        }
+        if (cur.sidebarOpen && cur.sidebarPanel === 'agent') {
+          setUi({ sidebarOpen: false })
+        } else {
+          activateAgentPanel()
+        }
+      },
+      switchAgentEngine: () => {
+        const next = getUi().activeAgentEngine === 'antigravity' ? 'codex' : 'antigravity'
+        recordLastActiveAgent(next)
+        activateAgentPanel(next)
+      },
       openAntigravityPanel: () => {
-        activateSidebarPanel('antigravity')
+        recordLastActiveAgent('antigravity')
+        activateAgentPanel('antigravity')
       },
       newAntigravitySession: () => {
-        activateSidebarPanel('antigravity')
+        recordLastActiveAgent('antigravity')
+        activateAgentPanel('antigravity')
         const root = getUi().workspaceRoot
         if (root) void createAntigravitySession(root, platform)
       },

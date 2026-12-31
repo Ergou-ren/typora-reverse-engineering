@@ -52,6 +52,9 @@ export async function restoreWorkbenchSession(
     rightSidebarOpen: rightOpen,
     rightSidebarPanel: rightRailVisible ? (session.sidebar.rightPanel ?? dualRail.right[0]) : null,
     rightSidebarWidth: widths.rightWidth,
+    ...(session.sidebar.activeAgentEngine
+      ? { activeAgentEngine: session.sidebar.activeAgentEngine }
+      : {}),
     ...(session.shelfDock ? { shelfDock: normalizeShelfDockState(session.shelfDock) } : {}),
   })
   if (session.workspaceRoot) void controller.setRoot(session.workspaceRoot)

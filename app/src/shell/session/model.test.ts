@@ -193,16 +193,9 @@ describe('parseSession', () => {
     }
   })
 
-  it('parses, normalizes, and captures sidebar.railOrder while keeping legacy sessions compatible (Issue #322)', () => {
+  it('parses, normalizes, and captures sidebar.railOrder while keeping legacy sessions compatible (Issues #322 & #352)', () => {
     const legacy = parseSession(sessionJson())
-    expect(legacy?.sidebar.railOrder).toEqual([
-      'home',
-      'search',
-      'sessions',
-      'git',
-      'codex',
-      'antigravity',
-    ])
+    expect(legacy?.sidebar.railOrder).toEqual(['home', 'search', 'sessions', 'git', 'agent'])
 
     const custom = parseSession(
       sessionJson({
@@ -214,15 +207,9 @@ describe('parseSession', () => {
         },
       }),
     )
-    expect(custom?.sidebar.panel).toBe('antigravity')
-    expect(custom?.sidebar.railOrder).toEqual([
-      'git',
-      'sessions',
-      'codex',
-      'antigravity',
-      'home',
-      'search',
-    ])
+    expect(custom?.sidebar.panel).toBe('agent')
+    expect(custom?.sidebar.activeAgentEngine).toBe('antigravity')
+    expect(custom?.sidebar.railOrder).toEqual(['git', 'sessions', 'agent', 'home', 'search'])
 
     const customCodex = parseSession(
       sessionJson({
@@ -234,15 +221,9 @@ describe('parseSession', () => {
         },
       }),
     )
-    expect(customCodex?.sidebar.panel).toBe('codex')
-    expect(customCodex?.sidebar.railOrder).toEqual([
-      'git',
-      'sessions',
-      'home',
-      'search',
-      'codex',
-      'antigravity',
-    ])
+    expect(customCodex?.sidebar.panel).toBe('agent')
+    expect(customCodex?.sidebar.activeAgentEngine).toBe('codex')
+    expect(customCodex?.sidebar.railOrder).toEqual(['git', 'sessions', 'home', 'search', 'agent'])
 
     const dirty = parseSession(
       sessionJson({
@@ -254,18 +235,11 @@ describe('parseSession', () => {
         },
       }),
     )
-    expect(dirty?.sidebar.railOrder).toEqual([
-      'sessions',
-      'home',
-      'search',
-      'git',
-      'codex',
-      'antigravity',
-    ])
+    expect(dirty?.sidebar.railOrder).toEqual(['sessions', 'home', 'search', 'git', 'agent'])
 
     const prevOrder = getUi().sidebarRailOrder
     try {
-      setUi({ sidebarRailOrder: ['git', 'home', 'sessions', 'search', 'codex', 'antigravity'] })
+      setUi({ sidebarRailOrder: ['git', 'home', 'sessions', 'search', 'agent'] })
       const fakeManager = {
         cards: [],
         tree: null,
@@ -273,14 +247,7 @@ describe('parseSession', () => {
         focused: null,
       } as unknown as CardManager
       const captured = captureSession(fakeManager, { x: 0, y: 0, w: 1200, h: 800 })
-      expect(captured.sidebar.railOrder).toEqual([
-        'git',
-        'home',
-        'sessions',
-        'search',
-        'codex',
-        'antigravity',
-      ])
+      expect(captured.sidebar.railOrder).toEqual(['git', 'home', 'sessions', 'search', 'agent'])
 
       const roundTripped = parseSession(JSON.stringify(captured))
       expect(roundTripped?.sidebar.railOrder).toEqual([
@@ -288,23 +255,43 @@ describe('parseSession', () => {
         'home',
         'sessions',
         'search',
-        'codex',
-        'antigravity',
+        'agent',
       ])
     } finally {
       setUi({ sidebarRailOrder: prevOrder })
     }
   })
 
-  it('persists, restores, and sanitizes dual-sidebar rightRailOrder/rightPanel/rightOpen/rightWidth (Issue #325)', () => {
+  it('persists, restores, and sanitizes dual-sidebar rightRailOrder/rightPanel/rightOpen/rightWidth & legacy agent migration (Issues #325 & #352)', () => {
     // Legacy session without right fields -> right sidebar hidden
     const legacy = parseSession(sessionJson())
     expect(legacy?.sidebar.rightRailOrder).toEqual([])
     expect(legacy?.sidebar.rightOpen).toBe(false)
     expect(legacy?.sidebar.rightPanel).toBeNull()
     expect(legacy?.sidebar.rightWidth).toBe(256)
+    expect(legacy?.sidebar.activeAgentEngine).toBe('antigravity')
 
-    // Custom dual-sidebar session (legacy 4-panel left+right auto-appends codex & antigravity to left)
+    // Legacy right-docked codex session migrates cleanly to right-docked 'agent' + activeAgentEngine='codex'
+    const legacyRightCodex = parseSession(
+      sessionJson({
+        sidebar: {
+          open: true,
+          panel: 'home',
+          homeTab: 'files',
+          railOrder: ['home', 'search', 'sessions', 'git', 'antigravity'],
+          rightRailOrder: ['codex'],
+          rightOpen: true,
+          rightPanel: 'codex',
+          rightWidth: 300,
+        },
+      }),
+    )
+    expect(legacyRightCodex?.sidebar.railOrder).toEqual(['home', 'search', 'sessions', 'git'])
+    expect(legacyRightCodex?.sidebar.rightRailOrder).toEqual(['agent'])
+    expect(legacyRightCodex?.sidebar.rightPanel).toBe('agent')
+    expect(legacyRightCodex?.sidebar.activeAgentEngine).toBe('codex')
+
+    // Custom dual-sidebar session (legacy 4-panel left+right auto-appends unified 'agent' to left)
     const dual = parseSession(
       sessionJson({
         sidebar: {
@@ -319,13 +306,13 @@ describe('parseSession', () => {
         },
       }),
     )
-    expect(dual?.sidebar.railOrder).toEqual(['home', 'search', 'codex', 'antigravity'])
+    expect(dual?.sidebar.railOrder).toEqual(['home', 'search', 'agent'])
     expect(dual?.sidebar.rightRailOrder).toEqual(['git', 'sessions'])
     expect(dual?.sidebar.rightOpen).toBe(true)
     expect(dual?.sidebar.rightPanel).toBe('sessions')
     expect(dual?.sidebar.rightWidth).toBe(320)
 
-    // Sanitization: duplicate across sides, invalid rightPanel, out-of-range rightWidth
+    // Sanitization: duplicate across sides, invalid rightPanel, out-of-range rightWidth, invalid activeAgentEngine
     const sanitized = parseSession(
       sessionJson({
         sidebar: {
@@ -337,30 +324,27 @@ describe('parseSession', () => {
           rightOpen: true,
           rightPanel: 'home',
           rightWidth: 999,
+          activeAgentEngine: 'invalid-engine',
         },
       }),
     )
-    expect(sanitized?.sidebar.railOrder).toEqual([
-      'home',
-      'search',
-      'sessions',
-      'codex',
-      'antigravity',
-    ])
+    expect(sanitized?.sidebar.railOrder).toEqual(['home', 'search', 'sessions', 'agent'])
     expect(sanitized?.sidebar.rightRailOrder).toEqual(['git'])
     expect(sanitized?.sidebar.panel).toBe('home') // 'git' moved to right, fell back to left[0]
     expect(sanitized?.sidebar.rightPanel).toBe('git')
     expect(sanitized?.sidebar.rightWidth).toBe(480)
+    expect(sanitized?.sidebar.activeAgentEngine).toBe('antigravity')
 
-    // Round-trip via captureSession
+    // Round-trip via captureSession including activeAgentEngine
     const prevUi = getUi()
     try {
       setUi({
-        sidebarRailOrder: ['home', 'search', 'codex', 'antigravity'],
+        sidebarRailOrder: ['home', 'search', 'agent'],
         rightRailOrder: ['git', 'sessions'],
         rightSidebarOpen: true,
         rightSidebarPanel: 'git',
         rightSidebarWidth: 312,
+        activeAgentEngine: 'codex',
       })
       const fakeManager = {
         cards: [],
@@ -369,17 +353,19 @@ describe('parseSession', () => {
         focused: null,
       } as unknown as CardManager
       const captured = captureSession(fakeManager, { x: 0, y: 0, w: 1400, h: 900 })
-      expect(captured.sidebar.railOrder).toEqual(['home', 'search', 'codex', 'antigravity'])
+      expect(captured.sidebar.railOrder).toEqual(['home', 'search', 'agent'])
       expect(captured.sidebar.rightRailOrder).toEqual(['git', 'sessions'])
       expect(captured.sidebar.rightOpen).toBe(true)
       expect(captured.sidebar.rightPanel).toBe('git')
       expect(captured.sidebar.rightWidth).toBe(312)
+      expect(captured.sidebar.activeAgentEngine).toBe('codex')
 
       const reparsed = parseSession(JSON.stringify(captured))
       expect(reparsed?.sidebar.rightRailOrder).toEqual(['git', 'sessions'])
       expect(reparsed?.sidebar.rightOpen).toBe(true)
       expect(reparsed?.sidebar.rightPanel).toBe('git')
       expect(reparsed?.sidebar.rightWidth).toBe(312)
+      expect(reparsed?.sidebar.activeAgentEngine).toBe('codex')
     } finally {
       setUi({
         sidebarRailOrder: prevUi.sidebarRailOrder,
@@ -387,6 +373,7 @@ describe('parseSession', () => {
         rightSidebarOpen: prevUi.rightSidebarOpen,
         rightSidebarPanel: prevUi.rightSidebarPanel,
         rightSidebarWidth: prevUi.rightSidebarWidth,
+        activeAgentEngine: prevUi.activeAgentEngine,
       })
     }
   })

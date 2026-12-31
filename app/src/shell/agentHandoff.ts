@@ -15,7 +15,7 @@ import {
   sendAntigravityPrompt,
 } from './antigravityStore'
 import { autoConnectCodex, getCodexState, receiveCodexHandoff, sendCodexTurn } from './codexStore'
-import { activateSidebarPanel, getUi, notifyInfo, notifyWarning, subscribeUi } from './uiStore'
+import { activateAgentPanel, getUi, notifyInfo, notifyWarning, subscribeUi } from './uiStore'
 
 export type AgentTarget = 'antigravity' | 'codex'
 export type AgentHandoffTarget = AgentTarget | 'lastActive'
@@ -76,18 +76,11 @@ function emitBus(): void {
 function syncLastActiveFromUi(): void {
   const ui = getUi()
   if (
-    ui.rightSidebarOpen &&
-    (ui.rightSidebarPanel === 'antigravity' || ui.rightSidebarPanel === 'codex')
+    (ui.rightSidebarOpen && ui.rightSidebarPanel === 'agent') ||
+    (ui.sidebarOpen && ui.sidebarPanel === 'agent')
   ) {
-    if (lastActiveAgent !== ui.rightSidebarPanel) {
-      lastActiveAgent = ui.rightSidebarPanel
-      emitBus()
-    }
-    return
-  }
-  if (ui.sidebarOpen && (ui.sidebarPanel === 'antigravity' || ui.sidebarPanel === 'codex')) {
-    if (lastActiveAgent !== ui.sidebarPanel) {
-      lastActiveAgent = ui.sidebarPanel
+    if (lastActiveAgent !== ui.activeAgentEngine) {
+      lastActiveAgent = ui.activeAgentEngine
       emitBus()
     }
   }
@@ -137,15 +130,12 @@ export function resolveAgentTarget(requested?: AgentHandoffTarget): AgentTarget 
   if (lastActiveAgent) return lastActiveAgent
   const ui = getUi()
   if (
-    ui.rightSidebarOpen &&
-    (ui.rightSidebarPanel === 'antigravity' || ui.rightSidebarPanel === 'codex')
+    (ui.rightSidebarOpen && ui.rightSidebarPanel === 'agent') ||
+    (ui.sidebarOpen && ui.sidebarPanel === 'agent')
   ) {
-    return ui.rightSidebarPanel
+    return ui.activeAgentEngine
   }
-  if (ui.sidebarOpen && (ui.sidebarPanel === 'antigravity' || ui.sidebarPanel === 'codex')) {
-    return ui.sidebarPanel
-  }
-  return 'antigravity'
+  return ui.activeAgentEngine
 }
 
 function safeBasename(raw: string): string {
@@ -320,8 +310,8 @@ export async function sendToAgent(
   const target = resolveAgentTarget(req.target)
   recordLastActiveAgent(target)
 
-  // Always wake & expand the target Agent's left or right sidebar panel (PR #327 dual-rail aware).
-  activateSidebarPanel(target)
+  // Always wake & expand the unified Agent sidebar panel (left or right) and switch to target engine.
+  activateAgentPanel(target)
 
   const workspaceRoot = getUi().workspaceRoot
   const rawContexts = req.contexts ?? []

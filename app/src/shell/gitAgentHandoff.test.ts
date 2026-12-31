@@ -236,7 +236,7 @@ describe('gitAgentHandoff pure diff formatting, truncation & commit extraction (
   })
 
   it('fillGitCommitMessage fills draft, bumps focus sequence, wakes Git panel, and registers ADR 0002 commands', () => {
-    setUi({ sidebarPanel: 'antigravity', sidebarOpen: true })
+    setUi({ sidebarPanel: 'agent', activeAgentEngine: 'antigravity', sidebarOpen: true })
     fillGitCommitMessage('feat(git): wire agent commit helper')
     expect(getGitState().commitDraft).toBe('feat(git): wire agent commit helper')
     expect(getGitState().commitFocusSeq).toBe(1)

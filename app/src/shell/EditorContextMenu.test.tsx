@@ -73,8 +73,9 @@ describe('EditorContextMenu (Scheme 1) & ADR 0002 agent handoff commands (Issue 
       sidebarPanel: 'home',
       rightSidebarOpen: false,
       rightSidebarPanel: null,
-      sidebarRailOrder: ['home', 'search', 'sessions', 'git', 'codex', 'antigravity'],
+      sidebarRailOrder: ['home', 'search', 'sessions', 'git', 'agent'],
       rightRailOrder: [],
+      activeAgentEngine: 'antigravity',
     })
     host = document.createElement('div')
     editorParent = document.createElement('div')
@@ -281,7 +282,8 @@ describe('EditorContextMenu (Scheme 1) & ADR 0002 agent handoff commands (Issue 
       await Promise.resolve()
     })
     expect(getUi().sidebarOpen).toBe(true)
-    expect(getUi().sidebarPanel).toBe('antigravity')
+    expect(getUi().sidebarPanel).toBe('agent')
+    expect(getUi().activeAgentEngine).toBe('antigravity')
     expect(getAntigravityState().composerAttachments).toEqual([
       { relPath: 'docs/spec.md', startLine: 2, endLine: 3 },
     ])
@@ -292,7 +294,8 @@ describe('EditorContextMenu (Scheme 1) & ADR 0002 agent handoff commands (Issue 
       document.body.querySelector<HTMLButtonElement>('[data-menu-action="send-codex"]')!.click()
       await Promise.resolve()
     })
-    expect(getUi().sidebarPanel).toBe('codex')
+    expect(getUi().sidebarPanel).toBe('agent')
+    expect(getUi().activeAgentEngine).toBe('codex')
     expect(getCodexState().composerContexts).toEqual([
       {
         path: 'docs/spec.md',
@@ -419,7 +422,8 @@ describe('EditorContextMenu (Scheme 1) & ADR 0002 agent handoff commands (Issue 
       askCmd.run({ editor: null, card: null })
       await Promise.resolve()
     })
-    expect(getUi().sidebarPanel).toBe('antigravity')
+    expect(getUi().sidebarPanel).toBe('agent')
+    expect(getUi().activeAgentEngine).toBe('antigravity')
     expect(getAntigravityState().composerAttachments).toEqual([{ relPath: 'docs/spec.md' }])
 
     // With a selection, ⌘⇧L attaches exact line range.

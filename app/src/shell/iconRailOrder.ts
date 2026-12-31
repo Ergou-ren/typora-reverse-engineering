@@ -3,18 +3,12 @@
 // order & docking math so every normalization, cross-side move, reorder, and
 // hit-test edge case is unit-tested cleanly.
 
-export const DEFAULT_RAIL_ORDER = [
-  'home',
-  'search',
-  'sessions',
-  'git',
-  'codex',
-  'antigravity',
-] as const
+export const DEFAULT_RAIL_ORDER = ['home', 'search', 'sessions', 'git', 'agent'] as const
 
 export type RailPanelId = (typeof DEFAULT_RAIL_ORDER)[number]
 export type SidebarPanelId = RailPanelId
 export type SidebarSide = 'left' | 'right'
+export type AgentEngineId = 'antigravity' | 'codex'
 
 export interface DualRailOrder {
   left: RailPanelId[]
@@ -23,6 +17,7 @@ export interface DualRailOrder {
 
 export const RAIL_ORDER_STORAGE_KEY = 'pica.sidebar.railOrder'
 export const RIGHT_RAIL_ORDER_STORAGE_KEY = 'pica.sidebar.rightRailOrder'
+export const AGENT_ENGINE_STORAGE_KEY = 'pica.sidebar.activeAgentEngine'
 export const RAIL_DRAG_THRESHOLD_PX = 6
 
 const VALID_RAIL_IDS = new Set<string>(DEFAULT_RAIL_ORDER)
@@ -31,8 +26,31 @@ export function isRailPanelId(value: unknown): value is RailPanelId {
   return typeof value === 'string' && VALID_RAIL_IDS.has(value)
 }
 
+export function isAgentEngineId(value: unknown): value is AgentEngineId {
+  return value === 'antigravity' || value === 'codex'
+}
+
+/**
+ * Extracts a legacy Agent engine ID (`'antigravity' | 'codex'`) from a stored
+ * rail or panel entry before the unified `'agent'` entry migration (Issue #352).
+ */
+export function extractLegacyAgentEngine(value: unknown): AgentEngineId | null {
+  return isAgentEngineId(value) ? value : null
+}
+
+/**
+ * Maps any current or legacy (`'codex' | 'antigravity'`) rail panel ID to a
+ * canonical `RailPanelId`, or `null` if unknown.
+ */
+export function mapLegacyRailPanelId(value: unknown): RailPanelId | null {
+  if (isRailPanelId(value)) return value
+  if (value === 'codex' || value === 'antigravity') return 'agent'
+  return null
+}
+
 /**
  * Validates any stored/untrusted single-rail order input:
+ * - Maps legacy `'codex'` / `'antigravity'` entries to `'agent'`;
  * - Filters out non-strings and unknown panel IDs;
  * - Deduplicates preserving first occurrence;
  * - Appends any missing canonical IDs from `DEFAULT_RAIL_ORDER` in default order
@@ -43,9 +61,10 @@ export function normalizeRailOrder(input: unknown): RailPanelId[] {
   const seen = new Set<RailPanelId>()
   if (Array.isArray(input)) {
     for (const item of input) {
-      if (isRailPanelId(item) && !seen.has(item)) {
-        seen.add(item)
-        out.push(item)
+      const mapped = mapLegacyRailPanelId(item)
+      if (mapped && !seen.has(mapped)) {
+        seen.add(mapped)
+        out.push(mapped)
       }
     }
   }
@@ -60,11 +79,14 @@ export function normalizeRailOrder(input: unknown): RailPanelId[] {
 
 /**
  * Normalizes a dual-sidebar (`left` + `right`) layout:
+ * - Maps legacy `'codex'` / `'antigravity'` entries to `'agent'`;
+ * - Preserves right-docked legacy Agent placement (when `rightInput` had a legacy
+ *   `'codex'` / `'antigravity'` and `leftInput` does not already explicitly contain `'agent'`,
+ *   `'agent'` stays docked on the right in its original slot);
  * - Filters out non-strings and unknown panel IDs on both sides;
  * - Strictly deduplicates across BOTH sides (`left ∩ right = ∅`);
  * - Appends any missing canonical panel IDs from `DEFAULT_RAIL_ORDER` to `left`
- *   in canonical order (forward-compatible when new built-in panels like `codex`
- *   land later, and 100% backward-compatible with legacy single-rail inputs
+ *   in canonical order (100% backward-compatible with legacy single-rail inputs
  *   where `rightInput` is `undefined`).
  */
 export function normalizeDualRailOrder(
@@ -75,19 +97,30 @@ export function normalizeDualRailOrder(
   const right: RailPanelId[] = []
   const seen = new Set<RailPanelId>()
 
+  const leftHasExplicitAgent = Array.isArray(leftInput) && leftInput.includes('agent')
+  const rightHasLegacyAgent =
+    Array.isArray(rightInput) &&
+    rightInput.some((item) => item === 'codex' || item === 'antigravity')
+  const deferLegacyAgentToRight = rightHasLegacyAgent && !leftHasExplicitAgent
+
   if (Array.isArray(leftInput)) {
     for (const item of leftInput) {
-      if (isRailPanelId(item) && !seen.has(item)) {
-        seen.add(item)
-        left.push(item)
+      if (deferLegacyAgentToRight && (item === 'codex' || item === 'antigravity')) {
+        continue
+      }
+      const mapped = mapLegacyRailPanelId(item)
+      if (mapped && !seen.has(mapped)) {
+        seen.add(mapped)
+        left.push(mapped)
       }
     }
   }
   if (Array.isArray(rightInput)) {
     for (const item of rightInput) {
-      if (isRailPanelId(item) && !seen.has(item)) {
-        seen.add(item)
-        right.push(item)
+      const mapped = mapLegacyRailPanelId(item)
+      if (mapped && !seen.has(mapped)) {
+        seen.add(mapped)
+        right.push(mapped)
       }
     }
   }
@@ -404,6 +437,31 @@ export function writeStoredDualRailOrder(order: DualRailOrder): void {
   try {
     ls.setItem(RAIL_ORDER_STORAGE_KEY, JSON.stringify(normalized.left))
     ls.setItem(RIGHT_RAIL_ORDER_STORAGE_KEY, JSON.stringify(normalized.right))
+  } catch {
+    /* ignore restricted storage / quota errors */
+  }
+}
+
+/** Reads persisted active Agent engine from `localStorage`, defaulting to `'antigravity'`. */
+export function readStoredAgentEngine(): AgentEngineId {
+  const ls = safeLocalStorage()
+  if (!ls) return 'antigravity'
+  try {
+    const raw = ls.getItem(AGENT_ENGINE_STORAGE_KEY)
+    if (isAgentEngineId(raw)) return raw
+  } catch {
+    /* ignore storage errors */
+  }
+  return 'antigravity'
+}
+
+/** Writes active Agent engine to `localStorage` (best-effort, never throws). */
+export function writeStoredAgentEngine(engine: AgentEngineId): void {
+  if (!isAgentEngineId(engine)) return
+  const ls = safeLocalStorage()
+  if (!ls) return
+  try {
+    ls.setItem(AGENT_ENGINE_STORAGE_KEY, engine)
   } catch {
     /* ignore restricted storage / quota errors */
   }

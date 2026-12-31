@@ -59,8 +59,9 @@ describe('agentHandoff unified bus (Issue #336)', () => {
       sidebarPanel: 'home',
       rightSidebarOpen: false,
       rightSidebarPanel: null,
-      sidebarRailOrder: ['home', 'search', 'sessions', 'git', 'codex', 'antigravity'],
+      sidebarRailOrder: ['home', 'search', 'sessions', 'git', 'agent'],
       rightRailOrder: [],
+      activeAgentEngine: 'antigravity',
       notifications: [],
       toast: null,
     })
@@ -118,14 +119,15 @@ describe('agentHandoff unified bus (Issue #336)', () => {
   })
 
   it('wakes the target Agent on left or right sidebar (dual-rail aware) and fills composer draft & context', async () => {
-    // Dock Codex to the right sidebar to verify dual-rail activation.
+    // Dock unified Agent panel to the right sidebar to verify dual-rail activation.
     setUi({
-      sidebarRailOrder: ['home', 'search', 'sessions', 'git', 'antigravity'],
-      rightRailOrder: ['codex'],
+      sidebarRailOrder: ['home', 'search', 'sessions', 'git'],
+      rightRailOrder: ['agent'],
       rightSidebarOpen: false,
-      rightSidebarPanel: 'codex',
+      rightSidebarPanel: 'agent',
+      activeAgentEngine: 'antigravity',
     })
-    expect(getUi().rightRailOrder).toContain('codex')
+    expect(getUi().rightRailOrder).toContain('agent')
     expect(getUi().rightSidebarOpen).toBe(false)
 
     const res = await sendToAgent(
@@ -148,7 +150,8 @@ describe('agentHandoff unified bus (Issue #336)', () => {
 
     expect(res).toEqual({ target: 'codex', sent: false })
     expect(getUi().rightSidebarOpen).toBe(true)
-    expect(getUi().rightSidebarPanel).toBe('codex')
+    expect(getUi().rightSidebarPanel).toBe('agent')
+    expect(getUi().activeAgentEngine).toBe('codex')
     expect(getLastActiveAgent()).toBe('codex')
 
     const codex = getCodexState()
@@ -163,7 +166,7 @@ describe('agentHandoff unified bus (Issue #336)', () => {
     ])
     expect(codex.composerFocusSeq).toBe(1)
 
-    // Handoff to Antigravity wakes the left sidebar and merges fileRefs idempotently.
+    // Handoff to Antigravity switches unified Agent panel (still docked right) to Antigravity and merges fileRefs.
     const agyRes = await sendToAgent(
       {
         target: 'antigravity',
@@ -174,8 +177,9 @@ describe('agentHandoff unified bus (Issue #336)', () => {
       browserPlatform,
     )
     expect(agyRes).toEqual({ target: 'antigravity', sent: false })
-    expect(getUi().sidebarOpen).toBe(true)
-    expect(getUi().sidebarPanel).toBe('antigravity')
+    expect(getUi().rightSidebarOpen).toBe(true)
+    expect(getUi().rightSidebarPanel).toBe('agent')
+    expect(getUi().activeAgentEngine).toBe('antigravity')
     expect(getAntigravityState().composerDraft).toBe('Summarize section 1')
     expect(getAntigravityState().composerAttachments).toEqual([
       { relPath: 'docs/design.md', startLine: 5, endLine: 9 },

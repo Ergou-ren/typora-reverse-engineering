@@ -365,7 +365,7 @@ describe('Sidebar refactor (Issue #272)', () => {
 
     // Zero HTML5 draggable attributes anywhere in the icon rail
     expect(rail.querySelectorAll('[draggable="true"]')).toHaveLength(0)
-    expect(getPanelOrder()).toEqual(['home', 'search', 'sessions', 'git', 'codex', 'antigravity'])
+    expect(getPanelOrder()).toEqual(['home', 'search', 'sessions', 'git', 'agent'])
     // Bottom utility container remains last child in the rail
     expect(rail.lastElementChild?.classList.contains('wb-iconrail-bottom')).toBe(true)
 
@@ -380,7 +380,7 @@ describe('Sidebar refactor (Issue #272)', () => {
     })
     expect(getUi().sidebarPanel).toBe('search')
     expect(getUi().sidebarOpen).toBe(true)
-    expect(getPanelOrder()).toEqual(['home', 'search', 'sessions', 'git', 'codex', 'antigravity'])
+    expect(getPanelOrder()).toEqual(['home', 'search', 'sessions', 'git', 'agent'])
 
     // 2. Dragging `git` upward past `home` (>= 6px) shows ghost + C1 indicator, reorders DOM,
     //    persists to localStorage, keeps bottom tools pinned, and suppresses trailing click
@@ -404,7 +404,7 @@ describe('Sidebar refactor (Issue #272)', () => {
     })
     expect(document.body.classList.contains('wb-rail-dragging')).toBe(false)
     expect(document.querySelector('.wb-rail-drag-ghost')).toBeNull()
-    expect(getPanelOrder()).toEqual(['git', 'home', 'search', 'sessions', 'codex', 'antigravity'])
+    expect(getPanelOrder()).toEqual(['git', 'home', 'search', 'sessions', 'agent'])
     // Active panel and sidebarOpen MUST remain untouched (still 'search', open)
     expect(getUi().sidebarPanel).toBe('search')
     expect(getUi().sidebarOpen).toBe(true)
@@ -414,8 +414,7 @@ describe('Sidebar refactor (Issue #272)', () => {
       'home',
       'search',
       'sessions',
-      'codex',
-      'antigravity',
+      'agent',
     ])
 
     // 3. Escape routed via ADR 0002 dispatcher cancels active drag cleanly without mutating order
@@ -440,7 +439,7 @@ describe('Sidebar refactor (Issue #272)', () => {
       })
       expect(document.querySelector('.wb-rail-drag-ghost')).toBeNull()
       expect(document.body.classList.contains('wb-rail-dragging')).toBe(false)
-      expect(getPanelOrder()).toEqual(['git', 'home', 'search', 'sessions', 'codex', 'antigravity'])
+      expect(getPanelOrder()).toEqual(['git', 'home', 'search', 'sessions', 'agent'])
     } finally {
       uninstall()
     }
@@ -454,15 +453,15 @@ describe('Sidebar refactor (Issue #272)', () => {
       window.dispatchEvent(makePointer('pointercancel', { clientY: 140 }))
     })
     expect(document.querySelector('.wb-rail-drag-ghost')).toBeNull()
-    expect(getPanelOrder()).toEqual(['git', 'home', 'search', 'sessions', 'codex', 'antigravity'])
+    expect(getPanelOrder()).toEqual(['git', 'home', 'search', 'sessions', 'agent'])
 
     // 5. Restoring persisted custom order updates DOM immediately
     act(() => {
       setUi({
-        sidebarRailOrder: ['sessions', 'git', 'codex', 'antigravity', 'search', 'home'],
+        sidebarRailOrder: ['sessions', 'git', 'agent', 'search', 'home'],
       })
     })
-    expect(getPanelOrder()).toEqual(['sessions', 'git', 'codex', 'antigravity', 'search', 'home'])
+    expect(getPanelOrder()).toEqual(['sessions', 'git', 'agent', 'search', 'home'])
   })
 
   it('supports cross-side left<->right Pointer drag docking, simultaneous dual open/collapse, context menu move, Escape cancel, and 0px auto-hide when right is empty (Issue #325)', async () => {
@@ -543,7 +542,7 @@ describe('Sidebar refactor (Issue #272)', () => {
     })
     expect(host.querySelector('.wb-rail-dock-overlay')).toBeNull()
     expect(document.querySelector('.wb-rail-drag-ghost')).toBeNull()
-    expect(getUi().sidebarRailOrder).toEqual(['home', 'search', 'sessions', 'codex', 'antigravity'])
+    expect(getUi().sidebarRailOrder).toEqual(['home', 'search', 'sessions', 'agent'])
     expect(getUi().rightRailOrder).toEqual(['git'])
     // Both left (`home`) AND right (`git`) drawers are open simultaneously!
     expect(getUi().sidebarOpen).toBe(true)
@@ -665,7 +664,7 @@ describe('Sidebar refactor (Issue #272)', () => {
     act(() => {
       setUi({
         sidebarRailOrder: [],
-        rightRailOrder: ['home', 'search', 'sessions', 'git', 'codex', 'antigravity'],
+        rightRailOrder: ['home', 'search', 'sessions', 'git', 'agent'],
       })
     })
     expect(
@@ -673,7 +672,7 @@ describe('Sidebar refactor (Issue #272)', () => {
     ).toHaveLength(0)
     act(() => {
       setUi({
-        sidebarRailOrder: ['home', 'search', 'codex', 'antigravity'],
+        sidebarRailOrder: ['home', 'search', 'agent'],
         rightRailOrder: ['git', 'sessions'],
         sidebarOpen: true,
         rightSidebarOpen: true,
