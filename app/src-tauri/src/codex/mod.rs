@@ -524,6 +524,36 @@ fn find_codex_binary_in_dirs(dirs: &[PathBuf]) -> Option<PathBuf> {
     None
 }
 
+/// Builds a deduplicated `PATH` placing `binary.parent()` first followed by all
+/// safe search directories (`PATH`, Homebrew, nvm, npm-global, local, cargo, etc.).
+/// Essential on macOS Finder-launched `.app` bundles whose inherited `PATH` is only
+/// `/usr/bin:/bin:/usr/sbin:/sbin`, so `#!/usr/bin/env node` wrappers resolve `node`.
+fn build_enriched_path(
+    binary: &Path,
+    path_env: Option<&std::ffi::OsStr>,
+    home: Option<&Path>,
+) -> Option<std::ffi::OsString> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    let mut push_unique = |dir: PathBuf| {
+        if !dir.as_os_str().is_empty() && !dirs.iter().any(|existing| existing == &dir) {
+            dirs.push(dir);
+        }
+    };
+    if let Some(parent) = binary.parent() {
+        push_unique(parent.to_path_buf());
+    }
+    for dir in collect_search_dirs(path_env, home) {
+        push_unique(dir);
+    }
+    std::env::join_paths(dirs).ok()
+}
+
+fn enriched_path_for_binary(binary: &Path) -> Option<std::ffi::OsString> {
+    let path_env = std::env::var_os("PATH");
+    let home = user_home_dir();
+    build_enriched_path(binary, path_env.as_deref(), home.as_deref())
+}
+
 fn user_home_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     {
@@ -543,11 +573,15 @@ pub fn find_codex_binary() -> Option<PathBuf> {
 }
 
 fn run_version_probe(binary: &Path) -> Result<String, String> {
-    let mut child = Command::new(binary)
-        .arg("--version")
+    let mut cmd = Command::new(binary);
+    cmd.arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(enriched_path) = enriched_path_for_binary(binary) {
+        cmd.env("PATH", enriched_path);
+    }
+    let mut child = cmd
         .spawn()
         .map_err(|e| format!("failed to launch codex: {e}"))?;
 
@@ -1383,9 +1417,16 @@ impl CodexSession {
     }
 }
 
+impl Drop for CodexSession {
+    fn drop(&mut self) {
+        self.shutdown(None);
+    }
+}
+
 /// Global Tauri-managed Codex app-server lifecycle manager.
 pub struct CodexManager {
     session: Mutex<Option<Arc<CodexSession>>>,
+    connect_lock: Mutex<()>,
 }
 
 impl Default for CodexManager {
@@ -1398,6 +1439,7 @@ impl CodexManager {
     pub fn new() -> Self {
         Self {
             session: Mutex::new(None),
+            connect_lock: Mutex::new(()),
         }
     }
 
@@ -1409,6 +1451,16 @@ impl CodexManager {
             .take();
         if let Some(session) = prev {
             session.shutdown(Some("disconnected"));
+        }
+    }
+
+    fn install_session(&self, next: Arc<CodexSession>) {
+        let displaced = {
+            let mut guard = self.session.lock().unwrap_or_else(|e| e.into_inner());
+            guard.replace(next)
+        };
+        if let Some(old) = displaced {
+            old.shutdown(Some("replaced"));
         }
     }
 
@@ -1429,6 +1481,7 @@ impl CodexManager {
         workspace_root: &str,
         emit: EventSink,
     ) -> Result<CodexConnectionInfo, String> {
+        let _connect_guard = self.connect_lock.lock().unwrap_or_else(|e| e.into_inner());
         let granted = check_grant(grants, workspace_root)?;
         let canon_root = crate::canonicalize_strict(&granted)
             .ok_or_else(|| format!("workspace path could not be resolved: {workspace_root}"))?;
@@ -1462,12 +1515,16 @@ impl CodexManager {
         })?;
         let binary_str = binary.to_string_lossy().into_owned();
 
-        let mut child = Command::new(&binary)
-            .arg("app-server")
+        let mut cmd = Command::new(&binary);
+        cmd.arg("app-server")
             .current_dir(&canon_root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::piped());
+        if let Some(enriched_path) = enriched_path_for_binary(&binary) {
+            cmd.env("PATH", enriched_path);
+        }
+        let mut child = cmd
             .spawn()
             .map_err(|e| format!("failed to spawn codex app-server: {e}"))?;
 
@@ -1518,7 +1575,7 @@ impl CodexManager {
             server_version: session.server_version.clone(),
         };
 
-        *self.session.lock().unwrap_or_else(|e| e.into_inner()) = Some(session);
+        self.install_session(session);
         Ok(info)
     }
 
@@ -2301,6 +2358,115 @@ mod tests {
         // `kill(pid, 0)` on Unix returns ESRCH once the child has been reaped.
         let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };
         assert_ne!(rc, 0, "child process {pid} must be reaped after shutdown");
+
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn enriched_path_prepends_binary_parent_and_resolves_env_shebang_under_minimal_path() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tmpdir("enriched-path");
+        let bin_dir = dir.join("custom-node-bin");
+        std::fs::create_dir_all(&bin_dir).unwrap();
+
+        // Create a sibling fake interpreter `pica-fake-node` and a `codex` wrapper using
+        // `#!/usr/bin/env pica-fake-node` (mirrors real npm/nvm `#!/usr/bin/env node`).
+        let fake_interp = bin_dir.join("pica-fake-node");
+        std::fs::write(&fake_interp, "#!/bin/sh\necho codex-mock-0.180.0\n").unwrap();
+        std::fs::set_permissions(&fake_interp, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let fake_codex = bin_dir.join("codex");
+        std::fs::write(&fake_codex, "#!/usr/bin/env pica-fake-node\n").unwrap();
+        std::fs::set_permissions(&fake_codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        // Even when inherited PATH is Finder's minimal `/usr/bin:/bin`, build_enriched_path
+        // places `bin_dir` first so `#!/usr/bin/env pica-fake-node` executes cleanly.
+        let minimal = std::ffi::OsStr::new("/usr/bin:/bin");
+        let enriched = build_enriched_path(&fake_codex, Some(minimal), None).unwrap();
+        let parts: Vec<PathBuf> = std::env::split_paths(&enriched).collect();
+        assert_eq!(parts[0], bin_dir);
+
+        let out = Command::new(&fake_codex)
+            .arg("--version")
+            .env("PATH", &enriched)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).trim(),
+            "codex-mock-0.180.0"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn replacing_or_dropping_session_reaps_displaced_child_without_orphans() {
+        let ws = tmpdir("replace-reap");
+        let spawn_cat_session = |root: &Path| -> (u32, Arc<CodexSession>) {
+            let mut child = Command::new("/bin/cat")
+                .current_dir(root)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let pid = child.id();
+            let stdin = child.stdin.take().unwrap();
+            let stdout = child.stdout.take().unwrap();
+            let shared = Arc::new(SessionShared {
+                writer: Mutex::new(Some(Box::new(stdin))),
+                pending: Mutex::new(HashMap::new()),
+                pending_approvals: Mutex::new(HashMap::new()),
+                next_id: AtomicU64::new(1),
+                next_approval_seq: AtomicU64::new(1),
+                alive: AtomicBool::new(true),
+            });
+            let reader_shared = Arc::clone(&shared);
+            let sink: EventSink = Arc::new(|_| {});
+            let reader_sink = Arc::clone(&sink);
+            let ws_display = root.to_string_lossy().into_owned();
+            let reader_thread = std::thread::spawn(move || {
+                CodexSession::reader_loop(
+                    Box::new(BufReader::new(stdout)),
+                    reader_shared,
+                    reader_sink,
+                    ws_display,
+                );
+            });
+            (
+                pid,
+                Arc::new(CodexSession {
+                    workspace_root: root.to_path_buf(),
+                    binary_path: "/bin/cat".into(),
+                    server_name: None,
+                    server_version: None,
+                    shared,
+                    child: Mutex::new(Some(child)),
+                    reader_thread: Mutex::new(Some(reader_thread)),
+                    stderr_thread: Mutex::new(None),
+                    emit: sink,
+                }),
+            )
+        };
+
+        let mgr = CodexManager::new();
+        let (pid1, s1) = spawn_cat_session(&ws);
+        mgr.install_session(s1);
+
+        // Installing a second session MUST cleanly shut down & reap the first child.
+        let (pid2, s2) = spawn_cat_session(&ws);
+        mgr.install_session(s2);
+        let rc1 = unsafe { libc::kill(pid1 as libc::pid_t, 0) };
+        assert_ne!(rc1, 0, "displaced child {pid1} must be reaped");
+
+        // Dropping the manager (which drops the last Arc<CodexSession>) MUST reap the second child.
+        drop(mgr);
+        let rc2 = unsafe { libc::kill(pid2 as libc::pid_t, 0) };
+        assert_ne!(rc2, 0, "dropped child {pid2} must be reaped via Drop");
 
         let _ = std::fs::remove_dir_all(&ws);
     }

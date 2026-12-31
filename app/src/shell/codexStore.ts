@@ -96,6 +96,7 @@ function initialState(): CodexState {
 let state: CodexState = initialState()
 const listeners = new Set<() => void>()
 let activeEventUnsub: (() => void) | null = null
+let activeEventPlatform: Platform | null = null
 
 function emit(): void {
   for (const l of listeners) l()
@@ -384,12 +385,29 @@ export function applyCodexEvent(event: CodexEvent): void {
   }
 }
 
+/**
+ * Idempotently subscribes the store to Rust `codex-event` notifications.
+ * Lifetime is bound to the active store/connection (NOT panel mount), so switching
+ * sidebar tabs away from Codex never drops background deltas, completions, or
+ * approval requests (and the left icon rail amber badge stays accurate).
+ */
+export function ensureCodexEventsSubscribed(p: Platform = defaultPlatform): void {
+  if (activeEventUnsub && activeEventPlatform === p) return
+  activeEventUnsub?.()
+  activeEventPlatform = p
+  activeEventUnsub = p.onCodexEvent(applyCodexEvent)
+}
+
 export function startCodexEvents(p: Platform = defaultPlatform): () => void {
   activeEventUnsub?.()
+  activeEventPlatform = p
   activeEventUnsub = p.onCodexEvent(applyCodexEvent)
   return () => {
-    activeEventUnsub?.()
-    activeEventUnsub = null
+    if (activeEventPlatform === p) {
+      activeEventUnsub?.()
+      activeEventUnsub = null
+      activeEventPlatform = null
+    }
   }
 }
 
@@ -431,9 +449,7 @@ export async function connectCodex(
   workspaceRoot: string,
   p: Platform = defaultPlatform,
 ): Promise<boolean> {
-  if (!activeEventUnsub) {
-    startCodexEvents(p)
-  }
+  ensureCodexEventsSubscribed(p)
   setState({ ...state, status: 'connecting', error: null })
   try {
     const probe = await p.codexProbe()
@@ -482,6 +498,9 @@ export async function disconnectCodex(p: Platform = defaultPlatform): Promise<vo
   } catch {
     /* best effort */
   }
+  activeEventUnsub?.()
+  activeEventUnsub = null
+  activeEventPlatform = null
   setState({
     ...state,
     status: 'disconnected',
@@ -613,13 +632,20 @@ export async function sendCodexTurn(
       state.approvalPolicy,
     )
     const turns = state.turnsByThread[threadId] ?? []
-    const patched = turns.map((entry) =>
-      entry.id === localId ? { ...entry, turnId: res.turnId } : entry,
-    )
+    let stillStreaming = false
+    const patched = turns.map((entry) => {
+      if (entry.id === localId) {
+        stillStreaming = entry.status === 'streaming'
+        return { ...entry, turnId: entry.turnId ?? res.turnId }
+      }
+      return entry
+    })
     setState({
       ...state,
       turnsByThread: { ...state.turnsByThread, [threadId]: patched },
-      activeTurnId: res.turnId,
+      // Guard against fast-completion races where `turnCompleted` / `error` arrived
+      // before `codexTurnStart` resolved.
+      activeTurnId: stillStreaming ? res.turnId : state.activeTurnId,
     })
     return true
   } catch (err) {
@@ -691,6 +717,7 @@ export async function respondCodexApproval(
 export function resetCodexStoreForTest(): void {
   activeEventUnsub?.()
   activeEventUnsub = null
+  activeEventPlatform = null
   localTurnSeq = 1
   state = initialState()
   emit()

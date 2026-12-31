@@ -262,4 +262,96 @@ describe('CodexPanel UI — Scheme 1 Swiss Editorial + Empty State C (ADR 0024, 
       { requestId: 'req-42', decision: 'allow_once' },
     ])
   })
+
+  it('keeps codex-event subscription alive across panel unmount so background deltas, completions, and approval badges are never lost', async () => {
+    seedBrowserMockCodex({
+      available: true,
+      binaryPath: '/opt/homebrew/bin/codex',
+      version: '0.180.0',
+      threads: [
+        {
+          id: 'thr-bg',
+          title: 'Background stream',
+          createdAt: '2026-12-31T10:00:00Z',
+          updatedAt: null,
+          cwd: '/ws',
+        },
+      ],
+    })
+    const { manager } = makeFakeManager()
+
+    root = createRoot(host)
+    act(() => {
+      root!.render(<CodexPanel manager={manager} platform={browserPlatform} />)
+    })
+
+    // Connect and start a streaming turn.
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="codex-connect-btn"]')!.click()
+      await Promise.resolve()
+    })
+    const textarea = host.querySelector<HTMLTextAreaElement>(
+      '[data-testid="codex-composer-input"]',
+    )!
+    const nativeSetter = Object.getOwnPropertyDescriptor(
+      window.HTMLTextAreaElement.prototype,
+      'value',
+    )!.set!
+    act(() => {
+      nativeSetter.call(textarea, 'Run background check')
+      textarea.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="codex-send-btn"]')!.click()
+      await Promise.resolve()
+    })
+
+    // Unmount CodexPanel (simulating switching left rail tab to Files / Git).
+    act(() => {
+      root!.unmount()
+      root = null
+    })
+
+    // While unmounted, Rust streams deltas, an approval request, and turn completion.
+    emitBrowserMockCodexEvent({
+      type: 'assistantDelta',
+      threadId: 'thr-bg',
+      turnId: 'turn-1',
+      itemId: 'msg-bg',
+      delta: 'Background result ready.',
+    })
+    emitBrowserMockCodexEvent({
+      type: 'approvalRequest',
+      requestId: 'req-bg-1',
+      threadId: 'thr-bg',
+      turnId: 'turn-1',
+      kind: 'commandExecution',
+      title: 'Run tests',
+      command: 'npm test',
+      patch: null,
+      paths: [],
+    })
+    emitBrowserMockCodexEvent({
+      type: 'turnCompleted',
+      threadId: 'thr-bg',
+      turnId: 'turn-1',
+      status: 'completed',
+      finalText: null,
+    })
+
+    // Remount CodexPanel (user clicks back to Codex tab): full reply & approval card appear, not stuck streaming!
+    root = createRoot(host)
+    act(() => {
+      root!.render(<CodexPanel manager={manager} platform={browserPlatform} />)
+    })
+
+    expect(host.querySelector('[data-testid="codex-assistant-body"]')?.textContent).toContain(
+      'Background result ready.',
+    )
+    expect(host.querySelector('[data-testid="codex-approval-card"]')?.textContent).toContain(
+      'npm test',
+    )
+    expect(host.querySelector('[data-testid="codex-stop-btn"]')).toBeNull()
+    expect(host.querySelector('[data-testid="codex-send-btn"]')).not.toBeNull()
+  })
 })

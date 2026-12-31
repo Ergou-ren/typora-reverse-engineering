@@ -149,4 +149,47 @@ describe('codexStore (ADR 0024, Issue #324)', () => {
     await disconnectCodex(browserPlatform)
     expect(getCodexState().status).toBe('disconnected')
   })
+
+  it('does not leave activeTurnId stuck when turnCompleted arrives before codexTurnStart resolves', async () => {
+    seedBrowserMockCodex({
+      available: true,
+      binaryPath: '/opt/homebrew/bin/codex',
+      version: '0.180.0',
+      threads: [
+        {
+          id: 'thr-fast',
+          title: 'Fast turn',
+          createdAt: '2026-12-31T10:00:00Z',
+          updatedAt: null,
+          cwd: '/ws-fast',
+        },
+      ],
+      onTurnStart: ({ threadId, turnId }) => {
+        // Simulate fast server emitting delta + turnCompleted before RPC response resolves.
+        emitBrowserMockCodexEvent({
+          type: 'assistantDelta',
+          threadId,
+          turnId,
+          itemId: 'msg-fast',
+          delta: 'Done immediately.',
+        })
+        emitBrowserMockCodexEvent({
+          type: 'turnCompleted',
+          threadId,
+          turnId,
+          status: 'completed',
+          finalText: null,
+        })
+      },
+    })
+
+    await connectCodex('/ws-fast', browserPlatform)
+    const sent = await sendCodexTurn('/ws-fast', 'Quick check', [], browserPlatform)
+    expect(sent).toBe(true)
+
+    const snap = getCodexState()
+    expect(snap.activeTurnId).toBeNull()
+    expect(snap.turnsByThread['thr-fast'][0].status).toBe('completed')
+    expect(snap.turnsByThread['thr-fast'][0].assistantText).toBe('Done immediately.')
+  })
 })

@@ -41,6 +41,7 @@ import {
   connectCodex,
   createCodexThread,
   disconnectCodex,
+  ensureCodexEventsSubscribed,
   getCodexState,
   interruptCodexTurn,
   respondCodexApproval,
@@ -48,7 +49,6 @@ import {
   sendCodexTurn,
   setCodexApprovalPolicy,
   setCodexModel,
-  startCodexEvents,
   subscribeCodex,
   type CodexApprovalEntry,
   type CodexTurnEntry,
@@ -308,8 +308,9 @@ export function CodexPanel(props: {
   const threadPopoverRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const unsub = startCodexEvents(plat)
-    return () => unsub()
+    // Keep the store's global codex-event subscription alive across panel switches
+    // so background streaming deltas, approvals, and completions are never dropped.
+    ensureCodexEventsSubscribed(plat)
   }, [plat])
 
   useEffect(() => {
