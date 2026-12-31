@@ -71,6 +71,9 @@ export interface CodexState {
   installLogs: string[]
   installError: string | null
   installSucceeded: boolean
+  composerDraft: string
+  composerContexts: CodexContextFile[]
+  composerFocusSeq: number
 }
 
 export const CODEX_APPROVAL_POLICIES: readonly CodexApprovalPolicy[] = [
@@ -111,6 +114,9 @@ function initialState(): CodexState {
     installLogs: [],
     installError: null,
     installSucceeded: false,
+    composerDraft: '',
+    composerContexts: [],
+    composerFocusSeq: 0,
   }
 }
 
@@ -710,6 +716,54 @@ export function setCodexModel(model: string): void {
 export function setCodexApprovalPolicy(approvalPolicy: CodexApprovalPolicy): void {
   if (state.approvalPolicy === approvalPolicy) return
   setState({ ...state, approvalPolicy })
+}
+
+function codexContextKey(file: CodexContextFile): string {
+  return `${file.path}:${file.startLine ?? ''}:${file.endLine ?? ''}`
+}
+
+export function setCodexComposerDraft(draft: string): void {
+  if (state.composerDraft === draft) return
+  setState({ ...state, composerDraft: draft })
+}
+
+export function setCodexComposerContexts(contexts: CodexContextFile[]): void {
+  setState({ ...state, composerContexts: contexts.map((c) => ({ ...c })) })
+}
+
+/**
+ * Receives a unified workbench handoff (Issue #336) into the Codex composer:
+ * merges context chips idempotently, fills draft text when provided, and bumps
+ * `composerFocusSeq` so CodexPanel focuses the textarea on mount/update.
+ */
+export function receiveCodexHandoff(payload: {
+  prompt?: string
+  contexts?: CodexContextFile[]
+  focusComposer?: boolean
+}): void {
+  const merged = [...state.composerContexts]
+  for (const ctx of payload.contexts ?? []) {
+    const key = codexContextKey(ctx)
+    const idx = merged.findIndex((item) => codexContextKey(item) === key)
+    if (idx >= 0) {
+      merged[idx] = { ...ctx }
+    } else {
+      merged.push({ ...ctx })
+    }
+  }
+  const incomingPrompt = payload.prompt?.trim() ?? ''
+  const nextDraft = incomingPrompt
+    ? state.composerDraft.trim() && state.composerDraft.trim() !== incomingPrompt
+      ? `${state.composerDraft.trim()}\n\n${incomingPrompt}`
+      : incomingPrompt
+    : state.composerDraft
+  setState({
+    ...state,
+    composerDraft: nextDraft,
+    composerContexts: merged,
+    composerFocusSeq:
+      payload.focusComposer === false ? state.composerFocusSeq : state.composerFocusSeq + 1,
+  })
 }
 
 export async function sendCodexTurn(

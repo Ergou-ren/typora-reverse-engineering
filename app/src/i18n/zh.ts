@@ -1335,6 +1335,33 @@ const zh = {
   'antigravity.toast.noMarkdownDoc': '当前没有可附带的 Markdown 文档',
   'antigravity.toast.unsavedDoc': '请先保存当前未命名文档后再附带路径',
   'antigravity.toast.outsideWorkspace': '当前文档不在已授权工作区内，无法附带',
+
+  // ---- Unified Agent Handoff & Markdown Selection Bar (Issue #336) ----
+  'prefs.agentDefaultTarget': '默认联动 AI Agent',
+  'prefs.agentDefaultTarget.lastActive': '最近活跃',
+  'prefs.agentDefaultTarget.antigravity': 'Antigravity',
+  'prefs.agentDefaultTarget.codex': 'Codex',
+  'cmd.agent.askSelection': '问 Agent（附带当前选区或文档）',
+  'cmd.agent.polishSelection': 'Agent：润色精简选区',
+  'cmd.agent.verifySelection': 'Agent：核对选区与源码',
+  'cmd.agent.explainSelection': 'Agent：解释选区内容',
+  'agent.selbar.ariaLabel': '选区 Agent 快捷操作条',
+  'agent.selbar.ask': '问 Agent',
+  'agent.selbar.polish': '润色精简',
+  'agent.selbar.verify': '核对源码',
+  'agent.selbar.explain': '解释',
+  'agent.selbar.switchTarget': '切换本次发送目标 Agent',
+  'agent.selbar.targetMenuTitle': '本次发送至',
+  'agent.prompt.polish': '请润色并精简所选段落，保持原意与技术术语准确、表达更克制清晰。',
+  'agent.prompt.verify':
+    '请对照当前工作区源码核对所选描述是否准确，如发现出入请指出具体文件与行号。',
+  'agent.prompt.explain': '请简明解释所选段落或代码的核心逻辑与关键设计意图。',
+  'agent.handoff.noSelection': '请先在 Markdown 文档中选中一段文字',
+  'agent.handoff.noWorkspace': '尚未打开工作区，已将上下文与提示词填入 {agent} 输入框',
+  'agent.handoff.deferredDisconnected':
+    '{agent} 尚未连接，已保留上下文与提示词到输入框，连接后即可发送',
+  'agent.handoff.deferredStreaming': '{agent} 正在回复中，已保留到输入框供下一轮发送',
+  'agent.handoff.sendFailed': '发送至 {agent} 失败，已将上下文与提示词保留在输入框中',
 }
 
 export default zh

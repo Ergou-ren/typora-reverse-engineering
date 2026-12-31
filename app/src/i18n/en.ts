@@ -1365,6 +1365,38 @@ const en: typeof zh = {
   'antigravity.toast.unsavedDoc': 'Save the untitled document before attaching its path',
   'antigravity.toast.outsideWorkspace':
     'Active document is outside the granted workspace and cannot be attached',
+
+  // ---- Unified Agent Handoff & Markdown Selection Bar (Issue #336) ----
+  'prefs.agentDefaultTarget': 'Default Handoff Agent',
+  'prefs.agentDefaultTarget.lastActive': 'Last Active',
+  'prefs.agentDefaultTarget.antigravity': 'Antigravity',
+  'prefs.agentDefaultTarget.codex': 'Codex',
+  'cmd.agent.askSelection': 'Ask Agent about Selection / Current File',
+  'cmd.agent.polishSelection': 'Agent: Polish & Condense Selection',
+  'cmd.agent.verifySelection': 'Agent: Verify Selection Against Source Code',
+  'cmd.agent.explainSelection': 'Agent: Explain Selection',
+  'agent.selbar.ariaLabel': 'Selection Agent Quick Actions',
+  'agent.selbar.ask': 'Ask Agent',
+  'agent.selbar.polish': 'Polish',
+  'agent.selbar.verify': 'Verify Code',
+  'agent.selbar.explain': 'Explain',
+  'agent.selbar.switchTarget': 'Switch target Agent for this action',
+  'agent.selbar.targetMenuTitle': 'Send this action to',
+  'agent.prompt.polish':
+    'Polish and condense the selected passage while preserving technical accuracy and tone.',
+  'agent.prompt.verify':
+    'Verify the selected passage against the workspace source code and cite exact files/lines for any discrepancy.',
+  'agent.prompt.explain':
+    'Briefly explain the core logic and design intent of the selected passage or code.',
+  'agent.handoff.noSelection': 'Select text in a Markdown document first',
+  'agent.handoff.noWorkspace':
+    'No workspace open — placed context and prompt in the {agent} composer',
+  'agent.handoff.deferredDisconnected':
+    '{agent} is not connected yet — preserved context & prompt in composer for when you connect',
+  'agent.handoff.deferredStreaming':
+    '{agent} is currently responding — kept context & prompt in composer for the next turn',
+  'agent.handoff.sendFailed':
+    'Could not dispatch to {agent} — preserved context & prompt in the composer',
 }
 
 export default en

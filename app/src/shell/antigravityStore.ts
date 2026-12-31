@@ -78,6 +78,9 @@ export interface AntigravityStoreState {
   activeTurnSessionId: string | null
   pendingPermissions: AntigravityPendingPermission[]
   busyAction: string | null
+  composerDraft: string
+  composerAttachments: AntigravityFileRef[]
+  composerFocusSeq: number
 }
 
 function createInitialState(): AntigravityStoreState {
@@ -100,6 +103,9 @@ function createInitialState(): AntigravityStoreState {
     activeTurnSessionId: null,
     pendingPermissions: [],
     busyAction: null,
+    composerDraft: '',
+    composerAttachments: [],
+    composerFocusSeq: 0,
   }
 }
 
@@ -582,6 +588,54 @@ export function selectAntigravitySession(sessionId: string): void {
   if (state.activeSessionId === sessionId) return
   if (!state.sessions.some((s) => s.sessionId === sessionId)) return
   state = { ...state, activeSessionId: sessionId }
+  emit()
+}
+
+function antigravityRefKey(ref: AntigravityFileRef): string {
+  return `${ref.relPath}:${ref.startLine ?? ''}:${ref.endLine ?? ''}`
+}
+
+export function setAntigravityComposerDraft(draft: string): void {
+  if (state.composerDraft === draft) return
+  state = { ...state, composerDraft: draft }
+  emit()
+}
+
+export function setAntigravityComposerAttachments(attachments: AntigravityFileRef[]): void {
+  state = { ...state, composerAttachments: attachments.map((a) => ({ ...a })) }
+  emit()
+}
+
+/**
+ * Receives a unified workbench handoff (Issue #336) into the Antigravity composer:
+ * merges file references idempotently, fills draft text when provided, and bumps
+ * `composerFocusSeq` so AntigravityPanel focuses the textarea on mount/update.
+ */
+export function receiveAntigravityHandoff(payload: {
+  prompt?: string
+  fileRefs?: AntigravityFileRef[]
+  focusComposer?: boolean
+}): void {
+  const merged = [...state.composerAttachments]
+  for (const ref of payload.fileRefs ?? []) {
+    const key = antigravityRefKey(ref)
+    if (!merged.some((item) => antigravityRefKey(item) === key)) {
+      merged.push({ ...ref })
+    }
+  }
+  const incomingPrompt = payload.prompt?.trim() ?? ''
+  const nextDraft = incomingPrompt
+    ? state.composerDraft.trim() && state.composerDraft.trim() !== incomingPrompt
+      ? `${state.composerDraft.trim()}\n\n${incomingPrompt}`
+      : incomingPrompt
+    : state.composerDraft
+  state = {
+    ...state,
+    composerDraft: nextDraft,
+    composerAttachments: merged,
+    composerFocusSeq:
+      payload.focusComposer === false ? state.composerFocusSeq : state.composerFocusSeq + 1,
+  }
   emit()
 }
 

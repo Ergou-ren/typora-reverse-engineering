@@ -1705,5 +1705,22 @@ describe('theme tokens', () => {
     const codexApproveRule = styles.match(/(?:^|\n)\.wb-codex-btn-c1\s*\{([^}]+)\}/)?.[1] ?? ''
     expect(codexApproveRule).toContain('var(--codex-send-bg)')
     expect(codexApproveRule).not.toContain('var(--sb-c1)')
+
+    // Guard Agent selection floating bar WCAG AA >= 4.5:1 & soft C1 tint (Issue #336).
+    for (const [themeName, vars] of [
+      ['warm-light', warmLightVars],
+      ['warm-dark', warmDarkVars],
+      ['pure-light', pureLightVars],
+      ['pure-dark', pureDarkVars],
+    ] as const) {
+      const textRatio = contrastRatio(vars, '--agent-selbar-fg', '--agent-selbar-bg')
+      expect(textRatio, `${themeName} agent-selbar fg/bg >= 4.5`).toBeGreaterThanOrEqual(4.5)
+      const c1Ratio = contrastRatio(vars, '--agent-selbar-c1-fg', '--agent-selbar-c1-bg')
+      expect(c1Ratio, `${themeName} agent-selbar c1 fg/bg >= 4.5`).toBeGreaterThanOrEqual(4.5)
+    }
+    const selbarPrimaryRule =
+      styles.match(/(?:^|\n)\.wb-agent-selbar-primary\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(selbarPrimaryRule).toContain('var(--agent-selbar-c1-bg)')
+    expect(selbarPrimaryRule).not.toContain('var(--sb-c1)')
   })
 })

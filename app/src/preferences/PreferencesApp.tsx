@@ -345,6 +345,27 @@ function AppearanceGeneralSection() {
             onChange={(v) => void setSettings({ 'editor.codeBlockTheme': v })}
           />
         </Row>
+        <Row label={t('prefs.agentDefaultTarget')}>
+          <SegmentedControl
+            label={t('prefs.agentDefaultTarget')}
+            value={s['agent.defaultTarget']}
+            options={[
+              {
+                value: 'lastActive',
+                label: t('prefs.agentDefaultTarget.lastActive'),
+              },
+              {
+                value: 'antigravity',
+                label: t('prefs.agentDefaultTarget.antigravity'),
+              },
+              {
+                value: 'codex',
+                label: t('prefs.agentDefaultTarget.codex'),
+              },
+            ]}
+            onChange={(v) => void setSettings({ 'agent.defaultTarget': v })}
+          />
+        </Row>
       </GroupCard>
 
       <GroupCard title={t('prefs.group.data')}>
