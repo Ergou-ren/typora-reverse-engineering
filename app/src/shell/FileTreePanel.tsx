@@ -262,6 +262,10 @@ export function FileTreePanel(props: {
   const [, setCardTick] = useState(0)
   const [copiedPath, setCopiedPath] = useState<string | null>(null)
   const copiedTimerRef = useRef<number | null>(null)
+  const [revealedPath, setRevealedPath] = useState<string | null>(null)
+  const revealedTimerRef = useRef<number | null>(null)
+  const lastRevealSeqRef = useRef(0)
+  const treeContainerRef = useRef<HTMLDivElement | null>(null)
   const [contextMenu, setContextMenu] = useState<{
     x: number
     y: number
@@ -273,6 +277,9 @@ export function FileTreePanel(props: {
     return () => {
       if (copiedTimerRef.current !== null) {
         window.clearTimeout(copiedTimerRef.current)
+      }
+      if (revealedTimerRef.current !== null) {
+        window.clearTimeout(revealedTimerRef.current)
       }
     }
   }, [])
@@ -289,6 +296,65 @@ export function FileTreePanel(props: {
   }, [props.manager])
 
   const os = platform.os
+
+  // Handle cross-panel "Reveal in File Tree" requests (Issue #330):
+  // expand all ancestor folders, highlight the target row briefly, and scroll into view.
+  useEffect(() => {
+    const req = ui.revealTreeRequest
+    if (!req || !ui.workspaceRoot || req.seq === lastRevealSeqRef.current) return
+    lastRevealSeqRef.current = req.seq
+    const targetNorm = normalizePath(req.path, os)
+    let cancelled = false
+
+    const reveal = async () => {
+      const rootPath = ui.workspaceRoot
+      if (!rootPath) return
+      const rel = computeRelativePath(rootPath, req.path)
+      if (rel && rel !== req.path) {
+        const segs = rel.replace(/\\/g, '/').split('/').filter(Boolean)
+        let cur = rootPath
+        let expandedAny = false
+        for (let i = 0; i < segs.length - 1; i++) {
+          cur = joinTreePath(cur, segs[i], os)
+          if (!props.controller.tree.isExpanded(cur)) {
+            await props.controller.tree.expand(cur)
+            expandedAny = true
+          }
+        }
+        if (expandedAny && !cancelled) {
+          setUi({ treeVersion: getUi().treeVersion + 1 })
+        }
+      }
+      if (cancelled) return
+      setRevealedPath(targetNorm)
+      if (revealedTimerRef.current !== null) {
+        window.clearTimeout(revealedTimerRef.current)
+      }
+      revealedTimerRef.current = window.setTimeout(() => {
+        revealedTimerRef.current = null
+        setRevealedPath(null)
+      }, 1800)
+
+      requestAnimationFrame(() => {
+        if (cancelled) return
+        const rootEl = treeContainerRef.current
+        if (!rootEl) return
+        const nodes = rootEl.querySelectorAll<HTMLElement>('[data-tree-path]')
+        for (const el of nodes) {
+          const p = el.dataset.treePath
+          if (p && normalizePath(p, os) === targetNorm) {
+            el.scrollIntoView?.({ block: 'nearest' })
+            break
+          }
+        }
+      })
+    }
+
+    void reveal()
+    return () => {
+      cancelled = true
+    }
+  }, [ui.revealTreeRequest, ui.workspaceRoot, props.controller, os])
 
   const refreshTreeAfterOp = async (dir?: string) => {
     if (typeof props.controller.refreshTree === 'function') {
@@ -711,6 +777,7 @@ export function FileTreePanel(props: {
     const gitFolderDirty =
       row.isDir && !props.controller.tree.isExpanded(row.path) && git.dirtyFolders.has(slashRow)
     const isContextTarget = contextTargetPath === row.path
+    const isRevealed = revealedPath !== null && normRow === revealedPath
     const isRenaming = inlineEdit?.mode === 'rename' && inlineEdit.path === row.path
     const guides = row.depth > 0 ? Array.from({ length: row.depth }, (_, g) => g) : null
     const createInsideThisFolder =
@@ -737,11 +804,13 @@ export function FileTreePanel(props: {
               row.isDir ? 'is-dir' : '',
               isFocused ? 'focused' : '',
               isContextTarget ? 'is-context-target' : '',
+              isRevealed ? 'is-revealed' : '',
               isRenaming ? 'is-inline-editing' : '',
             ]
               .filter(Boolean)
               .join(' ')}
             data-tree-path={row.path}
+            data-tree-revealed={isRevealed ? 'true' : undefined}
             style={{ paddingLeft: 8 + row.depth * 14 }}
             onClick={(e) => {
               if (isRenaming) return
@@ -859,6 +928,7 @@ export function FileTreePanel(props: {
 
   return (
     <div
+      ref={treeContainerRef}
       className="wb-tree"
       data-testid="filetree-root"
       onContextMenu={(e) => {
