@@ -99,14 +99,16 @@ function focusedCard(): CardInstance | null {
   return managerRef?.focused ?? null
 }
 
-function openNewTerminal(opts?: { mode?: 'split' | 'replace' }): void {
+function openNewTerminal(opts?: { mode?: 'split' | 'replace'; cwd?: string }): void {
   const manager = managerRef
   if (!manager) return
-  const cwd = resolveTerminalCwd({
-    focusedCardPath: manager.focused?.path(),
-    workspaceRoot: getUi().workspaceRoot,
-    os: platform.os,
-  })
+  const cwd =
+    opts?.cwd ??
+    resolveTerminalCwd({
+      focusedCardPath: manager.focused?.path(),
+      workspaceRoot: getUi().workspaceRoot,
+      os: platform.os,
+    })
   void manager.openKind('terminal', { cwd }, opts)
 }
 
@@ -675,6 +677,7 @@ export default function App() {
             controller={shell.controller}
             manager={shell.manager}
             onNewTerminal={() => openNewTerminal()}
+            onOpenTerminalInDir={(dir) => openNewTerminal({ cwd: dir })}
             onConnectSsh={(target) => openNewSshConnection(target)}
             onNewSsh={() => openSshDialog({ mode: 'connect' })}
             onUpdateAction={() => void shell.updater.triggerButtonAction()}

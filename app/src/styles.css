@@ -2424,9 +2424,15 @@ th.wb-table-cell {
 
 .wb-tree {
   padding: 6px 8px 12px;
+  min-height: 100%;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 1px;
+}
+
+.wb-tree-empty-wrap {
+  justify-content: flex-start;
 }
 
 .wb-treerow-wrap {
@@ -2481,6 +2487,197 @@ th.wb-table-cell {
   border-color: var(--sb-card-border);
   box-shadow: var(--sb-active-shadow);
   z-index: 2;
+}
+
+.wb-treerow.is-context-target {
+  background: var(--ftmenu-active-bg);
+  border-color: var(--sb-input-focus-border);
+  color: var(--ftmenu-active-fg);
+  z-index: 2;
+}
+
+.wb-treerow.is-inline-editing {
+  height: auto;
+  min-height: 30px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  background: var(--sb-card-bg);
+  cursor: default;
+  z-index: 3;
+}
+
+.wb-tree-inline-box {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wb-tree-inline-input {
+  width: 100%;
+  height: 24px;
+  box-sizing: border-box;
+  padding: 0 6px;
+  border-radius: var(--radius-input);
+  border: 1.5px solid var(--sb-c1);
+  background: var(--ftmenu-bg);
+  color: var(--sb-ink-strong);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  line-height: 1.3;
+  outline: none;
+  box-shadow: var(--sb-input-focus-ring);
+}
+
+.wb-tree-inline-input.is-error {
+  border-color: var(--danger);
+}
+
+.wb-tree-inline-error {
+  font-size: var(--text-xs);
+  color: var(--danger);
+  white-space: normal;
+  line-height: 1.3;
+  padding: 1px 2px;
+}
+
+/* File Tree Classic Cascading Context Menu — Scheme 1 (Issue #316) */
+.wb-ftmenu-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  pointer-events: none;
+}
+
+.wb-ftmenu {
+  position: fixed;
+  min-width: 204px;
+  max-width: 264px;
+  padding: var(--space-1);
+  border-radius: var(--radius-popover);
+  border: 1px solid var(--ftmenu-border);
+  background: var(--ftmenu-bg);
+  box-shadow: var(--ftmenu-shadow);
+  color: var(--ftmenu-fg);
+  font-family: var(--font-ui);
+  outline: none;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.wb-ftmenu-sub {
+  min-width: 214px;
+}
+
+.wb-ftmenu-sep {
+  height: 1px;
+  margin: var(--space-1) var(--space-1-5);
+  background: var(--ftmenu-sep);
+}
+
+.wb-ftmenu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ftmenu-fg);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: 450;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-ftmenu-item.is-active,
+.wb-ftmenu-item:hover:not(:disabled) {
+  background: var(--ftmenu-hover-bg);
+  color: var(--ftmenu-fg);
+}
+
+.wb-ftmenu-item-sub.is-active,
+.wb-ftmenu-item-sub:hover:not(:disabled) {
+  background: var(--ftmenu-active-bg);
+  color: var(--ftmenu-active-fg);
+  font-weight: 500;
+}
+
+.wb-ftmenu-item-sub.is-active .wb-ftmenu-icon,
+.wb-ftmenu-item-sub:hover:not(:disabled) .wb-ftmenu-icon,
+.wb-ftmenu-item-sub.is-active .wb-ftmenu-caret,
+.wb-ftmenu-item-sub:hover:not(:disabled) .wb-ftmenu-caret {
+  color: var(--ftmenu-active-fg);
+}
+
+.wb-ftmenu-item.is-danger {
+  color: var(--ftmenu-danger-fg);
+}
+
+.wb-ftmenu-item.is-danger .wb-ftmenu-icon {
+  color: var(--ftmenu-danger-fg);
+}
+
+.wb-ftmenu-item.is-danger.is-active,
+.wb-ftmenu-item.is-danger:hover:not(:disabled) {
+  background: var(--ftmenu-danger-hover-bg);
+  color: var(--ftmenu-danger-fg);
+}
+
+.wb-ftmenu-item.is-disabled,
+.wb-ftmenu-item:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.wb-ftmenu-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ftmenu-muted-fg);
+}
+
+.wb-ftmenu-typeicon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wb-ftmenu-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wb-ftmenu-ext {
+  font-family: var(--mono-font);
+  font-size: var(--text-xs);
+  color: var(--ftmenu-muted-fg);
+  flex: none;
+}
+
+.wb-ftmenu-caret {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ftmenu-muted-fg);
 }
 
 .wb-treecaret {

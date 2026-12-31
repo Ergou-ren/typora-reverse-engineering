@@ -162,6 +162,13 @@ export class DrawingCard implements CardInstance {
     return this.filePath
   }
 
+  rebindPath(newPath: string): void {
+    if (this.disposed || this.filePath === newPath) return
+    this.filePath = newPath
+    this.emit({ type: 'path' })
+    this.emit({ type: 'title' })
+  }
+
   title(): string {
     if (!this.filePath) return t('drawing.untitled')
     return fileBaseName(this.filePath)

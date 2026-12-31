@@ -523,6 +523,19 @@
   --ms-seq-note-bg: #faf4e6;
   --ms-seq-note-border: #d6c29a;
   --ms-seq-note-fg: #5e4318;
+
+  /* File Tree Context Menu — Scheme 1 Classic Cascading (Issue #316) — Warm Paper Light */
+  --ftmenu-bg: #fffdf9;
+  --ftmenu-border: rgba(60, 45, 25, 0.14);
+  --ftmenu-shadow: 0 10px 28px rgba(60, 45, 25, 0.14), 0 2px 6px rgba(60, 45, 25, 0.06);
+  --ftmenu-fg: #2e2923;
+  --ftmenu-muted-fg: #6b6154;
+  --ftmenu-hover-bg: #f4eee3;
+  --ftmenu-active-bg: #f2e6d8;
+  --ftmenu-active-fg: #6b3b1e;
+  --ftmenu-danger-fg: #a63a32;
+  --ftmenu-danger-hover-bg: #faecea;
+  --ftmenu-sep: #e8e0d2;
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -948,6 +961,19 @@
   --ms-seq-note-bg: #362e21;
   --ms-seq-note-border: #7a623c;
   --ms-seq-note-fg: #ebd09b;
+
+  /* File Tree Context Menu — Scheme 1 Classic Cascading (Issue #316) — Warm Paper Dark */
+  --ftmenu-bg: #2c2720;
+  --ftmenu-border: rgba(255, 245, 225, 0.14);
+  --ftmenu-shadow: 0 12px 32px rgba(0, 0, 0, 0.52), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --ftmenu-fg: #ede5d8;
+  --ftmenu-muted-fg: #b4a998;
+  --ftmenu-hover-bg: #383229;
+  --ftmenu-active-bg: #3f3326;
+  --ftmenu-active-fg: #e5b283;
+  --ftmenu-danger-fg: #f08a82;
+  --ftmenu-danger-hover-bg: #3e2826;
+  --ftmenu-sep: #3d372d;
 }
 
 /* Pure White palette (Issue #132 — 1A / Issue #280 — Scheme 1): crisp neutral
@@ -1376,6 +1402,19 @@
   --ms-seq-note-bg: #faf7ef;
   --ms-seq-note-border: #d6c5a3;
   --ms-seq-note-fg: #5c451d;
+
+  /* File Tree Context Menu — Scheme 1 Classic Cascading (Issue #316) — Pure White Light */
+  --ftmenu-bg: #ffffff;
+  --ftmenu-border: rgba(24, 24, 34, 0.11);
+  --ftmenu-shadow: 0 10px 30px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
+  --ftmenu-fg: #1c1c21;
+  --ftmenu-muted-fg: #5c5c66;
+  --ftmenu-hover-bg: #f3f4f6;
+  --ftmenu-active-bg: #edf2f7;
+  --ftmenu-active-fg: #2f5275;
+  --ftmenu-danger-fg: #b91c1c;
+  --ftmenu-danger-hover-bg: #fdf2f2;
+  --ftmenu-sep: #ececf2;
 }
 
 /* True Black palette (Issue #132 — 1A): deep neutral obsidian dark layers
@@ -1799,4 +1838,17 @@
   --ms-seq-note-bg: #231f17;
   --ms-seq-note-border: #6b5a3c;
   --ms-seq-note-fg: #e6cf9c;
+
+  /* File Tree Context Menu — Scheme 1 Classic Cascading (Issue #316) — True Black Dark */
+  --ftmenu-bg: #18181f;
+  --ftmenu-border: rgba(255, 255, 255, 0.12);
+  --ftmenu-shadow: 0 12px 34px rgba(0, 0, 0, 0.62), 0 2px 8px rgba(0, 0, 0, 0.38);
+  --ftmenu-fg: #ededf0;
+  --ftmenu-muted-fg: #a1a1b0;
+  --ftmenu-hover-bg: #23242e;
+  --ftmenu-active-bg: #1d2838;
+  --ftmenu-active-fg: #9ec3e8;
+  --ftmenu-danger-fg: #f87171;
+  --ftmenu-danger-hover-bg: #2d1b1e;
+  --ftmenu-sep: #282a36;
 }

@@ -184,6 +184,14 @@ export class MindMapCard implements MindMapActionCard {
     return this.filePath
   }
 
+  rebindPath(newPath: string): void {
+    if (this.disposed || this.filePath === newPath) return
+    this.filePath = newPath
+    if (this.rootEl) this.rootEl.setAttribute('aria-label', this.title())
+    this.emit({ type: 'path' })
+    this.emit({ type: 'title' })
+  }
+
   title(): string {
     return this.filePath ? fileBaseName(this.filePath) : t('mindmap.untitled')
   }

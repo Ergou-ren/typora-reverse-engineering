@@ -50,6 +50,23 @@ export class WorkspaceController {
     for (const u of this.unsubs) u()
   }
 
+  /** Refreshes the target directory (or all loaded directories when omitted),
+   * workspace file cache, and Markdown index immediately after a file-tree action. */
+  async refreshTree(dir?: string): Promise<void> {
+    const root = getUi().workspaceRoot
+    if (!root) return
+    if (dir) {
+      await this.tree.refreshDir(dir)
+    } else {
+      await this.tree.refreshAllLoaded()
+    }
+    setUi({ treeVersion: getUi().treeVersion + 1 })
+    scheduleWorkspaceFilesRefresh()
+    if (typeof this.deps.platform.mdIndexSyncWorkspace === 'function') {
+      void syncWorkspaceIndex(root, this.deps.platform)
+    }
+  }
+
   async openFolder(): Promise<void> {
     let dir: string | null = null
     try {

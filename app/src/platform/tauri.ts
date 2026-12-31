@@ -353,6 +353,12 @@ export const tauriPlatform: Platform = {
   openFolderDialog: (title) =>
     invoke<string | null>('open_folder_dialog', { title: title ?? null }),
   listDir: (path, extensions) => invoke<FsDirEntry[]>('list_dir', { path, extensions }),
+  createDir: (path) => invoke<string>('create_dir', { path }),
+  renameEntry: (from, to) => invoke<string>('rename_entry', { from, to }),
+  copyEntry: (src, destDir, destName = null) =>
+    invoke<string>('copy_entry', { src, destDir, destName: destName ?? null }),
+  trashEntry: (path) => invoke<void>('trash_entry', { path }),
+  revealInFileManager: (path) => invoke<void>('reveal_in_file_manager', { path }),
   watchWorkspace: (dir) => invoke<void>('watch_workspace', { dir }),
   watchFile: (path) => invoke<void>('watch_file', { path }),
   unwatchFile: (path) => invoke<void>('unwatch_file', { path }),

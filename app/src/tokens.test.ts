@@ -562,6 +562,17 @@ describe('theme tokens', () => {
       '--ms-seq-note-bg',
       '--ms-seq-note-border',
       '--ms-seq-note-fg',
+      '--ftmenu-bg',
+      '--ftmenu-border',
+      '--ftmenu-shadow',
+      '--ftmenu-fg',
+      '--ftmenu-muted-fg',
+      '--ftmenu-hover-bg',
+      '--ftmenu-active-bg',
+      '--ftmenu-active-fg',
+      '--ftmenu-danger-fg',
+      '--ftmenu-danger-hover-bg',
+      '--ftmenu-sep',
     ]
 
     for (const [themeName, varSet] of blocks) {
@@ -1527,6 +1538,13 @@ describe('theme tokens', () => {
       ['--ms-banner-fg', '--ms-banner-bg', 4.5],
       ['--sb-c1-strong', '--ms-source-hl-bg', 4.5, '--ms-source-bg'],
       ['--ms-seq-note-fg', '--ms-seq-note-bg', 4.5],
+      // File Tree Context Menu — Scheme 1 Classic Cascading (Issue #316)
+      ['--ftmenu-fg', '--ftmenu-bg', 4.5],
+      ['--ftmenu-fg', '--ftmenu-hover-bg', 4.5],
+      ['--ftmenu-muted-fg', '--ftmenu-bg', 4.5],
+      ['--ftmenu-active-fg', '--ftmenu-active-bg', 4.5],
+      ['--ftmenu-danger-fg', '--ftmenu-bg', 4.5],
+      ['--ftmenu-danger-fg', '--ftmenu-danger-hover-bg', 4.5],
     ]
 
     // Polarity-aware terminal ANSI 7/15 semantic contrast guards (Issue #171):

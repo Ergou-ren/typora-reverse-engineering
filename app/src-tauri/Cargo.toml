@@ -38,11 +38,11 @@ rust_xlsxwriter = "=0.106.0"
 libc = "=0.2.191"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_UI_Shell"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "=0.6.5" }
-objc2-foundation = { version = "=0.3.2", features = ["NSData", "NSDictionary", "NSString"] }
+objc2-foundation = { version = "=0.3.2", features = ["NSData", "NSDictionary", "NSError", "NSFileManager", "NSString", "NSURL"] }
 objc2-core-foundation = "=0.3.2"
 objc2-web-kit = { version = "=0.3.2", features = ["WKWebView", "WKSnapshotConfiguration", "block2"] }
 objc2-app-kit = { version = "=0.3.2", features = ["NSImage", "NSBitmapImageRep", "NSPasteboard"] }
