@@ -131,10 +131,12 @@ function CardFrame(props: {
   stats.frameRenders++
   const { card, focused, manager, canDrag, onTitlebarPointerDown } = props
   const contentRef = useRef<HTMLDivElement>(null)
+  const titleActionsRef = useRef<HTMLDivElement>(null)
   const bottomBarRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
   const [hover, setHover] = useState(false)
   const [, force] = useState(0)
+  const hasTitleBarActions = typeof card.mountTitleBarActions === 'function'
   const hasBottomBar = typeof card.mountBottomBar === 'function'
 
   // Adopt the card's persistent host before paint while preserving scroll
@@ -177,6 +179,12 @@ function CardFrame(props: {
   }, [card, manager])
 
   useEffect(() => {
+    const el = titleActionsRef.current
+    if (!el || !card.mountTitleBarActions) return
+    return card.mountTitleBarActions(el)
+  }, [card])
+
+  useEffect(() => {
     const el = bottomBarRef.current
     if (!el || !card.mountBottomBar) return
     return card.mountBottomBar(el)
@@ -207,6 +215,7 @@ function CardFrame(props: {
         <span className="wb-card-title">{card.title()}</span>
         {dirty && <span className="wb-card-dirtydot" />}
         <span className="wb-card-titlespace" />
+        {hasTitleBarActions && <div className="wb-card-title-actions" ref={titleActionsRef} />}
         {canDrag && (
           <span className="wb-card-drag-grip" aria-hidden="true" title={t('card.dragHandleTip')}>
             <Icon icon={GripVertical} size={12} />

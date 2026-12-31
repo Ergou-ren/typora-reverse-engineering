@@ -387,3 +387,70 @@
     0 0 0 1.5px var(--stage-bar-bg),
     0 0 0 2.75px var(--sb-c1);
 }
+
+/* Soft C1 titlebar diagnostic pill ("✦ Diagnose Recent Error", Issue #339).
+   Pure-paper translucent C1 wash + strong C1 text guarantees WCAG AA/AAA >= 4.5:1
+   across all 4 app themes with zero dark solid primary fills. */
+.wb-term-diagnose-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--sb-c1-pill-hover);
+  background: var(--sb-c1-pill-soft);
+  color: var(--sb-c1-strong);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-term-diagnose-btn:hover {
+  background: var(--sb-c1-pill-hover);
+  border-color: var(--sb-c1);
+  color: var(--sb-c1-strong);
+}
+
+.wb-term-diagnose-btn:focus-visible {
+  outline: 1.5px solid var(--sb-c1);
+  outline-offset: 1px;
+}
+
+.wb-term-diagnose-btn .wb-icon {
+  color: var(--sb-c1-icon);
+  flex: none;
+}
+
+.wb-term-diagnose-label {
+  line-height: 1.2;
+}
+
+/* Terminal Scheme 1 pure-paper context menu (Issue #339, extends .wb-ftmenu). */
+.wb-term-ctx-menu {
+  min-width: 216px;
+  max-width: 280px;
+}
+
+.wb-term-ctx-menu .wb-term-ctx-accent .wb-ftmenu-icon {
+  color: var(--sb-c1-icon);
+}
+
+.wb-term-ctx-menu .wb-term-ctx-accent.is-active,
+.wb-term-ctx-menu .wb-term-ctx-accent:hover:not(:disabled) {
+  background: var(--ftmenu-active-bg);
+  color: var(--ftmenu-active-fg);
+}
+
+.wb-term-ctx-menu .wb-term-ctx-accent.is-active .wb-ftmenu-icon,
+.wb-term-ctx-menu .wb-term-ctx-accent:hover:not(:disabled) .wb-ftmenu-icon {
+  color: var(--ftmenu-active-fg);
+}

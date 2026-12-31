@@ -194,6 +194,10 @@ export interface CardInstance {
   save?(): Promise<boolean>
   saveAs?(): Promise<boolean>
 
+  /** Optional title-bar action slot rendered inside `.wb-card-titlebar` before
+   * window controls. Cards own this DOM; returns a cleanup callback (Issue #339). */
+  mountTitleBarActions?(el: HTMLElement): () => void
+
   /** Optional bottom bar content rendered inside `.wb-card-bottombar`.
    * Cards that omit this render no bottom bar. Returns a cleanup callback. */
   mountBottomBar?(el: HTMLElement): () => void

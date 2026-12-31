@@ -16,6 +16,7 @@ export interface TerminalControllableCard extends CardInstance {
   isExited(): boolean
   sendInput(data: string): Promise<boolean>
   insertSelectionToMarkdown(): boolean
+  diagnoseRecentError?(opts?: { selectionOnly?: boolean }): Promise<boolean>
 }
 
 export function isTerminalControllable(
@@ -147,6 +148,32 @@ export function terminalCommands(hooks: TerminalCommandHooks = {}): {
       run: (ctx) => {
         if (!isTerminalControllable(ctx.card)) return false
         void ctx.card.restart()
+        return true
+      },
+    },
+    {
+      id: 'agent.diagnoseTerminal',
+      title: 'Agent: Diagnose Recent Terminal Error',
+      titleKey: 'cmd.agent.diagnoseTerminal',
+      scope: 'card:terminal',
+      palette: true,
+      keywords: [
+        'agent',
+        'ai',
+        'diagnose',
+        'error',
+        'troubleshoot',
+        'terminal',
+        'ssh',
+        'zhenduan',
+        'baocuo',
+        'paicha',
+        'zhongduan',
+      ],
+      run: (ctx) => {
+        if (!isTerminalControllable(ctx.card)) return false
+        if (typeof ctx.card.diagnoseRecentError !== 'function') return false
+        void ctx.card.diagnoseRecentError()
         return true
       },
     },

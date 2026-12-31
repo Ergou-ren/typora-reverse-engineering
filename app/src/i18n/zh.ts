@@ -1367,6 +1367,25 @@ const zh = {
     '{agent} 尚未连接，已保留上下文与提示词到输入框，连接后即可发送',
   'agent.handoff.deferredStreaming': '{agent} 正在回复中，已保留到输入框供下一轮发送',
   'agent.handoff.sendFailed': '发送至 {agent} 失败，已将上下文与提示词保留在输入框中',
+
+  // ---- Terminal / SSH Card Agent Error Diagnosis (Issue #339) ----
+  'cmd.agent.diagnoseTerminal': 'Agent：诊断终端最近报错',
+  'terminal.diagnoseRecentError': '诊断最近报错',
+  'terminal.diagnoseRecentErrorTip': '抓取当前选区或最近 40 行终端输出，交由首选 AI Agent 诊断报错',
+  'terminal.diagnoseEmpty': '终端暂无可诊断的输出内容',
+  'terminal.diagnoseEmptySelection': '请先在终端中选中报错或输出片段',
+  'terminal.menu.ariaLabel': '终端右键菜单',
+  'terminal.menu.copy': '复制',
+  'terminal.menu.paste': '粘贴',
+  'terminal.menu.insertMarkdown': '插入到 Markdown',
+  'terminal.menu.sendSelectionToAgent': '发给 Agent 排查',
+  'terminal.menu.diagnoseRecentError': '诊断最近报错',
+  'agent.prompt.diagnoseTerminal':
+    '请诊断上述终端最近输出中的报错原因，定位相关文件与根因，并给出可执行的修复方案。',
+  'agent.prompt.diagnoseTerminalSelection':
+    '请结合上述选中的终端输出与工作目录，排查报错原因并给出具体修复建议。',
+  'agent.prompt.diagnoseSshTerminal':
+    '请结合上述远端 SSH 终端输出，排查报错原因并给出可执行的修复建议。',
 }
 
 export default zh

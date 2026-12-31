@@ -3251,6 +3251,12 @@ body.wb-rail-dragging * {
 .wb-card-titlebar.wb-draggable button {
   cursor: pointer;
 }
+.wb-card-title-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  flex: 0 0 auto;
+}
 body.wb-card-dragging,
 body.wb-card-dragging * {
   cursor: grabbing !important;
