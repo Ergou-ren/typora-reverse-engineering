@@ -1,4 +1,5 @@
 mod epub;
+mod fs_ops;
 mod import_image;
 mod metadata;
 mod recovery;
@@ -61,6 +62,28 @@ impl Grants {
     #[allow(dead_code)]
     pub(crate) fn is_granted_pub(&self, path: &Path) -> bool {
         self.is_granted(path)
+    }
+
+    /// True when `canon` (already canonicalized) is a top-level granted directory
+    /// root itself (used to refuse renaming or trashing an active workspace root).
+    pub(crate) fn is_granted_root_dir(&self, canon: &Path) -> bool {
+        if !canon.is_dir() {
+            return false;
+        }
+        let guard = self.paths.lock().unwrap();
+        guard.contains(canon)
+            && !guard
+                .iter()
+                .any(|other| other != canon && workspace::contained_in(other, canon))
+    }
+
+    /// Returns a cloned snapshot of the current grants for safe use inside
+    /// `spawn_blocking` tasks (e.g. recursive symlink verification).
+    pub(crate) fn snapshot_clone(&self) -> Grants {
+        let guard = self.paths.lock().unwrap();
+        Grants {
+            paths: Mutex::new(guard.clone()),
+        }
     }
 
     /// True when both already-canonicalized paths fall inside the same granted
@@ -1247,6 +1270,11 @@ pub fn run() {
             recovery::confirm_recovery,
             open_folder_dialog,
             workspace::list_dir,
+            fs_ops::create_dir,
+            fs_ops::rename_entry,
+            fs_ops::copy_entry,
+            fs_ops::trash_entry,
+            fs_ops::reveal_in_file_manager,
             workspace::check_disk_change,
             workspace::check_disk_change_detail,
             workspace::watch_workspace,

@@ -83,6 +83,7 @@ export function Sidebar(props: {
   controller: WorkspaceController
   manager: CardManager
   onNewTerminal?: () => void
+  onOpenTerminalInDir?: (dir: string) => void
   onConnectSsh?: (target: SshTargetInput) => void
   onNewSsh?: () => void
   onUpdateAction?: () => void
@@ -529,7 +530,11 @@ export function Sidebar(props: {
               </div>
               <div className="wb-panelbody">
                 {activeHomeTab === 'files' ? (
-                  <FileTreePanel controller={props.controller} manager={props.manager} />
+                  <FileTreePanel
+                    controller={props.controller}
+                    manager={props.manager}
+                    onOpenTerminalInDir={props.onOpenTerminalInDir}
+                  />
                 ) : activeHomeTab === 'outline' ? (
                   <OutlinePanel manager={props.manager} />
                 ) : activeHomeTab === 'backlinks' ? (

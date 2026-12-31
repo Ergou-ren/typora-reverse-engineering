@@ -197,6 +197,13 @@ export class TableCard implements CardInstance {
     return this.filePath
   }
 
+  rebindPath(newPath: string): void {
+    if (this.disposed || this.filePath === newPath) return
+    this.filePath = newPath
+    this.emit('path')
+    this.emit('title')
+  }
+
   title(): string {
     return this.filePath ? baseName(this.filePath) : t('table.untitledTitle')
   }

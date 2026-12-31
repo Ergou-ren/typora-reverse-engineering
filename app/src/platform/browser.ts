@@ -210,6 +210,65 @@ export function clearBrowserMockSsh(): void {
   browserSshHostSeq = 0
 }
 
+const browserMockDirs = new Set<string>()
+const browserMockFiles = new Map<string, string>()
+
+export function clearBrowserMockFs(): void {
+  browserMockDirs.clear()
+  browserMockFiles.clear()
+}
+
+export function seedBrowserMockFs(entries: {
+  dirs?: readonly string[]
+  files?: Record<string, string>
+}): void {
+  if (entries.dirs) {
+    for (const d of entries.dirs) browserMockDirs.add(d.replace(/\/+$/, '') || '/')
+  }
+  if (entries.files) {
+    for (const [p, content] of Object.entries(entries.files)) {
+      const clean = p.replace(/\/+$/, '')
+      browserMockFiles.set(clean, content)
+      const idx = clean.lastIndexOf('/')
+      if (idx > 0) browserMockDirs.add(clean.slice(0, idx))
+    }
+  }
+}
+
+function browserParentDir(p: string): string {
+  const clean = p.replace(/\/+$/, '')
+  const idx = clean.lastIndexOf('/')
+  return idx <= 0 ? '/' : clean.slice(0, idx)
+}
+
+function browserBaseName(p: string): string {
+  const clean = p.replace(/\/+$/, '')
+  const idx = clean.lastIndexOf('/')
+  return idx >= 0 ? clean.slice(idx + 1) : clean
+}
+
+function browserPickUniquePath(destDir: string, baseName: string, isDir: boolean): string {
+  const dir = destDir.replace(/\/+$/, '')
+  const exists = (candidate: string) =>
+    browserMockDirs.has(candidate) || browserMockFiles.has(candidate)
+  const direct = `${dir}/${baseName}`
+  if (!exists(direct)) return direct
+  let stem = baseName
+  let ext = ''
+  if (!isDir) {
+    const dot = baseName.lastIndexOf('.')
+    if (dot > 0 && dot + 1 < baseName.length) {
+      stem = baseName.slice(0, dot)
+      ext = baseName.slice(dot)
+    }
+  }
+  for (let i = 1; i <= 1000; i++) {
+    const candidate = i === 1 ? `${dir}/${stem} copy${ext}` : `${dir}/${stem} copy ${i}${ext}`
+    if (!exists(candidate)) return candidate
+  }
+  throw new Error('Could not pick unique path')
+}
+
 /** Sets mock foreground child process state for a browser terminal session. */
 export function setBrowserMockTerminalForeground(
   sessionId: string,
@@ -250,9 +309,20 @@ export const browserPlatform: Platform = {
   onSearchError: noopUnsub,
   kind: 'browser',
   os: detectPlatformOS(),
-  readTextFile: async () => welcomeDocument(),
-  writeTextFile: async () => {},
-  createTextFileIfAbsent: async () => false,
+  readTextFile: async (path) => browserMockFiles.get(path) ?? welcomeDocument(),
+  writeTextFile: async (path, text) => {
+    if (browserMockDirs.size > 0 || browserMockFiles.size > 0) {
+      browserMockFiles.set(path, text)
+    }
+  },
+  createTextFileIfAbsent: async (path, text) => {
+    if (browserMockFiles.has(path) || browserMockDirs.has(path)) return false
+    if (browserMockDirs.size > 0 || browserMockFiles.size > 0) {
+      browserMockFiles.set(path, text)
+      return true
+    }
+    return false
+  },
   writeBinaryFile: async () => {},
   openMarkdownDialog: async () => null,
   saveMarkdownDialog: async () => null,
@@ -334,7 +404,119 @@ export const browserPlatform: Platform = {
   },
   onWindowBlur: () => () => {},
   openFolderDialog: async () => null,
-  listDir: async () => [],
+  listDir: async (path, extensions) => {
+    if (browserMockDirs.size === 0 && browserMockFiles.size === 0) return []
+    const dir = path.replace(/\/+$/, '') || '/'
+    const extSet = new Set(extensions.map((e) => e.toLowerCase()))
+    const dirs: { name: string; path: string; isDir: boolean }[] = []
+    const files: { name: string; path: string; isDir: boolean }[] = []
+    for (const d of browserMockDirs) {
+      if (d !== dir && browserParentDir(d) === dir) {
+        const name = browserBaseName(d)
+        if (!name.startsWith('.') && name !== 'node_modules') {
+          dirs.push({ name, path: d, isDir: true })
+        }
+      }
+    }
+    for (const f of browserMockFiles.keys()) {
+      if (browserParentDir(f) === dir) {
+        const name = browserBaseName(f)
+        if (name.startsWith('.')) continue
+        const dot = name.lastIndexOf('.')
+        const ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : ''
+        if (extSet.size === 0 || extSet.has(ext)) {
+          files.push({ name, path: f, isDir: false })
+        }
+      }
+    }
+    dirs.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()))
+    files.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()))
+    return [...dirs, ...files]
+  },
+  createDir: async (path) => {
+    const clean = path.replace(/\/+$/, '')
+    if (browserMockDirs.has(clean) || browserMockFiles.has(clean)) {
+      throw new Error(`destination already exists: ${clean}`)
+    }
+    browserMockDirs.add(clean)
+    return clean
+  },
+  renameEntry: async (from, to) => {
+    const cleanFrom = from.replace(/\/+$/, '')
+    const cleanTo = to.replace(/\/+$/, '')
+    if (cleanFrom === cleanTo) return cleanTo
+    if (
+      (browserMockDirs.has(cleanTo) || browserMockFiles.has(cleanTo)) &&
+      cleanFrom.toLowerCase() !== cleanTo.toLowerCase()
+    ) {
+      throw new Error(`destination already exists: ${cleanTo}`)
+    }
+    if (browserMockFiles.has(cleanFrom)) {
+      const content = browserMockFiles.get(cleanFrom)!
+      browserMockFiles.delete(cleanFrom)
+      browserMockFiles.set(cleanTo, content)
+      return cleanTo
+    }
+    if (browserMockDirs.has(cleanFrom)) {
+      const prefix = `${cleanFrom}/`
+      const nextDirs: string[] = []
+      for (const d of Array.from(browserMockDirs)) {
+        if (d === cleanFrom || d.startsWith(prefix)) {
+          browserMockDirs.delete(d)
+          nextDirs.push(d === cleanFrom ? cleanTo : `${cleanTo}/${d.slice(prefix.length)}`)
+        }
+      }
+      for (const d of nextDirs) browserMockDirs.add(d)
+      const nextFiles: [string, string][] = []
+      for (const [f, content] of Array.from(browserMockFiles.entries())) {
+        if (f.startsWith(prefix)) {
+          browserMockFiles.delete(f)
+          nextFiles.push([`${cleanTo}/${f.slice(prefix.length)}`, content])
+        }
+      }
+      for (const [f, content] of nextFiles) browserMockFiles.set(f, content)
+      return cleanTo
+    }
+    return cleanTo
+  },
+  copyEntry: async (src, destDir, destName) => {
+    const cleanSrc = src.replace(/\/+$/, '')
+    const cleanDestDir = destDir.replace(/\/+$/, '')
+    const isDir = browserMockDirs.has(cleanSrc)
+    if (isDir && (cleanDestDir === cleanSrc || cleanDestDir.startsWith(`${cleanSrc}/`))) {
+      throw new Error('cannot copy a folder into itself or its subfolder')
+    }
+    const base = destName?.trim() || browserBaseName(cleanSrc)
+    const target = browserPickUniquePath(cleanDestDir, base, isDir)
+    if (isDir) {
+      const prefix = `${cleanSrc}/`
+      browserMockDirs.add(target)
+      for (const d of Array.from(browserMockDirs)) {
+        if (d.startsWith(prefix)) browserMockDirs.add(`${target}/${d.slice(prefix.length)}`)
+      }
+      for (const [f, content] of Array.from(browserMockFiles.entries())) {
+        if (f.startsWith(prefix))
+          browserMockFiles.set(`${target}/${f.slice(prefix.length)}`, content)
+      }
+    } else if (browserMockFiles.has(cleanSrc)) {
+      browserMockFiles.set(target, browserMockFiles.get(cleanSrc)!)
+    }
+    return target
+  },
+  trashEntry: async (path) => {
+    const clean = path.replace(/\/+$/, '')
+    browserMockFiles.delete(clean)
+    if (browserMockDirs.has(clean)) {
+      const prefix = `${clean}/`
+      for (const d of Array.from(browserMockDirs)) {
+        if (d === clean || d.startsWith(prefix)) browserMockDirs.delete(d)
+      }
+      for (const f of Array.from(browserMockFiles.keys())) {
+        if (f.startsWith(prefix)) browserMockFiles.delete(f)
+      }
+    }
+  },
+  revealInFileManager: async () => {},
   watchWorkspace: async () => {},
   watchFile: async () => {},
   unwatchFile: async () => {},

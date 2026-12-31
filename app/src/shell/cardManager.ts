@@ -26,6 +26,7 @@ import { isMarkdownCard } from './markdownGuard'
 import { isTerminalControllable, type TerminalControllableCard } from '../modules/terminal/commands'
 import { prepareTerminalSend } from '../modules/terminal/sendToTerminal'
 import { resolveTerminalCwd } from './terminalCwd'
+import { isPathAffectedByTarget, remapPathAfterRename } from './fileTreeActions'
 import { loadModuleForPath, loadModuleForKind, type CardKindDefinition } from './modules'
 import * as shelfModel from './shelf/shelfModel'
 import {
@@ -1250,6 +1251,52 @@ export class CardManager {
     if (!this.cards.includes(card)) return true
     this.destroyCard(card)
     return true
+  }
+
+  /** Returns all open cards (stage + shelf) whose backing path equals
+   * `targetPath` or lies inside `targetPath` when `isDir` is true. */
+  findCardsAffectedByPath(targetPath: string, isDir: boolean): CardInstance[] {
+    const os = this.deps.platform.os
+    return this.cards.filter((c) => {
+      const p = c.path()
+      return p !== null && isPathAffectedByTarget(p, targetPath, isDir, os)
+    })
+  }
+
+  /** Updates open cards after an in-app file or folder rename (Issue #316).
+   * Editable cards rebind in place preserving editor/undo/dirty state; cards
+   * without `rebindPath` (e.g. PDF/EPUB readers) are cleanly reopened. */
+  async rebindCardsForRename(oldPath: string, newPath: string, isDir: boolean): Promise<void> {
+    const os = this.deps.platform.os
+    let changed = false
+    for (const card of [...this.cards]) {
+      const curPath = card.path()
+      if (!curPath) continue
+      const nextPath = remapPathAfterRename(curPath, oldPath, newPath, isDir, os)
+      if (!nextPath) continue
+      changed = true
+      if (typeof card.rebindPath === 'function') {
+        card.rebindPath(nextPath)
+      } else {
+        const wasStashed = this.isStashed(card)
+        this.destroyCard(card)
+        if (!wasStashed) {
+          await this.open(nextPath, { mode: 'split' })
+        }
+      }
+    }
+    if (changed) this.notify()
+  }
+
+  /** Closes all open cards backed by a trashed file or folder without
+   * double-prompting (caller has already confirmed trash & dirty state). */
+  closeCardsForTrashedPath(targetPath: string, isDir: boolean): void {
+    const affected = this.findCardsAffectedByPath(targetPath, isDir)
+    for (const card of affected) {
+      if (this.cards.includes(card)) {
+        this.destroyCard(card)
+      }
+    }
   }
 
   /** ⌘W semantics: close the focused card; with no cards at all, close

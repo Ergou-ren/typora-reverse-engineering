@@ -177,6 +177,8 @@ export interface CardInstance {
 
   /** Backing file path, or null when untitled / not file-backed. */
   path(): string | null
+  /** Rebinds an open card's backing path after an in-app file or ancestor-folder rename (Issue #316). */
+  rebindPath?(newPath: string): void
   title(): string
   /** Cheap dirty flag for UI repaints and aggregate shell checks (e.g.
    * window edited dot). Implementations must not do whole-document work

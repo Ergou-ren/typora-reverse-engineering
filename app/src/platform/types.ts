@@ -148,6 +148,16 @@ export interface Platform {
   /** Lists a granted directory: folders first, then case-insensitive name;
    * dotfiles and node_modules skipped, files filtered to `extensions`. */
   listDir(path: string, extensions: string[]): Promise<FsDirEntry[]>
+  /** Creates a directory at a granted path (refuses to overwrite existing entries). Returns canonical path. */
+  createDir(path: string): Promise<string>
+  /** Renames a granted file or folder (refuses workspace root or clobbering distinct target). Returns canonical new path. */
+  renameEntry(from: string, to: string): Promise<string>
+  /** Copies a granted file or folder into `destDir` with collision-safe unique naming. Returns canonical created path. */
+  copyEntry(src: string, destDir: string, destName?: string | null): Promise<string>
+  /** Moves a granted file or folder safely to the OS Trash / Recycle Bin (refuses workspace root). */
+  trashEntry(path: string): Promise<void>
+  /** Reveals a granted file or folder in the OS file manager (Finder / Explorer / xdg-open). */
+  revealInFileManager(path: string): Promise<void>
   /** Recursive workspace watch (replaces the previous one). */
   watchWorkspace(dir: string): Promise<void>
   /** Watches an open document's file for external changes. */

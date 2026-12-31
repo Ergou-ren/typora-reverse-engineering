@@ -585,6 +585,19 @@ export class MarkdownCard implements CardInstance {
     return this.filePath
   }
 
+  rebindPath(newPath: string): void {
+    if (this.disposed || this.filePath === newPath) return
+    const prevPath = this.filePath
+    if (prevPath) clearLiveOverlay(prevPath)
+    this.filePath = newPath
+    this.view.dispatch({ effects: setDocPath.of(newPath) })
+    if (this.previewView) {
+      this.previewView.dispatch({ effects: setDocPath.of(newPath) })
+    }
+    this.emit('path')
+    this.emit('title')
+  }
+
   title(): string {
     return this.filePath ? baseName(this.filePath) : t('card.untitled')
   }

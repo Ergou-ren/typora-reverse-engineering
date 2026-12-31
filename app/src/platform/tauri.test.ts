@@ -905,4 +905,40 @@ describe('tauriPlatform terminal PTY bridge (ADR 0010)', () => {
       'Permission denied',
     )
   })
+
+  it('invokes create_dir, rename_entry, copy_entry, trash_entry, and reveal_in_file_manager with exact args (Issue #316)', async () => {
+    harness.reset()
+    harness.invokeMock.mockClear()
+
+    harness.invokeMock.mockResolvedValueOnce('/ws/notes')
+    expect(await tauriPlatform.createDir('/ws/notes')).toBe('/ws/notes')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('create_dir', { path: '/ws/notes' })
+
+    harness.invokeMock.mockResolvedValueOnce('/ws/guides')
+    expect(await tauriPlatform.renameEntry('/ws/notes', '/ws/guides')).toBe('/ws/guides')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('rename_entry', {
+      from: '/ws/notes',
+      to: '/ws/guides',
+    })
+
+    harness.invokeMock.mockResolvedValueOnce('/ws/guides copy')
+    expect(await tauriPlatform.copyEntry('/ws/guides', '/ws', null)).toBe('/ws/guides copy')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('copy_entry', {
+      src: '/ws/guides',
+      destDir: '/ws',
+      destName: null,
+    })
+
+    harness.invokeMock.mockResolvedValueOnce(undefined)
+    await tauriPlatform.trashEntry('/ws/guides copy')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('trash_entry', {
+      path: '/ws/guides copy',
+    })
+
+    harness.invokeMock.mockResolvedValueOnce(undefined)
+    await tauriPlatform.revealInFileManager('/ws/guides')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('reveal_in_file_manager', {
+      path: '/ws/guides',
+    })
+  })
 })

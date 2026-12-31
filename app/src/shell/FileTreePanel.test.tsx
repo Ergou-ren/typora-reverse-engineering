@@ -11,6 +11,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { FileTreePanel } from './FileTreePanel'
 import { Sidebar } from './Sidebar'
 import { createTreeModel } from './fileTree'
+import { clearTreeClipboard } from './fileTreeActions'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { getUi, setUi } from './uiStore'
 import { platform } from '../platform'
 import type { FsDirEntry } from '../platform/types'
@@ -84,6 +86,7 @@ describe('FileTreePanel & Sidebar hover quick-copy UX (Issue #305)', () => {
     host.remove()
     vi.restoreAllMocks()
     vi.useRealTimers()
+    clearTreeClipboard()
     resetLocaleForTests()
   })
 
@@ -158,7 +161,7 @@ describe('FileTreePanel & Sidebar hover quick-copy UX (Issue #305)', () => {
     expect(toggleSpy).not.toHaveBeenCalled()
   })
 
-  it('preserves native contextmenu on file tree rows and workspace footer without calling preventDefault', async () => {
+  it('opens Scheme 1 cascading context menu on file tree rows while preserving native contextmenu on workspace footer (Issue #316)', async () => {
     const controller = await makeController('/ws')
     const manager = makeManager()
 
@@ -167,13 +170,27 @@ describe('FileTreePanel & Sidebar hover quick-copy UX (Issue #305)', () => {
     })
 
     const fileRow = Array.from(host.querySelectorAll<HTMLElement>('.wb-treerow'))[1]
-    const treeCtxEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    const treeCtxEvent = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 120,
+      clientY: 140,
+    })
     act(() => {
       fileRow.dispatchEvent(treeCtxEvent)
     })
-    expect(treeCtxEvent.defaultPrevented).toBe(false)
-    expect(document.body.querySelector('[role="menu"]')).toBeNull()
+    expect(treeCtxEvent.defaultPrevented).toBe(true)
+    const menu = document.body.querySelector<HTMLElement>('[data-testid="filetree-context-menu"]')
+    expect(menu).not.toBeNull()
+    expect(menu!.dataset.contextKind).toBe('file')
 
+    // Dismiss menu via Escape
+    act(() => {
+      menu!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(document.body.querySelector('[data-testid="filetree-context-menu"]')).toBeNull()
+
+    // Workspace footer keeps native contextmenu completely untouched
     const wsInfo = host.querySelector<HTMLElement>('.wb-panelbottom .wb-wsinfo')!
     const wsCtxEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
     act(() => {
@@ -258,5 +275,306 @@ describe('FileTreePanel & Sidebar hover quick-copy UX (Issue #305)', () => {
       level: 'error',
       message: t('fileTree.copyPathFailed'),
     })
+  })
+})
+
+function setInputValue(el: HTMLInputElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+  setter?.call(el, value)
+  el.dispatchEvent(new Event('input', { bubbles: true }))
+  el.dispatchEvent(new Event('change', { bubbles: true }))
+}
+
+describe('FileTreePanel Scheme 1 cascading context menu & inline create/rename (Issue #316)', () => {
+  let host: HTMLDivElement
+  let root: Root
+
+  beforeEach(() => {
+    resetLocaleForTests()
+    setLocale('zh')
+    flushToasts()
+    clearTreeClipboard()
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+  })
+
+  afterEach(() => {
+    act(() => {
+      root.unmount()
+    })
+    host.remove()
+    clearTreeClipboard()
+    vi.restoreAllMocks()
+    resetLocaleForTests()
+  })
+
+  it('supports Folder context: New -> Mind Map inline create with stem selection, starter write & open, and Open in Terminal with exact cwd', async () => {
+    const createFileSpy = vi.spyOn(platform, 'createTextFileIfAbsent').mockResolvedValue(true)
+    const terminalDirSpy = vi.fn()
+    const controller = await makeController('/ws')
+    const manager = makeManager()
+
+    await act(async () => {
+      root.render(
+        <FileTreePanel
+          controller={controller}
+          manager={manager}
+          onOpenTerminalInDir={terminalDirSpy}
+        />,
+      )
+    })
+
+    // Right-click folder `/ws/docs`
+    const folderRow = host.querySelector<HTMLElement>('[data-tree-path="/ws/docs"]')!
+    act(() => {
+      folderRow.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 80,
+          clientY: 60,
+        }),
+      )
+    })
+    const menu = document.body.querySelector<HTMLElement>('[data-testid="filetree-context-menu"]')!
+    expect(menu.dataset.contextKind).toBe('folder')
+    expect(menu.querySelector('[data-menu-action="open-terminal"]')).not.toBeNull()
+    expect(menu.querySelector<HTMLButtonElement>('[data-menu-action="paste"]')?.disabled).toBe(true)
+
+    // Click Open in Terminal -> invokes callback with exact folder path `/ws/docs`
+    act(() => {
+      menu.querySelector<HTMLButtonElement>('[data-menu-action="open-terminal"]')!.click()
+    })
+    expect(terminalDirSpy).toHaveBeenCalledWith('/ws/docs')
+
+    // Reopen folder context menu -> open `New ▸` cascading submenu via ArrowRight
+    act(() => {
+      folderRow.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 80,
+          clientY: 60,
+        }),
+      )
+    })
+    const menu2 = document.body.querySelector<HTMLElement>('[data-testid="filetree-context-menu"]')!
+    act(() => {
+      menu2.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    })
+    const submenu = document.body.querySelector<HTMLElement>(
+      '[data-testid="filetree-context-submenu"]',
+    )!
+    expect(submenu).not.toBeNull()
+    expect(
+      Array.from(submenu.querySelectorAll<HTMLElement>('[data-menu-action]')).map(
+        (b) => b.dataset.menuAction,
+      ),
+    ).toEqual(['new-markdown', 'new-mindmap', 'new-excalidraw', 'new-csv', 'new-folder'])
+
+    // Click Mind Map -> renders inline create input with stem selected (excluding `.mindmap`)
+    await act(async () => {
+      submenu.querySelector<HTMLButtonElement>('[data-menu-action="new-mindmap"]')!.click()
+      await Promise.resolve()
+    })
+    const inlineInput = host.querySelector<HTMLInputElement>(
+      '[data-testid="filetree-inline-input"]',
+    )!
+    expect(inlineInput).not.toBeNull()
+    expect(inlineInput.value).toBe(`${t('fileTree.inline.defaultFileBase')}.mindmap`)
+    expect(inlineInput.selectionStart).toBe(0)
+    expect(inlineInput.selectionEnd).toBe(t('fileTree.inline.defaultFileBase').length)
+
+    // Type custom name without extension -> commits with `.mindmap`, writes valid JSON, opens in split
+    await act(async () => {
+      setInputValue(inlineInput, 'roadmap')
+      inlineInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(createFileSpy).toHaveBeenCalledTimes(1)
+    expect(createFileSpy.mock.calls[0][0]).toBe('/ws/docs/roadmap.mindmap')
+    expect(JSON.parse(createFileSpy.mock.calls[0][1])).toMatchObject({
+      version: 1,
+      root: { text: 'roadmap' },
+    })
+    expect(manager.openSpy).toHaveBeenCalledWith('/ws/docs/roadmap.mindmap', { mode: 'split' })
+  })
+
+  it('supports File context: inline Rename with IME guard & validation + rebindCardsForRename, Copy/Paste, Duplicate, and Trash confirm closing dirty cards', async () => {
+    const renameSpy = vi.spyOn(platform, 'renameEntry').mockResolvedValue('/ws/docs/guide-v2.md')
+    const copySpy = vi.spyOn(platform, 'copyEntry').mockResolvedValue('/ws/docs/guide copy.md')
+    const trashSpy = vi.spyOn(platform, 'trashEntry').mockResolvedValue(undefined)
+    const revealSpy = vi.spyOn(platform, 'revealInFileManager').mockResolvedValue(undefined)
+
+    const rebindSpy = vi.fn(async () => {})
+    const closeTrashedSpy = vi.fn()
+    const fakeDirtyCard = { path: () => '/ws/docs/guide.md', dirty: () => true }
+
+    const controller = await makeController('/ws')
+    const manager = {
+      ...makeManager(),
+      rebindCardsForRename: rebindSpy,
+      findCardsAffectedByPath: () => [fakeDirtyCard],
+      closeCardsForTrashedPath: closeTrashedSpy,
+    } as unknown as CardManager & { openSpy: ReturnType<typeof vi.fn> }
+
+    await act(async () => {
+      root.render(
+        <>
+          <FileTreePanel controller={controller} manager={manager} />
+          <ConfirmDialog />
+        </>,
+      )
+    })
+
+    const fileRow = host.querySelector<HTMLElement>('[data-tree-path="/ws/docs/guide.md"]')!
+
+    // 1. Open in Split & Reveal
+    act(() => {
+      fileRow.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 90,
+          clientY: 90,
+        }),
+      )
+    })
+    act(() => {
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="open-split"]')!.click()
+    })
+    expect(manager.openSpy).toHaveBeenCalledWith('/ws/docs/guide.md', { mode: 'split' })
+
+    act(() => {
+      fileRow.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 90,
+          clientY: 90,
+        }),
+      )
+    })
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="reveal"]')!.click()
+      await Promise.resolve()
+    })
+    expect(revealSpy).toHaveBeenCalledWith('/ws/docs/guide.md')
+
+    // 2. Rename with IME guard, illegal `/` rejection, and valid commit
+    act(() => {
+      fileRow.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 90,
+          clientY: 90,
+        }),
+      )
+    })
+    act(() => {
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="rename"]')!.click()
+    })
+    const renameInput = host.querySelector<HTMLInputElement>(
+      '[data-testid="filetree-inline-input"]',
+    )!
+    expect(renameInput.value).toBe('guide.md')
+    expect(renameInput.selectionStart).toBe(0)
+    expect(renameInput.selectionEnd).toBe(5)
+
+    // IME composing Enter must NOT submit
+    act(() => {
+      renameInput.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+      setInputValue(renameInput, 'guide-v2.md')
+      renameInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    expect(renameSpy).not.toHaveBeenCalled()
+
+    // Illegal `/` name shows inline validation error and blocks renameEntry
+    await act(async () => {
+      renameInput.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))
+      setInputValue(renameInput, 'bad/name.md')
+      renameInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      await Promise.resolve()
+    })
+    expect(host.querySelector('[data-testid="filetree-inline-error"]')).not.toBeNull()
+    expect(renameSpy).not.toHaveBeenCalled()
+
+    // Valid name commits and rebinds open cards
+    await act(async () => {
+      setInputValue(renameInput, 'guide-v2.md')
+      renameInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(renameSpy).toHaveBeenCalledWith('/ws/docs/guide.md', '/ws/docs/guide-v2.md')
+    expect(rebindSpy).toHaveBeenCalledWith('/ws/docs/guide.md', '/ws/docs/guide-v2.md', false)
+
+    // 3. Copy -> Paste & Duplicate
+    act(() => {
+      fileRow.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 90,
+          clientY: 90,
+        }),
+      )
+    })
+    act(() => {
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="copy"]')!.click()
+    })
+    // Now Paste into workspace root via Empty Area context menu
+    const treeRoot = host.querySelector<HTMLElement>('[data-testid="filetree-root"]')!
+    act(() => {
+      treeRoot.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 40,
+          clientY: 220,
+        }),
+      )
+    })
+    const rootMenu = document.body.querySelector<HTMLElement>(
+      '[data-testid="filetree-context-menu"]',
+    )!
+    expect(rootMenu.dataset.contextKind).toBe('root')
+    const pasteBtn = rootMenu.querySelector<HTMLButtonElement>('[data-menu-action="paste"]')!
+    expect(pasteBtn.disabled).toBe(false)
+    await act(async () => {
+      pasteBtn.click()
+      await Promise.resolve()
+    })
+    expect(copySpy).toHaveBeenCalledWith('/ws/docs/guide.md', '/ws', null)
+
+    // 4. Move to Trash -> shows danger confirmation mentioning dirty card -> confirms & closes
+    act(() => {
+      fileRow.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 90,
+          clientY: 90,
+        }),
+      )
+    })
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="trash"]')!.click()
+      await Promise.resolve()
+    })
+    const dialog = host.querySelector('[role="dialog"][data-dialog-tone="danger"]')
+    expect(dialog).not.toBeNull()
+    expect(dialog!.textContent).toContain('未保存')
+    const confirmBtn = dialog!.querySelector<HTMLButtonElement>('[data-dialog-action="confirm"]')!
+    await act(async () => {
+      confirmBtn.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(trashSpy).toHaveBeenCalledWith('/ws/docs/guide.md')
+    expect(closeTrashedSpy).toHaveBeenCalledWith('/ws/docs/guide.md', false)
   })
 })

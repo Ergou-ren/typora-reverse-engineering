@@ -68,6 +68,8 @@ export interface TreeModel {
    * paths (the directories containing them, plus the paths themselves
    * when they are loaded dirs). */
   refreshForChangedPaths(paths: string[]): Promise<void>
+  /** Re-read the workspace root and every currently expanded directory. */
+  refreshAllLoaded(): Promise<void>
   /** Drop everything (new workspace or closed). */
   reset(root: string | null): void
   readonly root: string | null
@@ -145,6 +147,12 @@ export function createTreeModel(
         if (children.has(parent)) dirs.add(parent)
         if (children.has(p)) dirs.add(p) // the path itself is a loaded dir
       }
+      await Promise.all(Array.from(dirs).map((d) => load(d)))
+    },
+    async refreshAllLoaded() {
+      const dirs = new Set<string>()
+      if (root) dirs.add(root)
+      for (const d of expanded) dirs.add(d)
       await Promise.all(Array.from(dirs).map((d) => load(d)))
     },
     reset(newRoot) {
