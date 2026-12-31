@@ -5059,13 +5059,58 @@ body.wb-shelf-dragging {
   border-radius: var(--radius-popover);
   box-shadow: var(--shelf-preview-shadow);
   padding: 0;
-  overflow: hidden;
+  overflow: visible;
   z-index: 44;
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
+  user-select: none;
   transition:
     top var(--dur-move) var(--ease-standard),
-    left var(--dur-move) var(--ease-standard);
+    left var(--dur-move) var(--ease-standard),
+    border-color var(--dur-fast) ease;
   animation: wb-preview-in var(--dur-enter) ease-out;
+}
+.wb-shelfpreview-surface {
+  border-radius: inherit;
+  overflow: hidden;
+}
+.wb-shelfpreview[data-interactive='false'] {
+  pointer-events: none;
+  cursor: default;
+}
+.wb-shelfpreview[data-interactive='true']:hover {
+  border-color: var(--shelf-spine-active-border);
+}
+/* Invisible hit-bridge spanning the gap between expanded spine and preview card
+   so moving the pointer into the preview never triggers a flicker or collapse. */
+.wb-shelfpreview[data-interactive='true']::after {
+  content: '';
+  position: absolute;
+  pointer-events: auto;
+}
+.wb-shelfpreview[data-interactive='true'][data-placement='left']::after {
+  top: 0;
+  bottom: 0;
+  right: -14px;
+  width: 14px;
+}
+.wb-shelfpreview[data-interactive='true'][data-placement='right']::after {
+  top: 0;
+  bottom: 0;
+  left: -14px;
+  width: 14px;
+}
+.wb-shelfpreview[data-interactive='true'][data-placement='bottom']::after {
+  left: 0;
+  right: 0;
+  top: -14px;
+  height: 14px;
+}
+.wb-shelfpreview[data-interactive='true'][data-placement='top']::after {
+  left: 0;
+  right: 0;
+  bottom: -14px;
+  height: 14px;
 }
 @keyframes wb-preview-in {
   from {

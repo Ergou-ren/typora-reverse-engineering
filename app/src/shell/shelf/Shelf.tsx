@@ -56,6 +56,8 @@ import { shelfSwitcherApi } from './switcherApi'
 
 type ShelfCardStatus = 'dirty' | 'running' | null
 
+const SHELF_LEAVE_GRACE_MS = 180
+
 type ShelfDragState =
   | {
       kind: 'reorder'
@@ -835,8 +837,11 @@ export function Shelf(props: {
   useEffect(() => {
     if (displayMode !== 'floatAvoid') return
     const stage = stageRef.current
-    const dodge = () => {
-      if (!dragCancelRef.current) setDodged(true)
+    const dodge = (e: Event) => {
+      if (dragCancelRef.current) return
+      const target = e.target as HTMLElement | null
+      if (target?.closest?.('.wb-shelf, .wb-shelfpreview')) return
+      setDodged(true)
     }
     const onMove = (e: MouseEvent) => {
       if (dock === 'floating') return
@@ -1009,6 +1014,27 @@ export function Shelf(props: {
         })
       : null
 
+  const cancelHoverLeave = () => {
+    if (graceTimer.current) clearTimeout(graceTimer.current)
+    if (leaveTimer.current) clearTimeout(leaveTimer.current)
+    setShelfHovered(true)
+    if (dodged) setDodged(false)
+  }
+
+  const scheduleHoverLeave = () => {
+    if (dragCancelRef.current) return
+    // 180ms grace before treating it as a real leave so pointer travel across
+    // the spine <-> preview gap never flickers or collapses the preview card.
+    if (graceTimer.current) clearTimeout(graceTimer.current)
+    graceTimer.current = setTimeout(() => {
+      setShelfHovered(false)
+      setHovered(null)
+      scheduleRetract()
+    }, SHELF_LEAVE_GRACE_MS)
+  }
+
+  const previewInteractive = !switcher.active && !dragState
+
   return (
     <>
       {/* 4-edge dashed snap zone preview while dragging the whole shelf */}
@@ -1073,22 +1099,8 @@ export function Shelf(props: {
         data-dragging={dragState ? dragState.kind : undefined}
         aria-label={dockAriaLabel(activeDock)}
         style={shelfContainerStyle}
-        onMouseLeave={() => {
-          if (dragCancelRef.current) return
-          // 120ms grace before treating it as a real leave
-          if (graceTimer.current) clearTimeout(graceTimer.current)
-          graceTimer.current = setTimeout(() => {
-            setShelfHovered(false)
-            setHovered(null)
-            scheduleRetract()
-          }, 120)
-        }}
-        onMouseEnter={() => {
-          if (graceTimer.current) clearTimeout(graceTimer.current)
-          if (leaveTimer.current) clearTimeout(leaveTimer.current)
-          setShelfHovered(true)
-          if (dodged) setDodged(false)
-        }}
+        onMouseLeave={scheduleHoverLeave}
+        onMouseEnter={cancelHoverLeave}
       >
         {/* Pure-paper 3-dot drag handle revealed on hover across all 5 dock states (Issue #326) */}
         <div
@@ -1102,9 +1114,7 @@ export function Shelf(props: {
           aria-label={t('shelf.dragHandle')}
           title={t('shelf.dragHandle')}
           onMouseEnter={() => {
-            if (graceTimer.current) clearTimeout(graceTimer.current)
-            if (leaveTimer.current) clearTimeout(leaveTimer.current)
-            setShelfHovered(true)
+            cancelHoverLeave()
             if (!dragState) setHovered(null)
           }}
           onPointerDown={(e) => startPointerGesture(e, { mode: 'handle' })}
@@ -1199,10 +1209,16 @@ export function Shelf(props: {
         )}
       </div>
 
-      {/* Pure White preview card (§5.4, Issue #278 / #326) — opens inward & clamped inside stage */}
+      {/* Pure White preview card (§5.4, Issue #278 / #326) — opens inward, clickable to swap */}
       {shown && !dragState && selected !== null && selectedCard && previewPos && (
         <div
           className="wb-shelfpreview"
+          role={previewInteractive ? 'button' : undefined}
+          tabIndex={previewInteractive ? -1 : undefined}
+          aria-label={
+            previewInteractive ? t('shelf.swapHint', { title: selectedCard.title() }) : undefined
+          }
+          data-interactive={previewInteractive ? 'true' : 'false'}
           data-placement={previewPos.placement}
           data-dock={activeDock}
           style={{
@@ -1210,46 +1226,65 @@ export function Shelf(props: {
             top: previewPos.top,
             width: previewPos.width,
           }}
+          onMouseEnter={() => {
+            if (previewInteractive) cancelHoverLeave()
+          }}
+          onMouseLeave={() => {
+            if (previewInteractive) scheduleHoverLeave()
+          }}
+          onMouseDown={(e) => {
+            if (previewInteractive) e.stopPropagation()
+          }}
+          onClick={() => {
+            if (!previewInteractive) return
+            const cardId = shelfIds[selected]
+            if (!cardId) return
+            setShelfHovered(false)
+            scheduleRetract()
+            void doSwap(cardId, selected)
+          }}
         >
-          <div className="wb-shelfpreview-head">
-            <span
-              className="wb-shelfpreview-icon"
-              data-card-icon-kind={shelfCardIconKind(selectedCard)}
-            >
-              <CardKindIcon kind={selectedCard.kind} isSsh={selectedIsSsh} size={14} />
-            </span>
-            {selectedIsSsh && <span className="wb-ssh-badge">SSH</span>}
-            <span className="wb-shelfpreview-title">{selectedCard.title()}</span>
-            {selectedStatus && <span className={`wb-shelfspine-dot ${selectedStatus}`} />}
-            <span className="wb-shelfpreview-index">
-              {selected + 1} / {shelfIds.length}
-            </span>
-          </div>
-          <div className="wb-shelfpreview-body">
-            <ShelfPreviewBody
-              snapUrl={selectedSnap?.url}
-              doc={selectedMdDoc}
-              startLine={selectedMdStartLine}
-              cardKind={selectedCard.kind}
-              iconKind={shelfCardIconKind(selectedCard)}
-              isSsh={selectedIsSsh}
-              title={selectedCard.title()}
-            />
-          </div>
-          <div className="wb-shelfpreview-foot">
-            <span className="wb-shelfpreview-meta">
-              {formatShelfPreviewSubtitle({
-                path: selectedCard.path(),
-                workspaceRoot,
-                title: selectedCard.title(),
-                isSsh: selectedIsSsh,
-                sshTarget: shelfCardSshTarget(selectedCard),
-                fallbackLabel: shelfCardFallbackLabel(selectedCard),
-              })}
-            </span>
-            <span className="wb-shelfpreview-hint">
-              {switcher.active ? t('shelf.releaseToSwap') : t('shelf.clickToSwap')}
-            </span>
+          <div className="wb-shelfpreview-surface">
+            <div className="wb-shelfpreview-head">
+              <span
+                className="wb-shelfpreview-icon"
+                data-card-icon-kind={shelfCardIconKind(selectedCard)}
+              >
+                <CardKindIcon kind={selectedCard.kind} isSsh={selectedIsSsh} size={14} />
+              </span>
+              {selectedIsSsh && <span className="wb-ssh-badge">SSH</span>}
+              <span className="wb-shelfpreview-title">{selectedCard.title()}</span>
+              {selectedStatus && <span className={`wb-shelfspine-dot ${selectedStatus}`} />}
+              <span className="wb-shelfpreview-index">
+                {selected + 1} / {shelfIds.length}
+              </span>
+            </div>
+            <div className="wb-shelfpreview-body">
+              <ShelfPreviewBody
+                snapUrl={selectedSnap?.url}
+                doc={selectedMdDoc}
+                startLine={selectedMdStartLine}
+                cardKind={selectedCard.kind}
+                iconKind={shelfCardIconKind(selectedCard)}
+                isSsh={selectedIsSsh}
+                title={selectedCard.title()}
+              />
+            </div>
+            <div className="wb-shelfpreview-foot">
+              <span className="wb-shelfpreview-meta">
+                {formatShelfPreviewSubtitle({
+                  path: selectedCard.path(),
+                  workspaceRoot,
+                  title: selectedCard.title(),
+                  isSsh: selectedIsSsh,
+                  sshTarget: shelfCardSshTarget(selectedCard),
+                  fallbackLabel: shelfCardFallbackLabel(selectedCard),
+                })}
+              </span>
+              <span className="wb-shelfpreview-hint">
+                {switcher.active ? t('shelf.releaseToSwap') : t('shelf.clickToSwap')}
+              </span>
+            </div>
           </div>
         </div>
       )}

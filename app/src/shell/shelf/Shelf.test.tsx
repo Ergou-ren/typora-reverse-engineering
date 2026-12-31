@@ -1030,10 +1030,10 @@ describe('Shelf dual-gesture Pointer Events reorder, 4-edge docking & floating i
     expect(handleEl().dataset.dock).toBe('top')
     expect(handleEl().dataset.orientation).toBe('horizontal')
 
-    // Leaving shelf hides the handle after the 120ms leave grace
+    // Leaving shelf hides the handle after the 180ms leave grace
     act(() => {
       shelfEl().dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
-      vi.advanceTimersByTime(150)
+      vi.advanceTimersByTime(200)
     })
     expect(handleEl().dataset.visible).toBe('false')
 
@@ -1061,5 +1061,126 @@ describe('Shelf dual-gesture Pointer Events reorder, 4-edge docking & floating i
       window.dispatchEvent(makePointerEvent('pointerup', { clientX: 460, clientY: 280 }))
     })
     expect(getUi().shelfDock.dock).toBe('floating')
+  })
+
+  it('keeps preview card alive when moving pointer from spine into preview and opens document on preview click across docked & floating states', async () => {
+    vi.useFakeTimers()
+    const manager = makeLiveManager(['c1', 'c2', 'c3'])
+    mountWithStage(manager, 1000, 600)
+
+    const shelfEl = () => container.querySelector<HTMLElement>('.wb-shelf')!
+    const handleEl = () => container.querySelector<HTMLElement>('.wb-shelf-handle')!
+
+    // 1. Right-docked: hover spine 1 -> preview opens -> leave shelf & enter preview -> stays open past grace timer
+    const slots = container.querySelectorAll<HTMLElement>('.wb-shelfslot')
+    act(() => {
+      shelfEl().dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      slots[1].dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    const preview = container.querySelector<HTMLElement>('.wb-shelfpreview')!
+    expect(preview).not.toBeNull()
+    expect(preview.getAttribute('role')).toBe('button')
+    expect(preview.getAttribute('aria-label')).toBe(t('shelf.swapHint', { title: 'c2.md' }))
+    expect(preview.dataset.interactive).toBe('true')
+
+    act(() => {
+      shelfEl().dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+      vi.advanceTimersByTime(80)
+      preview.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      vi.advanceTimersByTime(250)
+    })
+    expect(container.querySelector('.wb-shelfpreview')).not.toBeNull()
+    expect(handleEl().dataset.visible).toBe('true')
+
+    // Clicking preview swaps in c2, closes preview, and clears shelfHovered
+    await act(async () => {
+      preview.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(manager.swapIn).toHaveBeenCalledTimes(1)
+    expect(manager.swapIn).toHaveBeenCalledWith('c2')
+    expect(container.querySelector('.wb-shelfpreview')).toBeNull()
+    expect(handleEl().dataset.visible).toBe('false')
+
+    // 2. Floating dock state: clicking a spine opens document AND clicking preview card opens document
+    act(() => {
+      setUi({
+        shelfDock: {
+          dock: 'floating',
+          edgeOffsetRatio: 0.5,
+          floatingPos: { xRatio: 0.5, yRatio: 0.5 },
+        },
+      })
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 500, clientY: 300 }))
+    })
+    expect(shelfEl().dataset.dock).toBe('floating')
+
+    // 2a. Clicking a spine directly in floating mode opens c1
+    const floatSlots = container.querySelectorAll<HTMLElement>('.wb-shelfslot')
+    act(() => {
+      floatSlots[0].dispatchEvent(makePointerEvent('pointerdown', { clientX: 500, clientY: 260 }))
+      window.dispatchEvent(makePointerEvent('pointerup', { clientX: 500, clientY: 260 }))
+    })
+    await act(async () => {
+      floatSlots[0].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(manager.swapIn).toHaveBeenCalledTimes(2)
+    expect(manager.swapIn).toHaveBeenLastCalledWith('c1')
+
+    // 2b. Hovering spine 2 in floating mode -> moving onto preview -> clicking preview opens c3
+    act(() => {
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 500, clientY: 300 }))
+    })
+    act(() => {
+      shelfEl().dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      floatSlots[2].dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    const floatPreview = container.querySelector<HTMLElement>('.wb-shelfpreview')!
+    expect(floatPreview).not.toBeNull()
+    expect(floatPreview.dataset.dock).toBe('floating')
+
+    act(() => {
+      shelfEl().dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+      vi.advanceTimersByTime(100)
+      floatPreview.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      vi.advanceTimersByTime(250)
+    })
+    expect(container.querySelector('.wb-shelfpreview')).not.toBeNull()
+
+    await act(async () => {
+      floatPreview.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(manager.swapIn).toHaveBeenCalledTimes(3)
+    expect(manager.swapIn).toHaveBeenLastCalledWith('c3')
+    expect(container.querySelector('.wb-shelfpreview')).toBeNull()
+
+    // 3. Leaving preview completely collapses it after the 180ms grace timer
+    act(() => {
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 500, clientY: 300 }))
+    })
+    act(() => {
+      shelfEl().dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      floatSlots[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    const previewToLeave = container.querySelector<HTMLElement>('.wb-shelfpreview')!
+    act(() => {
+      shelfEl().dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+      previewToLeave.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      previewToLeave.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+      vi.advanceTimersByTime(200)
+    })
+    expect(container.querySelector('.wb-shelfpreview')).toBeNull()
+
+    // 4. During ⌃Tab keyboard switcher, preview is marked non-interactive and ignores clicks
+    act(() => {
+      shelfSwitcherApi.next(false)
+    })
+    const switcherPreview = container.querySelector<HTMLElement>('.wb-shelfpreview')!
+    expect(switcherPreview).not.toBeNull()
+    expect(switcherPreview.dataset.interactive).toBe('false')
+    expect(switcherPreview.getAttribute('role')).toBeNull()
+    await act(async () => {
+      switcherPreview.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(manager.swapIn).toHaveBeenCalledTimes(3)
   })
 })
