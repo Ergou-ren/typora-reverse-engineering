@@ -99,6 +99,8 @@ export interface UiState {
   sshDialog: SshDialogState | null
   /** Transient focus mode (workbench-ui-design §8): never persisted to session.json. */
   focusMode: boolean
+  /** One-shot request to reveal & highlight a file in FileTreePanel (Issue #330). */
+  revealTreeRequest: { path: string; seq: number } | null
 }
 
 const MAX_NOTIFICATIONS = 4
@@ -133,7 +135,10 @@ let state: UiState = {
   confirmDialog: null,
   sshDialog: null,
   focusMode: false,
+  revealTreeRequest: null,
 }
+
+let nextRevealTreeSeq = 1
 
 let nextNotificationId = 1
 const notificationTimers = new Map<number, ReturnType<typeof setTimeout>>()
@@ -286,6 +291,15 @@ export function closeSshDialog(): void {
   if (state.sshDialog === null) return
   state = { ...state, sshDialog: null }
   emit()
+}
+
+/** Switches to the Files tab on whichever sidebar hosts `home` (single or dual sidebar) and requests FileTreePanel to reveal & highlight `path` (Issue #330). */
+export function requestRevealInFileTree(path: string): void {
+  activateSidebarPanel('home')
+  setUi({
+    homeTab: 'files',
+    revealTreeRequest: { path, seq: nextRevealTreeSeq++ },
+  })
 }
 
 export function getUi(): UiState {

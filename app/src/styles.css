@@ -2673,7 +2673,8 @@ body.wb-rail-dragging * {
   z-index: 2;
 }
 
-.wb-treerow.is-context-target {
+.wb-treerow.is-context-target,
+.wb-treerow.is-revealed {
   background: var(--ftmenu-active-bg);
   border-color: var(--sb-input-focus-border);
   color: var(--ftmenu-active-fg);
@@ -2754,6 +2755,11 @@ body.wb-rail-dragging * {
 
 .wb-ftmenu-sub {
   min-width: 214px;
+}
+
+.wb-git-ctx-menu {
+  min-width: 224px;
+  max-width: 312px;
 }
 
 .wb-ftmenu-sep {
@@ -9670,6 +9676,15 @@ body.wb-resizing-row * {
   align-items: center;
   justify-content: space-between;
   padding: var(--space-0-5) var(--space-1-5);
+  border-radius: var(--radius-md);
+}
+
+.wb-git-sec-head.is-context-target {
+  background: var(--ftmenu-active-bg);
+}
+
+.wb-git-sec-head.is-context-target .wb-git-sec-title {
+  color: var(--ftmenu-active-fg);
 }
 
 .wb-git-sec-title {
@@ -9724,6 +9739,16 @@ body.wb-resizing-row * {
   background: var(--sb-hover);
 }
 
+.wb-git-folder-row.is-context-target {
+  background: var(--ftmenu-active-bg);
+  color: var(--ftmenu-active-fg);
+}
+
+.wb-git-folder-row.is-context-target .wb-git-chev,
+.wb-git-folder-row.is-context-target .wb-git-diricon {
+  color: var(--ftmenu-active-fg);
+}
+
 .wb-git-chev,
 .wb-git-diricon {
   color: var(--sb-ink-3);
@@ -9758,6 +9783,11 @@ body.wb-resizing-row * {
   box-shadow: var(--sb-active-shadow);
   color: var(--sb-ink-strong);
   font-weight: 500;
+}
+
+.wb-git-row.is-context-target {
+  background: var(--ftmenu-active-bg);
+  color: var(--ftmenu-active-fg);
 }
 
 .wb-git-row-name {
@@ -10013,8 +10043,26 @@ body.wb-resizing-row * {
   display: flex;
   align-items: baseline;
   gap: var(--space-1-5);
+  padding: var(--space-0-5) var(--space-1);
+  margin: 0 calc(var(--space-1) * -1);
+  border-radius: var(--radius-control);
   font-size: var(--text-xs);
   line-height: 1.35;
+  cursor: default;
+  transition: background var(--dur-fast) var(--ease-standard);
+}
+
+.wb-git-commit-row:hover {
+  background: var(--sb-hover);
+}
+
+.wb-git-commit-row.is-context-target {
+  background: var(--ftmenu-active-bg);
+}
+
+.wb-git-commit-row.is-context-target .wb-git-commit-msg,
+.wb-git-commit-row.is-context-target .wb-git-commit-sha {
+  color: var(--ftmenu-active-fg);
 }
 
 .wb-git-commit-sha {

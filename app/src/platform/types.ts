@@ -354,6 +354,10 @@ export interface Platform {
   gitPush(workspaceRoot: string): Promise<GitSyncResult>
   /** Computes structured diff hunks for a repo-relative file (staged or working tree) (ADR 0023). */
   gitFileDiff(workspaceRoot: string, relPath: string, staged: boolean): Promise<GitFileDiffResult>
+  /** Appends a normalized repo-relative pattern to `<workspaceRoot>/.gitignore` idempotently (Issue #330). */
+  gitIgnoreAppend(workspaceRoot: string, pattern: string): Promise<GitIgnoreAppendResult>
+  /** Soft-resets HEAD to HEAD~1, preserving committed changes in the staging area (Issue #330). */
+  gitUndoLastCommit(workspaceRoot: string): Promise<GitUndoCommitResult>
   /** Probes whether `codex` CLI is installed and returns its version/path & available installers (ADR 0024). */
   codexProbe(): Promise<CodexProbeResult>
   /** Starts an allowlisted Codex CLI installation (`npm` or `brew`), streaming progress on `codex-event` (ADR 0024). */
@@ -1117,3 +1121,15 @@ export type CodexEvent =
       cancelled: boolean
       error: string | null
     }
+
+export interface GitIgnoreAppendResult {
+  added: boolean
+  pattern: string
+}
+
+export interface GitUndoCommitResult {
+  undoneSha: string
+  undoneShortSha: string
+  undoneMessage: string
+  headShort: string
+}

@@ -1260,6 +1260,47 @@ const en: typeof zh = {
   'codex.allowOnce': 'Allow Once',
   'codex.allowSession': 'Session',
   'codex.decline': 'Decline',
+
+  // ---- Git Sidebar Context Menu (Issue #330) ----
+  'git.menu.ariaLabel': 'Git sidebar actions',
+  'git.menu.openDiff': 'Open Diff',
+  'git.menu.openFile': 'Open File',
+  'git.menu.openInSplit': 'Open in Split',
+  'git.menu.stage': 'Stage Changes',
+  'git.menu.unstage': 'Unstage Changes',
+  'git.menu.addToGitignore': 'Add to .gitignore',
+  'git.menu.revealInFileTree': 'Reveal in File Tree',
+  'git.menu.copyAbsolutePath': 'Copy Absolute Path',
+  'git.menu.deletedDisabledHint': 'This file was deleted from the working tree',
+  'git.menu.untrackedProtectedHint':
+    'Only untracked files are present; use Move to Trash on individual files to avoid accidental loss',
+  'git.menu.stageFolder': 'Stage All Changes in Folder',
+  'git.menu.unstageFolder': 'Unstage All Changes in Folder',
+  'git.menu.discardFolder': 'Discard All Changes in Folder',
+  'git.menu.stageAll': 'Stage All Changes',
+  'git.menu.unstageAll': 'Unstage All Changes',
+  'git.menu.collapseAllDirs': 'Collapse All Folders',
+  'git.menu.expandAllDirs': 'Expand All Folders',
+  'git.menu.copyShortSha': 'Copy Short SHA',
+  'git.menu.copyFullSha': 'Copy Full SHA',
+  'git.menu.copyCommitMessage': 'Copy Commit Message',
+  'git.menu.undoLastCommit': 'Undo Last Commit (Soft Reset)',
+  'git.discard.confirmFolderMessage':
+    'Discard unstaged changes across {count} tracked file(s) in “{folder}”? This action cannot be undone.',
+  'git.discard.confirmFolderWithUntracked':
+    'Discard unstaged changes across {count} tracked file(s) in “{folder}”? This action cannot be undone. {untrackedCount} untracked file(s) will be kept safely untouched.',
+  'git.discard.confirmAllWithUntracked':
+    'Discard unstaged changes across {count} tracked file(s)? This action cannot be undone. {untrackedCount} untracked file(s) will be kept safely untouched.',
+  'git.undoCommit.confirmTitle': 'Undo Last Commit',
+  'git.undoCommit.confirmMessage':
+    'Soft-reset HEAD to its parent commit to undo {sha} (“{message}”)? All changes remain safely staged and no code will be lost.',
+  'git.undoCommit.confirmAction': 'Soft Undo Commit',
+  'git.toast.gitignoreAdded': 'Added “{pattern}” to .gitignore',
+  'git.toast.gitignoreAlreadyExists': '“{pattern}” is already in .gitignore',
+  'git.toast.commitUndone': 'Undid commit {sha} — changes kept in staging area',
+  'git.toast.copiedShortSha': 'Short SHA copied',
+  'git.toast.copiedFullSha': 'Full SHA copied',
+  'git.toast.copiedCommitMessage': 'Commit message copied',
 }
 
 export default en

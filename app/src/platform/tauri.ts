@@ -45,8 +45,10 @@ import type {
   GitBranchInfo,
   GitCommitSummary,
   GitFileDiffResult,
+  GitIgnoreAppendResult,
   GitStatusResult,
   GitSyncResult,
+  GitUndoCommitResult,
   CodexProbeResult,
   CodexInstallStarted,
   CodexConnectionInfo,
@@ -559,6 +561,10 @@ export const tauriPlatform: Platform = {
   gitPush: (workspaceRoot) => invoke<GitSyncResult>('git_push', { workspaceRoot }),
   gitFileDiff: (workspaceRoot, relPath, staged) =>
     invoke<GitFileDiffResult>('git_file_diff', { workspaceRoot, relPath, staged }),
+  gitIgnoreAppend: (workspaceRoot, pattern) =>
+    invoke<GitIgnoreAppendResult>('git_ignore_append', { workspaceRoot, pattern }),
+  gitUndoLastCommit: (workspaceRoot) =>
+    invoke<GitUndoCommitResult>('git_undo_last_commit', { workspaceRoot }),
   codexProbe: () => invoke<CodexProbeResult>('codex_probe'),
   codexInstall: (method) => invoke<CodexInstallStarted>('codex_install', { method }),
   codexCancelInstall: () => invoke<void>('codex_cancel_install'),

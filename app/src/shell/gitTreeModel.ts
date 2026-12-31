@@ -2,7 +2,7 @@
 // builders, and relative time formatters for Git sidebar & file tree badges
 // (ADR 0023, Issue #318).
 
-import type { GitFileStatus, GitStatusCode, GitStatusResult } from '../platform/types'
+import type { GitFileStatus, GitStatusCode, GitStatusResult, PlatformOS } from '../platform/types'
 
 export interface GitTreeFolderNode {
   kind: 'folder'
@@ -189,4 +189,110 @@ export function formatRelativeCommitTime(timestampSec: number, nowMs: number = D
   const months = Math.floor(days / 30)
   if (months < 12) return `${months}mo`
   return `${Math.floor(months / 12)}y`
+}
+
+/** Recursively collects all changed files inside a Git tree folder node. */
+export function collectFolderFiles(node: GitTreeFolderNode): GitFileStatus[] {
+  const out: GitFileStatus[] = []
+  const visit = (children: GitTreeNode[]) => {
+    for (const child of children) {
+      if (child.kind === 'file') out.push(child.file)
+      else visit(child.children)
+    }
+  }
+  visit(node.children)
+  return out
+}
+
+/** Recursively collects all folder paths in a Git file tree (for collapse/expand all). */
+export function collectAllFolderPaths(nodes: GitTreeNode[]): string[] {
+  const out: string[] = []
+  const visit = (list: GitTreeNode[]) => {
+    for (const node of list) {
+      if (node.kind === 'folder') {
+        out.push(node.path)
+        visit(node.children)
+      }
+    }
+  }
+  visit(nodes)
+  return out
+}
+
+/** Splits working-tree entries into tracked changes and untracked (`U`) files so bulk discard never silently deletes untracked files. */
+export function partitionWorkingFiles(files: readonly GitFileStatus[]): {
+  tracked: GitFileStatus[]
+  untracked: GitFileStatus[]
+} {
+  const tracked: GitFileStatus[] = []
+  const untracked: GitFileStatus[] = []
+  for (const file of files) {
+    if (file.code === 'U') untracked.push(file)
+    else tracked.push(file)
+  }
+  return { tracked, untracked }
+}
+
+/** Joins a workspace root and repo-relative POSIX path into an OS-appropriate absolute path. */
+export function joinRepoPath(
+  workspaceRoot: string,
+  relPath: string,
+  os: PlatformOS = 'mac',
+): string {
+  const sep = os === 'windows' && workspaceRoot.includes('\\') ? '\\' : '/'
+  const cleanRoot = workspaceRoot.replace(/[/\\]+$/, '')
+  const cleanRel = relPath.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '')
+  if (!cleanRel) return workspaceRoot
+  const formattedRel = sep === '\\' ? cleanRel.replace(/\//g, '\\') : cleanRel
+  if (!cleanRoot) return `${sep}${formattedRel}`
+  return `${cleanRoot}${sep}${formattedRel}`
+}
+
+/** Returns ordered ancestor directory paths between `workspaceRoot` (exclusive) and `relPath` (exclusive). */
+export function ancestorDirsForRelPath(
+  workspaceRoot: string,
+  relPath: string,
+  os: PlatformOS = 'mac',
+): string[] {
+  const cleanRel = relPath.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '')
+  const parts = cleanRel.split('/').filter(Boolean)
+  if (parts.length <= 1) return []
+  const dirs: string[] = []
+  let relAcc = ''
+  for (let i = 0; i < parts.length - 1; i++) {
+    relAcc = relAcc ? `${relAcc}/${parts[i]}` : parts[i]
+    dirs.push(joinRepoPath(workspaceRoot, relAcc, os))
+  }
+  return dirs
+}
+
+/**
+ * Computes viewport-safe context menu coordinates with automatic horizontal and
+ * vertical edge flipping (e.g. upward flip for bottom Recent Commits rows) plus
+ * clamping when neither side has full room.
+ */
+export function computeGitMenuPosition(
+  anchor: { x: number; y: number },
+  menuSize: { width: number; height: number },
+  viewport: { width: number; height: number },
+  margin = 8,
+): { left: number; top: number; flippedX: boolean; flippedY: boolean } {
+  const maxLeft = Math.max(margin, viewport.width - menuSize.width - margin)
+  const maxTop = Math.max(margin, viewport.height - menuSize.height - margin)
+
+  const fitsRight = anchor.x + menuSize.width + margin <= viewport.width
+  const flipLeftCandidate = anchor.x - menuSize.width
+  const flippedX = !fitsRight && flipLeftCandidate >= margin
+  const left = flippedX
+    ? Math.min(Math.max(margin, flipLeftCandidate), maxLeft)
+    : Math.min(Math.max(margin, anchor.x), maxLeft)
+
+  const fitsDown = anchor.y + menuSize.height + margin <= viewport.height
+  const flipUpCandidate = anchor.y - menuSize.height
+  const flippedY = !fitsDown && flipUpCandidate >= margin
+  const top = flippedY
+    ? Math.min(Math.max(margin, flipUpCandidate), maxTop)
+    : Math.min(Math.max(margin, anchor.y), maxTop)
+
+  return { left, top, flippedX, flippedY }
 }

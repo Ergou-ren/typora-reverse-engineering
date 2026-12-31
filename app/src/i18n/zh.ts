@@ -1234,6 +1234,46 @@ const zh = {
   'codex.allowOnce': '允许一次',
   'codex.allowSession': '本次会话',
   'codex.decline': '拒绝',
+
+  // ---- Git Sidebar Context Menu (Issue #330) ----
+  'git.menu.ariaLabel': 'Git 侧栏操作菜单',
+  'git.menu.openDiff': '查看变更对比',
+  'git.menu.openFile': '打开原文件',
+  'git.menu.openInSplit': '在分屏中打开文件',
+  'git.menu.stage': '暂存更改',
+  'git.menu.unstage': '取消暂存',
+  'git.menu.addToGitignore': '添加到 .gitignore',
+  'git.menu.revealInFileTree': '在文件树中定位',
+  'git.menu.copyAbsolutePath': '复制绝对路径',
+  'git.menu.deletedDisabledHint': '该文件已从工作区删除，无法打开或定位',
+  'git.menu.untrackedProtectedHint': '仅包含未跟踪文件；为防误删，请对单个文件使用「移到废纸篓」',
+  'git.menu.stageFolder': '暂存此文件夹内全部更改',
+  'git.menu.unstageFolder': '取消暂存此文件夹内全部更改',
+  'git.menu.discardFolder': '放弃此文件夹内全部更改',
+  'git.menu.stageAll': '全部暂存',
+  'git.menu.unstageAll': '全部取消暂存',
+  'git.menu.collapseAllDirs': '折叠所有目录',
+  'git.menu.expandAllDirs': '展开所有目录',
+  'git.menu.copyShortSha': '复制短 SHA',
+  'git.menu.copyFullSha': '复制完整 SHA',
+  'git.menu.copyCommitMessage': '复制提交信息',
+  'git.menu.undoLastCommit': '撤销最近一次提交 (Soft Reset)',
+  'git.discard.confirmFolderMessage':
+    '确定要放弃文件夹「{folder}」内 {count} 个已跟踪文件的未暂存更改吗？此操作无法撤销。',
+  'git.discard.confirmFolderWithUntracked':
+    '确定要放弃文件夹「{folder}」内 {count} 个已跟踪文件的未暂存更改吗？此操作无法撤销。其余 {untrackedCount} 个未跟踪文件将被安全保留，不会被删除。',
+  'git.discard.confirmAllWithUntracked':
+    '确定要放弃全部 {count} 个已跟踪文件的未暂存更改吗？此操作无法撤销。其余 {untrackedCount} 个未跟踪文件将被安全保留，不会被删除。',
+  'git.undoCommit.confirmTitle': '撤销最近一次提交',
+  'git.undoCommit.confirmMessage':
+    '确定将 HEAD 软重置（Soft Reset）到上一提交以撤销 {sha}（{message}）吗？所有已提交的代码更改都将完整保留在暂存区中，不会丢失任何代码。',
+  'git.undoCommit.confirmAction': '软撤销提交',
+  'git.toast.gitignoreAdded': '已将「{pattern}」添加到 .gitignore',
+  'git.toast.gitignoreAlreadyExists': '「{pattern}」已在 .gitignore 中',
+  'git.toast.commitUndone': '已软撤销提交 {sha}，更改已保留在暂存区',
+  'git.toast.copiedShortSha': '已复制短 SHA',
+  'git.toast.copiedFullSha': '已复制完整 SHA',
+  'git.toast.copiedCommitMessage': '已复制提交信息',
 }
 
 export default zh

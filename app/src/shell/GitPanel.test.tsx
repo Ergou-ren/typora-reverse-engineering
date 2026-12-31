@@ -261,3 +261,441 @@ describe('GitPanel & FileTreePanel Git status badges (Issue #318)', () => {
     expect(folderDot).toBeTruthy()
   })
 })
+
+function openContextMenu(el: Element, x = 80, y = 90) {
+  const ev = new MouseEvent('contextmenu', {
+    bubbles: true,
+    cancelable: true,
+    clientX: x,
+    clientY: y,
+  })
+  el.dispatchEvent(ev)
+  return ev
+}
+
+describe('GitPanel Scheme 1 pure-paper context menus (Issue #330)', () => {
+  let container: HTMLDivElement
+  let root: Root
+  let manager: CardManager
+  let controller: WorkspaceController
+
+  beforeEach(() => {
+    clearBrowserMockGitRepos()
+    clearBrowserMockFs()
+    resetGitStoreForTests()
+    setUi({
+      workspaceRoot: '/ws',
+      sidebarPanel: 'git',
+      homeTab: 'outline',
+      sidebarOpen: true,
+      confirmDialog: null,
+      notifications: [],
+      revealTreeRequest: null,
+    })
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    manager = new CardManager({
+      platform: browserPlatform,
+      notify: vi.fn(),
+    })
+    controller = new WorkspaceController({
+      platform: browserPlatform,
+      manager,
+      notify: vi.fn(),
+      fileExtensions: () => ['md', 'mindmap'],
+    })
+  })
+
+  afterEach(() => {
+    act(() => root.unmount())
+    controller.dispose()
+    container.remove()
+    vi.restoreAllMocks()
+    clearBrowserMockGitRepos()
+    clearBrowserMockFs()
+    resetGitStoreForTests()
+  })
+
+  it('handles File row context menu (working tracked, untracked trash, staged, deleted disabled, open/split/diff, gitignore, paths, Finder, Reveal in File Tree)', async () => {
+    seedBrowserMockFs({
+      dirs: ['/ws', '/ws/notes', '/ws/notes/2026', '/ws/docs'],
+      files: {
+        '/ws/docs/arch.md': '# Arch',
+        '/ws/notes/2026/plan.md': '# Plan',
+        '/ws/notes/2026/draft.md': '# Draft',
+      },
+    })
+    seedBrowserMockGitRepo('/ws', {
+      branch: 'main',
+      headShort: 'aaaa111',
+      staged: [{ path: 'docs/arch.md', code: 'M' }],
+      unstaged: [
+        { path: 'notes/2026/plan.md', code: 'M' },
+        { path: 'notes/2026/removed.md', code: 'D' },
+      ],
+      untracked: [{ path: 'notes/2026/draft.md', code: 'U' }],
+      recentCommits: [],
+    })
+    await controller.setRoot('/ws')
+    await refreshGitStatus('/ws', browserPlatform)
+
+    const openSpy = vi.spyOn(manager, 'open').mockResolvedValue(null)
+    const openKindSpy = vi.spyOn(manager, 'openKind').mockResolvedValue(null as never)
+    const clipSpy = vi.spyOn(browserPlatform, 'writeClipboardText').mockResolvedValue(true)
+    const revealOsSpy = vi
+      .spyOn(browserPlatform, 'revealInFileManager')
+      .mockResolvedValue(undefined)
+    const trashSpy = vi.spyOn(browserPlatform, 'trashEntry')
+    const ignoreSpy = vi.spyOn(browserPlatform, 'gitIgnoreAppend')
+
+    await act(async () => {
+      root.render(<GitPanel controller={controller} manager={manager} plat={browserPlatform} />)
+      await Promise.resolve()
+    })
+
+    // 1. Working tracked file (`notes/2026/plan.md`): open-file, open-split, open-diff, copy paths, Finder, Reveal in File Tree
+    const trackedRow = container.querySelector('[data-git-row="notes/2026/plan.md"]')!
+    act(() => {
+      const ev = openContextMenu(trackedRow)
+      expect(ev.defaultPrevented).toBe(true)
+    })
+    const menu = document.body.querySelector<HTMLElement>('[data-testid="git-context-menu"]')!
+    expect(menu).not.toBeNull()
+    expect(menu.dataset.contextKind).toBe('file')
+    expect(menu.classList.contains('wb-ftmenu')).toBe(true)
+    expect(menu.querySelector('[data-menu-action="stage"]')).not.toBeNull()
+    expect(menu.querySelector('[data-menu-action="discard"]')).not.toBeNull()
+    expect(menu.querySelector('[data-menu-action="trash"]')).toBeNull()
+
+    // Open File
+    act(() => {
+      menu.querySelector<HTMLButtonElement>('[data-menu-action="open-file"]')!.click()
+    })
+    expect(openSpy).toHaveBeenCalledWith('/ws/notes/2026/plan.md')
+
+    // Open in Split
+    act(() => {
+      openContextMenu(trackedRow)
+    })
+    act(() => {
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="open-split"]')!.click()
+    })
+    expect(openSpy).toHaveBeenCalledWith('/ws/notes/2026/plan.md', { mode: 'split' })
+
+    // Open Diff
+    act(() => {
+      openContextMenu(trackedRow)
+    })
+    act(() => {
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="open-diff"]')!.click()
+    })
+    expect(openKindSpy).toHaveBeenCalledWith('git-diff', {
+      path: null,
+      gitDiffTarget: { workspaceRoot: '/ws', relPath: 'notes/2026/plan.md', staged: false },
+    })
+
+    // Copy Relative Path & Copy Absolute Path
+    act(() => {
+      openContextMenu(trackedRow)
+    })
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="copy-rel"]')!.click()
+      await Promise.resolve()
+    })
+    expect(clipSpy).toHaveBeenLastCalledWith('notes/2026/plan.md')
+
+    act(() => {
+      openContextMenu(trackedRow)
+    })
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="copy-abs"]')!.click()
+      await Promise.resolve()
+    })
+    expect(clipSpy).toHaveBeenLastCalledWith('/ws/notes/2026/plan.md')
+
+    // Reveal in Finder
+    act(() => {
+      openContextMenu(trackedRow)
+    })
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="reveal-os"]')!.click()
+      await Promise.resolve()
+    })
+    expect(revealOsSpy).toHaveBeenCalledWith('/ws/notes/2026/plan.md')
+
+    // Reveal in File Tree -> switches to home/files, expands ancestors, sets revealTreeRequest
+    act(() => {
+      openContextMenu(trackedRow)
+    })
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="reveal-tree"]')!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(getUi().sidebarPanel).toBe('home')
+    expect(getUi().homeTab).toBe('files')
+    expect(getUi().revealTreeRequest?.path).toBe('/ws/notes/2026/plan.md')
+    expect(controller.tree.isExpanded('/ws/notes')).toBe(true)
+    expect(controller.tree.isExpanded('/ws/notes/2026')).toBe(true)
+
+    // Dual-sidebar compatibility: when `home` is docked on the right rail, Reveal opens the right sidebar
+    setUi({
+      sidebarRailOrder: ['search', 'sessions', 'git'],
+      rightRailOrder: ['home'],
+      rightSidebarOpen: false,
+      rightSidebarPanel: null,
+      homeTab: 'outline',
+    })
+    act(() => {
+      openContextMenu(trackedRow)
+    })
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="reveal-tree"]')!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(getUi().rightSidebarOpen).toBe(true)
+    expect(getUi().rightSidebarPanel).toBe('home')
+    expect(getUi().homeTab).toBe('files')
+    // Restore default rail order for subsequent tests
+    setUi({
+      sidebarRailOrder: ['home', 'search', 'sessions', 'git'],
+      rightRailOrder: [],
+      sidebarPanel: 'git',
+    })
+
+    // 2. Deleted (`D`) file disables open-file, open-split, reveal-tree, reveal-os
+    const deletedRow = container.querySelector('[data-git-row="notes/2026/removed.md"]')!
+    act(() => {
+      openContextMenu(deletedRow)
+    })
+    expect(
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="open-file"]')?.disabled,
+    ).toBe(true)
+    expect(
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="open-split"]')?.disabled,
+    ).toBe(true)
+    expect(
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="reveal-tree"]')?.disabled,
+    ).toBe(true)
+    expect(
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="reveal-os"]')?.disabled,
+    ).toBe(true)
+    expect(
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="open-diff"]')?.disabled,
+    ).toBe(false)
+
+    // 3. Staged file shows Unstage + Add to .gitignore (not Stage/Discard)
+    const stagedRow = container.querySelector('[data-git-row="docs/arch.md"]')!
+    act(() => {
+      openContextMenu(stagedRow)
+    })
+    expect(document.body.querySelector('[data-menu-action="unstage"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-menu-action="stage"]')).toBeNull()
+    expect(document.body.querySelector('[data-menu-action="discard"]')).toBeNull()
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="gitignore"]')!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(ignoreSpy).toHaveBeenCalledWith('/ws', 'docs/arch.md')
+
+    // 4. Untracked (`U`) file shows Move to Trash (danger) with confirmation dialog -> calls trashEntry
+    const untrackedRow = container.querySelector('[data-git-row="notes/2026/draft.md"]')!
+    act(() => {
+      openContextMenu(untrackedRow)
+    })
+    expect(document.body.querySelector('[data-menu-action="trash"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-menu-action="discard"]')).toBeNull()
+    act(() => {
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="trash"]')!.click()
+    })
+    expect(getUi().confirmDialog?.tone).toBe('danger')
+    await act(async () => {
+      resolveConfirmDialog(true)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(trashSpy).toHaveBeenCalledWith('/ws/notes/2026/draft.md')
+  })
+
+  it('handles Folder row, Section header (tree collapse/expand + safe discard), Recent Commit row (HEAD-only soft undo), and keyboard/outside dismiss', async () => {
+    seedBrowserMockGitRepo('/ws', {
+      branch: 'main',
+      headShort: 'bbbb222',
+      staged: [{ path: 'docs/a.md', code: 'M' }],
+      unstaged: [{ path: 'notes/2026/plan.md', code: 'M' }],
+      untracked: [
+        { path: 'notes/2026/draft.md', code: 'U' },
+        { path: 'scratch/only-new.md', code: 'U' },
+      ],
+      recentCommits: [
+        {
+          sha: 'bbbb222000000000000000000000000000000000',
+          shortSha: 'bbbb222',
+          message: 'feat: latest head commit',
+          author: 'Pica',
+          timestamp: Math.floor(Date.now() / 1000) - 120,
+        },
+        {
+          sha: 'aaaa111000000000000000000000000000000000',
+          shortSha: 'aaaa111',
+          message: 'chore: initial commit',
+          author: 'Pica',
+          timestamp: Math.floor(Date.now() / 1000) - 3600,
+        },
+      ],
+    })
+    await refreshGitStatus('/ws', browserPlatform)
+
+    const clipSpy = vi.spyOn(browserPlatform, 'writeClipboardText').mockResolvedValue(true)
+    const discardSpy = vi.spyOn(browserPlatform, 'gitDiscard')
+    const ignoreSpy = vi.spyOn(browserPlatform, 'gitIgnoreAppend')
+    const stageSpy = vi.spyOn(browserPlatform, 'gitStage')
+    const undoSpy = vi.spyOn(browserPlatform, 'gitUndoLastCommit')
+
+    await act(async () => {
+      root.render(<GitPanel controller={controller} manager={manager} plat={browserPlatform} />)
+      await Promise.resolve()
+    })
+
+    // 1. Folder row with ONLY untracked files (`scratch`) disables `discard-folder`
+    const scratchFolder = container.querySelector('[data-git-folder-path="scratch"]')!
+    act(() => {
+      openContextMenu(scratchFolder)
+    })
+    expect(
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="discard-folder"]')
+        ?.disabled,
+    ).toBe(true)
+
+    // Keyboard Escape closes the menu
+    const openMenu = document.body.querySelector<HTMLElement>('[data-testid="git-context-menu"]')!
+    act(() => {
+      openMenu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(document.body.querySelector('[data-testid="git-context-menu"]')).toBeNull()
+
+    // 2. Folder row with mixed tracked + untracked (`notes/2026`):
+    //    - Add to .gitignore appends trailing `/` (`notes/2026/`)
+    //    - Discard folder only discards tracked files & mentions untracked protection in confirm dialog
+    const notesFolder = container.querySelector('[data-git-folder-path="notes/2026"]')!
+    act(() => {
+      openContextMenu(notesFolder)
+    })
+    act(() => {
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="discard-folder"]')!.click()
+    })
+    expect(getUi().confirmDialog?.tone).toBe('danger')
+    expect(getUi().confirmDialog?.message).toContain('1')
+    await act(async () => {
+      resolveConfirmDialog(true)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    // Only tracked path passed to gitDiscard; untracked `notes/2026/draft.md` is protected!
+    expect(discardSpy).toHaveBeenCalledWith('/ws', ['notes/2026/plan.md'])
+    expect(container.querySelector('[data-git-row="notes/2026/draft.md"]')).not.toBeNull()
+
+    // Add folder to .gitignore -> passes `notes/2026/`
+    const notesFolderAfter = container.querySelector('[data-git-folder-path="notes/2026"]')!
+    act(() => {
+      openContextMenu(notesFolderAfter)
+    })
+    await act(async () => {
+      document.body
+        .querySelector<HTMLButtonElement>('[data-menu-action="gitignore-folder"]')!
+        .click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(ignoreSpy).toHaveBeenCalledWith('/ws', 'notes/2026/')
+
+    // Batch stage folder (`scratch`)
+    const scratchFolder2 = container.querySelector('[data-git-folder-path="scratch"]')!
+    act(() => {
+      openContextMenu(scratchFolder2)
+    })
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="stage-folder"]')!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(stageSpy).toHaveBeenCalledWith('/ws', ['scratch/only-new.md'])
+
+    // 3. Section header in Tree mode: Collapse All / Expand All Folders
+    const stagedHead = container.querySelector('[data-git-section-head="staged"]')!
+    act(() => {
+      openContextMenu(stagedHead)
+    })
+    expect(document.body.querySelector('[data-menu-action="unstage-all"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-menu-action="collapse-all"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-menu-action="expand-all"]')).not.toBeNull()
+    act(() => {
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="collapse-all"]')!.click()
+    })
+    // Folders collapsed -> child file rows hidden
+    expect(container.querySelector('[data-git-row="docs/a.md"]')).toBeNull()
+
+    // Expand all restores them
+    act(() => {
+      openContextMenu(stagedHead)
+    })
+    act(() => {
+      document.body.querySelector<HTMLButtonElement>('[data-menu-action="expand-all"]')!.click()
+    })
+    expect(container.querySelector('[data-git-row="docs/a.md"]')).not.toBeNull()
+
+    // 4. Recent Commit rows:
+    //    - Older commit (index 1) has copy actions ONLY — NO undo-last-commit
+    const olderCommit = container.querySelector('[data-git-commit-index="1"]')!
+    act(() => {
+      openContextMenu(olderCommit, 80, 760)
+    })
+    expect(document.body.querySelector('[data-menu-action="copy-short-sha"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-menu-action="copy-full-sha"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-menu-action="copy-commit-msg"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-menu-action="undo-last-commit"]')).toBeNull()
+
+    // Keyboard ArrowDown -> Enter copies full SHA (index 1 item)
+    const commitMenu = document.body.querySelector<HTMLElement>('[data-testid="git-context-menu"]')!
+    await act(async () => {
+      commitMenu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+      commitMenu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      await Promise.resolve()
+    })
+    expect(clipSpy).toHaveBeenLastCalledWith('aaaa111000000000000000000000000000000000')
+
+    //    - Latest HEAD commit (index 0) shows undo-last-commit (Soft Reset) with confirm dialog
+    const headCommit = container.querySelector('[data-git-commit-index="0"]')!
+    act(() => {
+      openContextMenu(headCommit, 80, 740)
+    })
+    expect(document.body.querySelector('[data-menu-action="undo-last-commit"]')).not.toBeNull()
+
+    // Click outside closes menu cleanly
+    act(() => {
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    })
+    expect(document.body.querySelector('[data-testid="git-context-menu"]')).toBeNull()
+
+    // Reopen and trigger soft undo
+    act(() => {
+      openContextMenu(headCommit, 80, 740)
+    })
+    act(() => {
+      document.body
+        .querySelector<HTMLButtonElement>('[data-menu-action="undo-last-commit"]')!
+        .click()
+    })
+    expect(getUi().confirmDialog?.tone).toBe('danger')
+    await act(async () => {
+      resolveConfirmDialog(true)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(undoSpy).toHaveBeenCalledWith('/ws')
+    expect(container.querySelectorAll('[data-git-commit-sha]').length).toBe(1)
+  })
+})

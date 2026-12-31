@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ancestorDirsForRelPath,
   buildGitBadgeMaps,
   buildGitFileTree,
+  collectAllFolderPaths,
+  collectFolderFiles,
+  computeGitMenuPosition,
   formatRelativeCommitTime,
+  joinRepoPath,
+  partitionWorkingFiles,
   splitGitRelPath,
 } from './gitTreeModel'
 import { buildSplitDiffRows, computeInlineWordDiff } from '../modules/git/diffModel'
@@ -124,5 +130,55 @@ describe('gitTreeModel & diffModel (Issue #318)', () => {
       { text: 'new', changed: true },
       { text: ' world', changed: false },
     ])
+  })
+
+  it('collects folder files/paths, partitions tracked vs untracked, computes ancestors, and flips menu near viewport edges (Issue #330)', () => {
+    const files: GitFileStatus[] = [
+      { path: 'notes/2026/draft.md', code: 'U' },
+      { path: 'notes/2026/plan.md', code: 'M' },
+      { path: 'notes/readme.md', code: 'D' },
+    ]
+    const tree = buildGitFileTree(files)
+    expect(collectAllFolderPaths(tree)).toEqual(['notes', 'notes/2026'])
+
+    const notesFolder = tree[0]
+    expect(notesFolder.kind).toBe('folder')
+    if (notesFolder.kind === 'folder') {
+      const collected = collectFolderFiles(notesFolder)
+      expect(collected.map((f) => f.path).sort()).toEqual([
+        'notes/2026/draft.md',
+        'notes/2026/plan.md',
+        'notes/readme.md',
+      ])
+      const { tracked, untracked } = partitionWorkingFiles(collected)
+      expect(tracked.map((f) => f.path).sort()).toEqual(['notes/2026/plan.md', 'notes/readme.md'])
+      expect(untracked.map((f) => f.path)).toEqual(['notes/2026/draft.md'])
+    }
+
+    expect(joinRepoPath('/ws', 'notes/2026/draft.md', 'mac')).toBe('/ws/notes/2026/draft.md')
+    expect(joinRepoPath('C:\\ws\\', 'notes/2026/draft.md', 'windows')).toBe(
+      'C:\\ws\\notes\\2026\\draft.md',
+    )
+    expect(ancestorDirsForRelPath('/ws', 'notes/2026/draft.md', 'mac')).toEqual([
+      '/ws/notes',
+      '/ws/notes/2026',
+    ])
+    expect(ancestorDirsForRelPath('/ws', 'README.md', 'mac')).toEqual([])
+
+    // Bottom-right corner flips both X and Y cleanly instead of overflowing viewport
+    const flipped = computeGitMenuPosition(
+      { x: 1200, y: 760 },
+      { width: 240, height: 220 },
+      { width: 1280, height: 800 },
+    )
+    expect(flipped).toEqual({ left: 960, top: 540, flippedX: true, flippedY: true })
+
+    // Normal top-left keeps anchor without flipping
+    const normal = computeGitMenuPosition(
+      { x: 100, y: 120 },
+      { width: 240, height: 220 },
+      { width: 1280, height: 800 },
+    )
+    expect(normal).toEqual({ left: 100, top: 120, flippedX: false, flippedY: false })
   })
 })
