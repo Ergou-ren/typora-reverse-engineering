@@ -779,7 +779,7 @@ export async function createCodexThread(
 
 export function selectCodexThread(threadId: string): void {
   if (state.activeThreadId === threadId) return
-  setState({ ...state, activeThreadId: threadId })
+  setState({ ...state, activeThreadId: threadId, error: null })
 }
 
 export function setCodexModel(model: string): void {
@@ -838,6 +838,10 @@ export function receiveCodexHandoff(payload: {
     composerFocusSeq:
       payload.focusComposer === false ? state.composerFocusSeq : state.composerFocusSeq + 1,
   })
+}
+
+function isCodexThreadNotFoundError(msg: string): boolean {
+  return /thread\s+not\s+found/i.test(msg)
 }
 
 export async function sendCodexTurn(
@@ -918,6 +922,28 @@ export async function sendCodexTurn(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     flushCodexDeltas(false)
+    if (isCodexThreadNotFoundError(msg)) {
+      // Permanently deleted historical thread: prune stale thread, clear activeThreadId so the
+      // next send creates a fresh thread automatically, restore unsent draft/contexts, and clear
+      // activeTurnId so UI is never stuck in streaming or unrecoverable error state (Issue #350).
+      const remainingThreads = state.threads.filter((entry) => entry.id !== threadId)
+      const nextTurnsByThread = { ...state.turnsByThread }
+      delete nextTurnsByThread[threadId]
+      setState({
+        ...state,
+        threads: remainingThreads,
+        activeThreadId: state.activeThreadId === threadId ? null : state.activeThreadId,
+        turnsByThread: nextTurnsByThread,
+        activeTurnId: null,
+        composerDraft: state.composerDraft.trim() ? state.composerDraft : trimmed,
+        composerContexts:
+          state.composerContexts.length > 0
+            ? state.composerContexts
+            : contextFiles.map((c) => ({ ...c })),
+        error: msg,
+      })
+      return false
+    }
     const turns = state.turnsByThread[threadId] ?? []
     const patched = turns.map((entry) =>
       entry.id === localId ? { ...entry, status: 'error' as const, error: msg } : entry,
