@@ -4609,24 +4609,116 @@ body.wb-shelf-dragging {
   transition: none;
 }
 
-/* Ultra-slim 3-dot grip handle atop floating island */
+/* Hover-revealed pure-paper 3-dot drag handle across all 5 dock states (Issue #326).
+   Hidden when unhovered with zero extra layout footprint; zero-gap hit bridge to spine 0. */
 .wb-shelf-handle {
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 26px;
-  height: 12px;
+  top: -15px;
+  right: 0;
+  width: 25px;
+  height: 15px;
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   gap: 2.5px;
+  background: var(--shelf-spine-bg);
+  border: 1px solid var(--shelf-spine-border);
+  border-right: none;
+  border-radius: var(--radius-btn) 0 0 var(--radius-btn);
+  box-shadow: var(--shelf-spine-shadow);
+  box-sizing: border-box;
   cursor: grab;
   user-select: none;
   z-index: 60;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(3px);
+  transition:
+    opacity var(--dur-fast) ease,
+    visibility var(--dur-fast) ease,
+    transform var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) ease;
+}
+.wb-shelf-handle::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 4px;
+}
+.wb-shelf-handle.visible,
+.wb-shelf:hover .wb-shelf-handle,
+.wb-shelf.is-dragging .wb-shelf-handle {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate(0, 0);
+}
+.wb-shelf[data-dock='left'] .wb-shelf-handle {
+  left: 0;
+  right: auto;
+  border-right: 1px solid var(--shelf-spine-border);
+  border-left: none;
+  border-radius: 0 var(--radius-btn) var(--radius-btn) 0;
+}
+.wb-shelf[data-dock='top'] .wb-shelf-handle {
+  left: -15px;
+  top: 0;
+  right: auto;
+  width: 15px;
+  height: 25px;
+  flex-direction: column;
+  border-right: 1px solid var(--shelf-spine-border);
+  border-top: none;
+  border-radius: 0 0 var(--radius-btn) var(--radius-btn);
+  transform: translateX(3px);
+}
+.wb-shelf[data-dock='bottom'] .wb-shelf-handle {
+  left: -15px;
+  bottom: 0;
+  top: auto;
+  right: auto;
+  width: 15px;
+  height: 25px;
+  flex-direction: column;
+  border-right: 1px solid var(--shelf-spine-border);
+  border-bottom: none;
+  border-radius: var(--radius-btn) var(--radius-btn) 0 0;
+  transform: translateX(3px);
+}
+.wb-shelf[data-orientation='horizontal'] .wb-shelf-handle::after {
+  top: 0;
+  bottom: 0;
+  right: -4px;
+  left: auto;
+  width: 4px;
+  height: auto;
+}
+.wb-shelf[data-orientation='horizontal'] .wb-shelf-handle.visible,
+.wb-shelf[data-orientation='horizontal']:hover .wb-shelf-handle,
+.wb-shelf[data-orientation='horizontal'].is-dragging .wb-shelf-handle {
+  transform: translate(0, 0);
+}
+.wb-shelf[data-dock='floating'] .wb-shelf-handle {
+  top: -14px;
+  left: 0;
+  right: auto;
+  width: 26px;
+  height: 14px;
+  border-right: 1px solid var(--shelf-spine-border);
+  border-radius: var(--radius-btn);
+  box-shadow: var(--shelf-float-shadow);
+}
+.wb-shelf-handle:hover {
+  border-color: var(--shelf-spine-active-border);
 }
 .wb-shelf-handle:active,
 .wb-shelf.is-dragging .wb-shelf-handle {
   cursor: grabbing;
+  border-color: var(--shelf-spine-active-border);
 }
 .wb-shelf-handle-dot {
   width: 2.5px;
@@ -5279,6 +5371,7 @@ body.wb-shelf-dragging {
   .wb-shelf,
   .wb-shelfslot,
   .wb-shelfthumb,
+  .wb-shelf-handle,
   .wb-shelf-handle-dot,
   .wb-shelfpreview {
     transition: none !important;

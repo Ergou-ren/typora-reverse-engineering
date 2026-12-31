@@ -319,6 +319,7 @@ export function Shelf(props: {
   const durScale = motionScale(appSettings['motion.slow'])
   const [revealed, setRevealed] = useState(false)
   const [dodged, setDodged] = useState(false)
+  const [shelfHovered, setShelfHovered] = useState(false)
   const [hovered, setHovered] = useState<number | null>(null)
   const [switcher, setSwitcher] = useState<SwitcherState>(initialSwitcher)
   const [suppressHover, setSuppressHover] = useState(false)
@@ -508,6 +509,7 @@ export function Shelf(props: {
       dragCancelRef.current?.()
       dispatch({ type: 'escape' })
       setRevealed(false)
+      setShelfHovered(false)
       setHovered(null)
     })
   }, [dispatch])
@@ -603,7 +605,7 @@ export function Shelf(props: {
     const verticalCompactLayout = computeSpineStackLayout(count, null, bounds.height)
     const originThickness =
       originDock === 'floating' ? SHELF_FLOATING_THICKNESS : SHELF_SPINE_THICKNESS
-    const originHandleH = originDock === 'floating' ? SHELF_FLOATING_HANDLE_HEIGHT : 0
+    const originHandleH = 0
     const originBox = computeShelfContainerPosition({
       dockState: originDockState,
       stageWidth: bounds.width,
@@ -613,6 +615,7 @@ export function Shelf(props: {
       thickness: originThickness,
       compactThickness: originThickness,
       handleHeight: originHandleH,
+      inset: 16,
     })
 
     const rootRect = rootRef.current?.getBoundingClientRect()
@@ -621,14 +624,14 @@ export function Shelf(props: {
     const startStageY = startY - bounds.top
 
     const draggedW = SHELF_FLOATING_THICKNESS
-    const draggedH = verticalCompactLayout.totalHeight + SHELF_FLOATING_HANDLE_HEIGHT
+    const draggedH = verticalCompactLayout.totalHeight
     const grabOffsetX =
       opts.mode === 'handle' || originIsHorizontal
         ? draggedW / 2
         : Math.max(0, Math.min(draggedW, startStageX - originBox.left))
     const grabOffsetY =
       opts.mode === 'handle'
-        ? SHELF_FLOATING_HANDLE_HEIGHT / 2
+        ? -Math.round(SHELF_FLOATING_HANDLE_HEIGHT / 2)
         : originIsHorizontal
           ? draggedH / 2
           : Math.max(0, Math.min(draggedH, startStageY - originBox.top))
@@ -680,7 +683,7 @@ export function Shelf(props: {
       const pointerX = clientX - liveBounds.left
       const pointerY = clientY - liveBounds.top
       const left = Math.max(0, Math.min(liveBounds.width - draggedW, pointerX - grabOffsetX))
-      const top = Math.max(0, Math.min(liveBounds.height - draggedH, pointerY - grabOffsetY))
+      const top = Math.max(16, Math.min(liveBounds.height - draggedH, pointerY - grabOffsetY))
       const horizontalCompactLayout = computeSpineStackLayout(count, null, liveBounds.width)
       const snap = computeShelfSnapTarget({
         pointerX,
@@ -908,7 +911,7 @@ export function Shelf(props: {
   const activeDock: ShelfDockMode = isDockDragging ? 'floating' : dock
   const activeOrientation = shelfOrientationFor(activeDock)
   const isHorizontal = activeOrientation === 'horizontal'
-  const activeHandleH = activeDock === 'floating' ? SHELF_FLOATING_HANDLE_HEIGHT : 0
+  const showHandle = shelfHovered || hovered !== null || isDockDragging
 
   const selectedRaw = dragState ? null : switcher.active ? switcher.selected : hovered
   const selected =
@@ -934,6 +937,7 @@ export function Shelf(props: {
     thickness: SHELF_SPINE_THICKNESS,
     compactThickness: SHELF_SPINE_THICKNESS,
     handleHeight: 0,
+    inset: 16,
   })
   const stackBox = computeShelfContainerPosition({
     dockState,
@@ -943,7 +947,8 @@ export function Shelf(props: {
     compactMainLength: edgeLayout.totalHeight,
     thickness: currentThickness,
     compactThickness,
-    handleHeight: activeHandleH,
+    handleHeight: 0,
+    inset: 16,
   })
 
   const edgeContainerStyle: CSSProperties = isHorizontal
@@ -995,7 +1000,7 @@ export function Shelf(props: {
                     : activeDock === 'left'
                       ? 0
                       : stackBox.left,
-                top: stackBox.top + activeHandleH + selectedSlot.top,
+                top: stackBox.top + selectedSlot.top,
                 width: expandedThickness,
                 height: selectedSlot.height,
               },
@@ -1073,6 +1078,7 @@ export function Shelf(props: {
           // 120ms grace before treating it as a real leave
           if (graceTimer.current) clearTimeout(graceTimer.current)
           graceTimer.current = setTimeout(() => {
+            setShelfHovered(false)
             setHovered(null)
             scheduleRetract()
           }, 120)
@@ -1080,24 +1086,33 @@ export function Shelf(props: {
         onMouseEnter={() => {
           if (graceTimer.current) clearTimeout(graceTimer.current)
           if (leaveTimer.current) clearTimeout(leaveTimer.current)
+          setShelfHovered(true)
           if (dodged) setDodged(false)
         }}
       >
-        {/* Ultra-slim 3-dot grip handle for the floating compact island */}
-        {activeDock === 'floating' && (
-          <div
-            className="wb-shelf-handle"
-            role="button"
-            tabIndex={-1}
-            aria-label={t('shelf.dragHandle')}
-            title={t('shelf.dragHandle')}
-            onPointerDown={(e) => startPointerGesture(e, { mode: 'handle' })}
-          >
-            <span className="wb-shelf-handle-dot" />
-            <span className="wb-shelf-handle-dot" />
-            <span className="wb-shelf-handle-dot" />
-          </div>
-        )}
+        {/* Pure-paper 3-dot drag handle revealed on hover across all 5 dock states (Issue #326) */}
+        <div
+          className={`wb-shelf-handle${showHandle ? ' visible' : ''}`}
+          role="button"
+          tabIndex={-1}
+          data-visible={showHandle ? 'true' : 'false'}
+          data-dock={activeDock}
+          data-orientation={activeOrientation}
+          aria-hidden={!showHandle || undefined}
+          aria-label={t('shelf.dragHandle')}
+          title={t('shelf.dragHandle')}
+          onMouseEnter={() => {
+            if (graceTimer.current) clearTimeout(graceTimer.current)
+            if (leaveTimer.current) clearTimeout(leaveTimer.current)
+            setShelfHovered(true)
+            if (!dragState) setHovered(null)
+          }}
+          onPointerDown={(e) => startPointerGesture(e, { mode: 'handle' })}
+        >
+          <span className="wb-shelf-handle-dot" />
+          <span className="wb-shelf-handle-dot" />
+          <span className="wb-shelf-handle-dot" />
+        </div>
 
         {shelfIds.map((id, i) => {
           const card = manager.byId(id)
@@ -1114,7 +1129,7 @@ export function Shelf(props: {
                 zIndex: slot.zIndex,
               }
             : {
-                top: activeHandleH + slot.top,
+                top: slot.top,
                 height: slot.height,
                 zIndex: slot.zIndex,
               }
@@ -1178,7 +1193,7 @@ export function Shelf(props: {
             style={
               isHorizontal
                 ? { left: dragState.drop.indicatorOffset }
-                : { top: activeHandleH + dragState.drop.indicatorOffset }
+                : { top: dragState.drop.indicatorOffset }
             }
           />
         )}
