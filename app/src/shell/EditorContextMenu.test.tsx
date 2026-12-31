@@ -408,6 +408,9 @@ describe('EditorContextMenu (Scheme 1) & ADR 0002 agent handoff commands (Issue 
       'agent.polishSelection',
       'agent.verifySelection',
       'agent.explainSelection',
+      'agent.attachActiveFile',
+      'agent.summarizeActiveFile',
+      'agent.proofreadActiveFile',
     ])
 
     // With empty selection, ⌘⇧L safely attaches the whole active Markdown file to preferred Agent.

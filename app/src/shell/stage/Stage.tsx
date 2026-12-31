@@ -23,10 +23,13 @@ import {
   GripVertical,
   Icon,
   Plus,
+  Sparkles,
   Terminal,
   TriangleAlert,
   X,
 } from '../../ui/Icon'
+import { dispatchCardFileToAgent, isCardAgentHandoffEligible } from '../agentHandoffCommands'
+import { CardTitlebarMenu, type CardTitlebarMenuAction } from './CardTitlebarMenu'
 import { isSshTerminalCard } from '../sessionsModel'
 import { ToastStack } from '../../ui/ToastStack'
 import { activeScopes, currentTable, runCommand, subscribeTable } from '../../commands'
@@ -134,8 +137,14 @@ function CardFrame(props: {
   const bottomBarRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
   const [hover, setHover] = useState(false)
+  const [titlebarMenu, setTitlebarMenu] = useState<{
+    mode: 'contextmenu' | 'agent-dropdown'
+    x: number
+    y: number
+  } | null>(null)
   const [, force] = useState(0)
   const hasBottomBar = typeof card.mountBottomBar === 'function'
+  const agentEligible = isCardAgentHandoffEligible(card)
 
   // Adopt the card's persistent host before paint while preserving scroll
   // positions on both focused and non-focused cards across slot swaps.
@@ -185,6 +194,31 @@ function CardFrame(props: {
   const cardId = manager.cardId(card)
   const dirty = card.dirty()
   const isSsh = isSshTerminalCard(card)
+  const handleTitlebarMenuAction = (action: CardTitlebarMenuAction) => {
+    setTitlebarMenu(null)
+    if (action.type === 'collapse') {
+      void manager.collapse(card)
+      return
+    }
+    if (action.type === 'close') {
+      void manager.close(card)
+      return
+    }
+    const kind =
+      action.type === 'agent-attach'
+        ? 'attach'
+        : action.type === 'agent-summarize'
+          ? 'summarize'
+          : 'proofread'
+    void dispatchCardFileToAgent({
+      card,
+      action: kind,
+      target: action.type === 'agent-attach' ? action.target : undefined,
+      source: `card-titlebar:${kind}`,
+      platform: manager.platform,
+    })
+  }
+
   return (
     <div
       ref={frameRef}
@@ -199,6 +233,12 @@ function CardFrame(props: {
       <div
         className={`wb-card-titlebar${canDrag ? ' wb-draggable' : ''}`}
         onPointerDown={(e) => onTitlebarPointerDown(e, cardId)}
+        onContextMenu={(e) => {
+          if (!agentEligible) return
+          e.preventDefault()
+          manager.focusCard(card)
+          setTitlebarMenu({ mode: 'contextmenu', x: e.clientX, y: e.clientY })
+        }}
       >
         <span className="wb-card-icon" data-card-icon-kind={isSsh ? 'ssh' : card.kind}>
           <CardKindIcon kind={card.kind} isSsh={isSsh} size={14} />
@@ -211,6 +251,32 @@ function CardFrame(props: {
           <span className="wb-card-drag-grip" aria-hidden="true" title={t('card.dragHandleTip')}>
             <Icon icon={GripVertical} size={12} />
           </span>
+        )}
+        {agentEligible && (hover || focused || titlebarMenu !== null) && (
+          <button
+            type="button"
+            className={`wb-card-agent-btn${titlebarMenu?.mode === 'agent-dropdown' ? ' is-open' : ''}`}
+            data-card-action="send-agent"
+            aria-haspopup="menu"
+            aria-expanded={titlebarMenu?.mode === 'agent-dropdown'}
+            title={t('card.menu.sendToAgent')}
+            aria-label={t('card.menu.sendToAgent')}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (titlebarMenu?.mode === 'agent-dropdown') {
+                setTitlebarMenu(null)
+                return
+              }
+              const rect = e.currentTarget.getBoundingClientRect()
+              setTitlebarMenu({
+                mode: 'agent-dropdown',
+                x: rect.left,
+                y: rect.bottom + 4,
+              })
+            }}
+          >
+            <Icon icon={Sparkles} size={13} />
+          </button>
         )}
         {(hover || focused) && (
           <button
@@ -239,6 +305,16 @@ function CardFrame(props: {
           </button>
         )}
       </div>
+      {titlebarMenu && (
+        <CardTitlebarMenu
+          key={`${titlebarMenu.mode}:${titlebarMenu.x}:${titlebarMenu.y}`}
+          mode={titlebarMenu.mode}
+          x={titlebarMenu.x}
+          y={titlebarMenu.y}
+          onAction={handleTitlebarMenuAction}
+          onClose={() => setTitlebarMenu(null)}
+        />
+      )}
       {props.noticeKind && (
         <div
           className="wb-noticebar"

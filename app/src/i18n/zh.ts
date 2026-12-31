@@ -1367,7 +1367,6 @@ const zh = {
     '{agent} 尚未连接，已保留上下文与提示词到输入框，连接后即可发送',
   'agent.handoff.deferredStreaming': '{agent} 正在回复中，已保留到输入框供下一轮发送',
   'agent.handoff.sendFailed': '发送至 {agent} 失败，已将上下文与提示词保留在输入框中',
-
   // ---- Agent Reply Backflow & Workspace file:line Jump (Issue #341) ----
   'agentBackflow.jumpToFile': '打开并定位到 {target}',
   'agentBackflow.replaceSelection': '替换当前选区',
@@ -1391,6 +1390,24 @@ const zh = {
   'agentBackflow.toast.insertedAtCursor': '已插入到光标处（可按 ⌘Z 撤销）',
   'agentBackflow.toast.createdDoc': '已新建 Markdown 文档',
   'agentBackflow.toast.copied': '已复制到剪贴板',
+
+  // ---- File Tree & Card Titlebar Send-to-Agent Handoff (Issue #337) ----
+  'agent.handoff.noActiveFile': '当前没有可附带给 Agent 的文档或文件卡片',
+  'fileTree.menu.sendToAgent': '发给 Agent',
+  'fileTree.menu.agentAttachDir': '附加目录上下文',
+  'card.menu.ariaLabel': '卡片标题栏菜单',
+  'card.menu.sendToAgent': '发给 Agent',
+  'agent.menu.attachToComposer': '附加到输入框',
+  'agent.menu.summarizeFile': '总结文档要点',
+  'agent.menu.proofreadFile': '校对术语与死链',
+  'agent.menu.targetAntigravity': '指定：Antigravity',
+  'agent.menu.targetCodex': '指定：Codex',
+  'agent.prompt.summarizeFile': '请阅读附带文档，输出结构化的核心要点、关键结论与待确认事项摘要。',
+  'agent.prompt.proofreadFile':
+    '请校对附带文档中的技术术语一致性、失效链接或 Wikilink 死链，并列出具体位置与修改建议。',
+  'cmd.agent.attachActiveFile': 'Agent：附加当前文档到输入框',
+  'cmd.agent.summarizeActiveFile': 'Agent：总结当前文档要点',
+  'cmd.agent.proofreadActiveFile': 'Agent：校对当前文档术语与死链',
 }
 
 export default zh
