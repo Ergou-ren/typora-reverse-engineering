@@ -10,6 +10,8 @@ export interface GitCommandHooks {
   fetch?: () => Promise<void> | void
   pull?: () => Promise<void> | void
   push?: () => Promise<void> | void
+  generateCommitMessage?: () => Promise<void> | void
+  reviewActiveDiff?: () => Promise<void> | void
 }
 
 export function gitCommands(hooks: GitCommandHooks = {}): {
@@ -98,6 +100,50 @@ export function gitCommands(hooks: GitCommandHooks = {}): {
       keywords: ['git', 'push', 'tuisong'],
       run: () => {
         void hooks.push?.()
+        return true
+      },
+    },
+    {
+      id: 'agent.generateCommitMessage',
+      title: 'Agent: Generate Git Commit Message',
+      titleKey: 'cmd.agent.generateCommitMessage',
+      scope: 'global',
+      palette: true,
+      keywords: [
+        'agent',
+        'git',
+        'commit',
+        'message',
+        'ai',
+        'codex',
+        'antigravity',
+        'tijiao',
+        'shengcheng',
+      ],
+      run: () => {
+        void hooks.generateCommitMessage?.()
+        return true
+      },
+    },
+    {
+      id: 'agent.reviewActiveDiff',
+      title: 'Agent: Review Active Git Diff',
+      titleKey: 'cmd.agent.reviewActiveDiff',
+      scope: 'global',
+      palette: true,
+      keywords: [
+        'agent',
+        'git',
+        'diff',
+        'review',
+        'ai',
+        'codex',
+        'antigravity',
+        'shencha',
+        'biangeng',
+      ],
+      run: () => {
+        void hooks.reviewActiveDiff?.()
         return true
       },
     },

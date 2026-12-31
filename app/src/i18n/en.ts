@@ -1453,6 +1453,26 @@ const en: typeof zh = {
   'cmd.agent.attachActiveFile': 'Agent: Attach Active File to Composer',
   'cmd.agent.summarizeActiveFile': 'Agent: Summarize Active Document',
   'cmd.agent.proofreadActiveFile': 'Agent: Proofread Terms & Broken Links',
+
+  // ---- Git Commit Generation & Split Diff Agent Review (Issue #338) ----
+  'cmd.agent.generateCommitMessage': 'Agent: Generate Git Commit Message',
+  'cmd.agent.reviewActiveDiff': 'Agent: Review Active Git Diff',
+  'git.agent.generateCommitBtn': 'Generate Commit',
+  'git.agent.generateCommitTooltip':
+    'Generate a Conventional Commit message from staged or working changes',
+  'git.agent.generateCommitEmptyTooltip': 'No staged or working tree changes to summarize',
+  'git.agent.noChangesForCommit': 'No staged or working changes available for a commit message',
+  'git.agent.commitPrompt':
+    'Based on the Git change summary above, write a concise Conventional Commit message (e.g. `feat(scope): summary`, subject under 72 chars, optional 2–3 short bullets). Put the commit message in a fenced code block for one-click fill-back, and do not run git commit.',
+  'git.agent.fillCommitBtn': 'Fill Git Commit Box',
+  'git.agent.commitFilled': 'Filled commit message into Git panel — review before committing',
+  'git.menu.reviewWithAgent': 'Ask Agent to Review Changes',
+  'git.diff.reviewWithAgent': 'Review Diff with Agent',
+  'git.diff.reviewWithAgentTooltip':
+    'Send this file and its diff to your preferred Agent to check for regressions and typos',
+  'git.agent.reviewDiffPrompt':
+    'Please review this Git diff for `{path}` ({scope}): check for regressions, edge cases, error handling, and prose/code typos, and list concise findings by priority.',
+  'git.agent.noActiveDiffCard': 'Open and focus a Git Diff card first',
 }
 
 export default en

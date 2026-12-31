@@ -28,6 +28,7 @@ import {
   ChevronRight,
   Copy,
   Download,
+  GitBranch,
   Icon,
   Plus,
   RotateCw,
@@ -37,7 +38,8 @@ import {
 } from '../ui/Icon'
 import type { CardManager } from './cardManager'
 import { isMarkdownCard } from './markdownGuard'
-import { getGitState } from './gitStore'
+import { extractCommitMessageCandidate } from './gitAgentHandoff'
+import { fillGitCommitMessage, getGitState, subscribeGit } from './gitStore'
 import { getUi, notifyWarning, subscribeUi } from './uiStore'
 import { CodexMarkdown } from './codexMarkdown'
 import type { AgentBackflowHandlers } from './agentMarkdown'
@@ -203,11 +205,19 @@ const TurnView = memo(function TurnView(props: {
   onOpenExternalUrl: (url: string) => void
   backflow: AgentBackflowHandlers
   platform: Platform
+  isGitRepo: boolean
+  commitDraftRequestActive: boolean
 }) {
   const { turn } = props
   const [toolsExpanded, setToolsExpanded] = useState(false)
   const latestTool = turn.tools.length > 0 ? turn.tools[turn.tools.length - 1] : null
   const hasRunningTool = turn.tools.some((item) => item.status === 'running')
+  const commitCandidate =
+    props.isGitRepo && turn.status !== 'streaming' && turn.assistantText
+      ? extractCommitMessageCandidate(turn.assistantText, {
+          allowFallback: props.commitDraftRequestActive,
+        })
+      : null
 
   return (
     <div className="wb-codex-turn" data-testid="codex-turn" data-turn-status={turn.status}>
@@ -271,6 +281,21 @@ const TurnView = memo(function TurnView(props: {
         </div>
       )}
 
+      {commitCandidate && (
+        <div className="wb-agent-reply-actions">
+          <button
+            type="button"
+            className="wb-agent-fill-commit-btn"
+            data-testid="agent-fill-commit-btn"
+            title={commitCandidate}
+            onClick={() => fillGitCommitMessage(commitCandidate)}
+          >
+            <Icon icon={GitBranch} size={11} />
+            <span>{t('git.agent.fillCommitBtn')}</span>
+          </button>
+        </div>
+      )}
+
       {turn.status === 'streaming' && !turn.assistantText && turn.approvals.length === 0 && (
         <div className="wb-codex-thinking">{t('codex.thinking')}</div>
       )}
@@ -320,6 +345,11 @@ export function CodexPanel(props: {
   const plat = props.platform ?? platform
   const ui = useSyncExternalStore(subscribeUi, getUi)
   const codex = useSyncExternalStore(subscribeCodex, getCodexState)
+  const isGitRepo = useSyncExternalStore(subscribeGit, () => Boolean(getGitState().status?.isRepo))
+  const commitDraftRequestActive = useSyncExternalStore(
+    subscribeGit,
+    () => getGitState().commitDraftRequestActive,
+  )
 
   const prompt = codex.composerDraft
   const attachedFiles = codex.composerContexts
@@ -879,6 +909,8 @@ export function CodexPanel(props: {
               onOpenExternalUrl={handleOpenExternalUrl}
               backflow={backflowHandlers}
               platform={plat}
+              isGitRepo={isGitRepo}
+              commitDraftRequestActive={commitDraftRequestActive}
             />
           ))
         )}
