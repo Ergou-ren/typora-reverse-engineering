@@ -28,6 +28,7 @@ import {
   MessageSquare,
   Minus,
   Plus,
+  Sparkles,
   Terminal,
   Trash2,
   Undo2,
@@ -55,6 +56,7 @@ export type GitContextAction =
   | { type: 'open-diff' }
   | { type: 'open-file' }
   | { type: 'open-split' }
+  | { type: 'review-diff-agent' }
   | { type: 'stage' }
   | { type: 'unstage' }
   | { type: 'discard' }
@@ -209,6 +211,14 @@ export function GitContextMenu({
           disabled: isDeleted,
           title: deletedHint,
           action: { type: 'open-split' },
+        },
+        {
+          kind: 'item',
+          id: 'review-diff-agent',
+          label: t('git.menu.reviewWithAgent'),
+          icon: <Icon icon={Sparkles} size={14} />,
+          disabled: busy,
+          action: { type: 'review-diff-agent' },
         },
         { kind: 'separator', id: 'sep-1' },
         ...gitOps,

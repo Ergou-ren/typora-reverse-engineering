@@ -1,7 +1,7 @@
 // Antigravity CLI (`agy acp`) Sidebar Panel — Plan B Native Arch-A Badge +
 // Scheme 1 Swiss Editorial + Empty State C (ADR 0025, Issue #332).
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { t } from '../i18n'
 import { platform } from '../platform'
 import type { AntigravityFileRef, Platform } from '../platform/types'
@@ -14,6 +14,7 @@ import {
   Copy,
   FileText,
   FolderOpen,
+  GitBranch,
   Icon,
   Plus,
   RotateCw,
@@ -25,6 +26,7 @@ import type { CardManager } from './cardManager'
 import type { WorkspaceController } from './workspaceController'
 import { isMarkdownCard } from './markdownGuard'
 import {
+  autoConnectAntigravity,
   cancelAntigravityPrompt,
   connectAntigravity,
   createAntigravitySession,
@@ -42,6 +44,9 @@ import {
   type AntigravityToolCallItem,
 } from './antigravityStore'
 import { AntigravityMarkdown } from './antigravityMarkdown'
+import { extractCommitMessageCandidate } from './gitAgentHandoff'
+import { fillGitCommitMessage, getGitState, subscribeGit } from './gitStore'
+import { useAgentBackflowHandlers } from './useAgentBackflow'
 import { getUi, notifyInfo, notifySuccess, notifyWarning, subscribeUi } from './uiStore'
 
 export interface AntigravityPanelProps {
@@ -124,6 +129,11 @@ export function AntigravityPanel({
 }: AntigravityPanelProps) {
   const ui = useSyncExternalStore(subscribeUi, getUi)
   const agy = useSyncExternalStore(subscribeAntigravity, getAntigravityState)
+  const isGitRepo = useSyncExternalStore(subscribeGit, () => Boolean(getGitState().status?.isRepo))
+  const commitDraftRequestActive = useSyncExternalStore(
+    subscribeGit,
+    () => getGitState().commitDraftRequestActive,
+  )
   const root = ui.workspaceRoot
 
   const promptText = agy.composerDraft
@@ -142,19 +152,49 @@ export function AntigravityPanel({
     ensureAntigravityEventsSubscribed(plat)
   }, [plat])
 
-  // Auto-probe once on first panel mount when probe state is unknown.
-  useEffect(() => {
-    if (agy.probe === null && !agy.probing) {
-      void probeAntigravity(plat)
-    }
-  }, [agy.probe, agy.probing, plat])
+  const needsWorkspaceSync =
+    (agy.workspaceRoot !== null && agy.workspaceRoot !== root) ||
+    (agy.autoConnectAttemptedRoot !== null && agy.autoConnectAttemptedRoot !== root)
 
   // Keep workspace boundary synchronized even if uiStore.workspaceRoot changes directly.
   useEffect(() => {
-    if (agy.workspaceRoot !== null && agy.workspaceRoot !== root) {
+    if (needsWorkspaceSync) {
       void onAntigravityWorkspaceChange(root, plat)
     }
-  }, [agy.workspaceRoot, root, plat])
+  }, [needsWorkspaceSync, root, plat])
+
+  // Auto-probe & auto-connect once per workspace root when mounted and eligible (Issue #347).
+  useEffect(() => {
+    if (needsWorkspaceSync) return
+    if (root) {
+      if (
+        agy.connectionStatus !== 'connected' &&
+        agy.connectionStatus !== 'connecting' &&
+        !agy.probing &&
+        !agy.autoConnecting &&
+        agy.busyAction === null &&
+        !agy.manualDisconnect &&
+        agy.autoConnectAttemptedRoot !== root
+      ) {
+        void autoConnectAntigravity(root, plat)
+        return
+      }
+    }
+    if (agy.probe === null && !agy.probing && !agy.autoConnecting) {
+      void probeAntigravity(plat)
+    }
+  }, [
+    needsWorkspaceSync,
+    root,
+    agy.connectionStatus,
+    agy.probing,
+    agy.autoConnecting,
+    agy.busyAction,
+    agy.manualDisconnect,
+    agy.autoConnectAttemptedRoot,
+    agy.probe,
+    plat,
+  ])
 
   useEffect(() => {
     return () => {
@@ -203,7 +243,9 @@ export function AntigravityPanel({
   )
 
   const isConnected = agy.connectionStatus === 'connected'
-  const isConnecting = agy.connectionStatus === 'connecting' || agy.busyAction === 'connect'
+  const isAutoConnecting = agy.autoConnecting
+  const isConnecting =
+    agy.connectionStatus === 'connecting' || agy.busyAction === 'connect' || isAutoConnecting
   const isStreaming = agy.activeTurnId !== null
 
   useEffect(() => {
@@ -321,9 +363,14 @@ export function AntigravityPanel({
     })
   }
 
-  const handleOpenExternalUrl = (url: string) => {
-    void plat.openExternalUrl(url).catch(() => {})
-  }
+  const handleOpenExternalUrl = useCallback(
+    (url: string) => {
+      void plat.openExternalUrl(url).catch(() => {})
+    },
+    [plat],
+  )
+
+  const backflowHandlers = useAgentBackflowHandlers(manager, root, plat)
 
   const statusDotClass = isConnected
     ? 'is-connected'
@@ -463,16 +510,22 @@ export function AntigravityPanel({
               <AntigravityBadgeIcon size={20} />
             </span>
             <div className="wb-agy-empty-title">
-              {agy.probe && !agy.probe.available
-                ? t('antigravity.empty.notInstalledTitle')
-                : t('antigravity.empty.readyTitle')}
+              {isAutoConnecting
+                ? t('antigravity.empty.autoConnectingTitle')
+                : agy.probe && !agy.probe.available
+                  ? t('antigravity.empty.notInstalledTitle')
+                  : t('antigravity.empty.readyTitle')}
             </div>
             <div className="wb-agy-empty-desc">
-              {agy.probe && !agy.probe.available
-                ? t('antigravity.empty.notInstalledDesc')
-                : t('antigravity.empty.readyDesc')}
+              {isAutoConnecting
+                ? t('antigravity.empty.autoConnectingDesc')
+                : agy.probe && !agy.probe.available
+                  ? t('antigravity.empty.notInstalledDesc')
+                  : agy.authRequired && !agy.connectionError
+                    ? t('antigravity.empty.authRequiredDesc')
+                    : t('antigravity.empty.readyDesc')}
             </div>
-            {agy.probe?.available && (
+            {!isAutoConnecting && agy.probe?.available && (
               <div className="wb-agy-probe-meta">
                 <span>{agy.probe.version ?? 'agy'}</span>
                 <span>·</span>
@@ -481,110 +534,126 @@ export function AntigravityPanel({
             )}
           </div>
 
-          {agy.connectionError && (
+          {!isAutoConnecting && agy.connectionError && (
             <div className="wb-agy-error-banner" role="alert" data-testid="agy-connection-error">
               <Icon icon={TriangleAlert} size={13} />
               <span>{agy.connectionError}</span>
             </div>
           )}
 
-          <div className="wb-agy-action-list">
-            {agy.probe?.available ? (
-              <>
-                <button
-                  type="button"
-                  className="wb-agy-action-row wb-agy-action-row-accent"
-                  data-testid="agy-connect-btn"
-                  disabled={isConnecting}
-                  onClick={() => void connectAntigravity(root, plat)}
-                >
-                  <AntigravityBadgeIcon size={15} />
-                  <span className="wb-agy-action-row-text">
-                    <span className="wb-agy-action-row-title">
-                      {isConnecting
-                        ? t('antigravity.empty.connecting')
-                        : t('antigravity.empty.connectAction')}
-                    </span>
-                    <span className="wb-agy-action-row-sub">
-                      {t('antigravity.empty.connectSub')}
-                    </span>
-                  </span>
-                  <Icon icon={ArrowRight} size={13} className="wb-agy-action-row-arrow" />
-                </button>
-
-                <button
-                  type="button"
-                  className="wb-agy-action-row"
-                  data-testid="agy-login-terminal-btn"
-                  onClick={() => void handleOpenLoginTerminal()}
-                >
-                  <Icon icon={Terminal} size={15} />
-                  <span className="wb-agy-action-row-text">
-                    <span className="wb-agy-action-row-title">
-                      {t('antigravity.empty.loginAction')}
-                    </span>
-                    <span className="wb-agy-action-row-sub">{t('antigravity.empty.loginSub')}</span>
-                  </span>
-                  <Icon icon={ArrowRight} size={13} className="wb-agy-action-row-arrow" />
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="wb-agy-action-row wb-agy-action-row-accent"
-                  data-testid="agy-copy-install-btn"
-                  onClick={() => void handleCopyInstallCmd()}
-                >
-                  <Icon icon={installCopied ? Check : Copy} size={15} />
-                  <span className="wb-agy-action-row-text">
-                    <span className="wb-agy-action-row-title">
-                      {installCopied
-                        ? t('antigravity.empty.copiedInstall')
-                        : t('antigravity.empty.copyInstallAction')}
-                    </span>
-                    <span className="wb-agy-action-row-sub">
-                      {agy.probe?.installHint ??
-                        'npm install -g @google/antigravity-cli || brew install antigravity-cli'}
-                    </span>
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  className="wb-agy-action-row"
-                  data-testid="agy-install-terminal-btn"
-                  onClick={() => void handleOpenLoginTerminal()}
-                >
-                  <Icon icon={Terminal} size={15} />
-                  <span className="wb-agy-action-row-text">
-                    <span className="wb-agy-action-row-title">
-                      {t('antigravity.empty.openTerminalAction')}
-                    </span>
-                    <span className="wb-agy-action-row-sub">
-                      {t('antigravity.empty.openTerminalSub')}
-                    </span>
-                  </span>
-                  <Icon icon={ArrowRight} size={13} className="wb-agy-action-row-arrow" />
-                </button>
-              </>
-            )}
-
-            <button
-              type="button"
-              className="wb-agy-action-row"
-              data-testid="agy-reprobe-btn"
-              disabled={agy.probing}
-              onClick={() => void probeAntigravity(plat)}
+          {isAutoConnecting ? (
+            <div
+              className="wb-agy-autoconnect-card"
+              role="status"
+              aria-live="polite"
+              data-testid="agy-auto-connecting"
             >
-              <Icon icon={RotateCw} size={14} />
-              <span className="wb-agy-action-row-text">
-                <span className="wb-agy-action-row-title">
-                  {agy.probing ? t('antigravity.empty.probing') : t('antigravity.empty.reprobe')}
-                </span>
+              <span className="wb-agy-autoconnect-dot" aria-hidden="true" />
+              <span className="wb-agy-autoconnect-text">
+                {t('antigravity.empty.autoConnecting')}
               </span>
-            </button>
-          </div>
+            </div>
+          ) : (
+            <div className="wb-agy-action-list">
+              {agy.probe?.available ? (
+                <>
+                  <button
+                    type="button"
+                    className="wb-agy-action-row wb-agy-action-row-accent"
+                    data-testid="agy-connect-btn"
+                    disabled={isConnecting}
+                    onClick={() => void connectAntigravity(root, plat)}
+                  >
+                    <AntigravityBadgeIcon size={15} />
+                    <span className="wb-agy-action-row-text">
+                      <span className="wb-agy-action-row-title">
+                        {isConnecting
+                          ? t('antigravity.empty.connecting')
+                          : t('antigravity.empty.connectAction')}
+                      </span>
+                      <span className="wb-agy-action-row-sub">
+                        {t('antigravity.empty.connectSub')}
+                      </span>
+                    </span>
+                    <Icon icon={ArrowRight} size={13} className="wb-agy-action-row-arrow" />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="wb-agy-action-row"
+                    data-testid="agy-login-terminal-btn"
+                    onClick={() => void handleOpenLoginTerminal()}
+                  >
+                    <Icon icon={Terminal} size={15} />
+                    <span className="wb-agy-action-row-text">
+                      <span className="wb-agy-action-row-title">
+                        {t('antigravity.empty.loginAction')}
+                      </span>
+                      <span className="wb-agy-action-row-sub">
+                        {t('antigravity.empty.loginSub')}
+                      </span>
+                    </span>
+                    <Icon icon={ArrowRight} size={13} className="wb-agy-action-row-arrow" />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="wb-agy-action-row wb-agy-action-row-accent"
+                    data-testid="agy-copy-install-btn"
+                    onClick={() => void handleCopyInstallCmd()}
+                  >
+                    <Icon icon={installCopied ? Check : Copy} size={15} />
+                    <span className="wb-agy-action-row-text">
+                      <span className="wb-agy-action-row-title">
+                        {installCopied
+                          ? t('antigravity.empty.copiedInstall')
+                          : t('antigravity.empty.copyInstallAction')}
+                      </span>
+                      <span className="wb-agy-action-row-sub">
+                        {agy.probe?.installHint ??
+                          'npm install -g @google/antigravity-cli || brew install antigravity-cli'}
+                      </span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="wb-agy-action-row"
+                    data-testid="agy-install-terminal-btn"
+                    onClick={() => void handleOpenLoginTerminal()}
+                  >
+                    <Icon icon={Terminal} size={15} />
+                    <span className="wb-agy-action-row-text">
+                      <span className="wb-agy-action-row-title">
+                        {t('antigravity.empty.openTerminalAction')}
+                      </span>
+                      <span className="wb-agy-action-row-sub">
+                        {t('antigravity.empty.openTerminalSub')}
+                      </span>
+                    </span>
+                    <Icon icon={ArrowRight} size={13} className="wb-agy-action-row-arrow" />
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                className="wb-agy-action-row"
+                data-testid="agy-reprobe-btn"
+                disabled={agy.probing}
+                onClick={() => void probeAntigravity(plat)}
+              >
+                <Icon icon={RotateCw} size={14} />
+                <span className="wb-agy-action-row-text">
+                  <span className="wb-agy-action-row-title">
+                    {agy.probing ? t('antigravity.empty.probing') : t('antigravity.empty.reprobe')}
+                  </span>
+                </span>
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <>
@@ -643,9 +712,35 @@ export function AntigravityPanel({
                   {msg.text && (
                     <AntigravityMarkdown
                       text={msg.text}
+                      streaming={Boolean(msg.streaming)}
                       onOpenExternalUrl={handleOpenExternalUrl}
+                      backflow={backflowHandlers}
                     />
                   )}
+
+                  {!msg.streaming &&
+                    msg.text &&
+                    isGitRepo &&
+                    (() => {
+                      const candidate = extractCommitMessageCandidate(msg.text, {
+                        allowFallback: commitDraftRequestActive,
+                      })
+                      if (!candidate) return null
+                      return (
+                        <div className="wb-agent-reply-actions">
+                          <button
+                            type="button"
+                            className="wb-agent-fill-commit-btn"
+                            data-testid="agent-fill-commit-btn"
+                            title={candidate}
+                            onClick={() => fillGitCommitMessage(candidate)}
+                          >
+                            <Icon icon={GitBranch} size={11} />
+                            <span>{t('git.agent.fillCommitBtn')}</span>
+                          </button>
+                        </div>
+                      )
+                    })()}
 
                   {msg.streaming && (
                     <div className="wb-agy-streaming-indicator" data-testid="agy-streaming">

@@ -14,7 +14,8 @@ import { drawingCommands, isDrawingExportableCard } from './modules/drawing/comm
 import { tableCommands } from './modules/table/commands'
 import { mindmapCommands } from './modules/mindmap/commands'
 import { gitCommands } from './modules/git/commands'
-import { refreshGitStatus } from './shell/gitStore'
+import { getGitState, refreshGitStatus } from './shell/gitStore'
+import { requestAgentCommitMessage, requestAgentReviewFileDiff } from './shell/gitAgentHandoff'
 import { createAntigravitySession } from './shell/antigravityStore'
 import { codexCommands } from './shell/codexCommands'
 import { agentHandoffCommands } from './shell/agentHandoffCommands'
@@ -323,6 +324,36 @@ const gitHooks = {
     } catch (err) {
       notify('error', err instanceof Error ? err.message : String(err))
     }
+  },
+  generateCommitMessage: async () => {
+    const root = getUi().workspaceRoot
+    if (!root) {
+      notify('info', t('git.agent.noChangesForCommit'))
+      return
+    }
+    const existing = getGitState()
+    const status =
+      existing.workspaceRoot === root && existing.status
+        ? existing.status
+        : await refreshGitStatus(root, platform)
+    await requestAgentCommitMessage({ workspaceRoot: root, status, plat: platform })
+  },
+  reviewActiveDiff: async () => {
+    const card = focusedCard() as
+      | (ReturnType<typeof focusedCard> & {
+          diffTarget?: () => { workspaceRoot: string; relPath: string; staged: boolean }
+        })
+      | null
+    if (!card || card.kind !== 'git-diff' || typeof card.diffTarget !== 'function') {
+      notify('info', t('git.agent.noActiveDiffCard'))
+      return
+    }
+    const target = card.diffTarget()
+    if (!target.workspaceRoot || !target.relPath) {
+      notify('info', t('git.agent.noActiveDiffCard'))
+      return
+    }
+    await requestAgentReviewFileDiff({ ...target, plat: platform })
   },
 }
 

@@ -2,9 +2,11 @@
 // status badges, and open git-diff cards (ADR 0023, Issue #318).
 // Event-driven & debounced — zero per-keystroke work.
 
+import { t } from '../i18n'
 import { platform } from '../platform'
 import type { GitStatusCode, GitStatusResult, Platform } from '../platform/types'
 import { buildGitBadgeMaps } from './gitTreeModel'
+import { activateSidebarPanel, notifyInfo } from './uiStore'
 
 export type GitViewMode = 'tree' | 'list'
 
@@ -19,6 +21,9 @@ export interface GitStoreState {
   dirtyFolders: Set<string>
   totalChanges: number
   revision: number
+  commitDraft: string
+  commitFocusSeq: number
+  commitDraftRequestActive: boolean
 }
 
 const VIEW_MODE_STORAGE_KEY = 'pica.git.viewMode'
@@ -45,6 +50,9 @@ let state: GitStoreState = {
   dirtyFolders: new Set(),
   totalChanges: 0,
   revision: 0,
+  commitDraft: '',
+  commitFocusSeq: 0,
+  commitDraftRequestActive: false,
 }
 
 const listeners = new Set<() => void>()
@@ -81,6 +89,37 @@ export function setGitBusyAction(action: string | null): void {
   if (state.busyAction === action) return
   state = { ...state, busyAction: action }
   emit()
+}
+
+export function setGitCommitDraft(draft: string): void {
+  if (state.commitDraft === draft) return
+  state = { ...state, commitDraft: draft }
+  emit()
+}
+
+export function setGitCommitDraftRequestActive(active: boolean): void {
+  if (state.commitDraftRequestActive === active) return
+  state = { ...state, commitDraftRequestActive: active }
+  emit()
+}
+
+/**
+ * One-click fill-back bridge from Agent replies into the Git Commit input
+ * (Issue #338). Updates the draft, wakes the Git sidebar, focuses the Commit
+ * input, and NEVER executes `git commit` automatically.
+ */
+export function fillGitCommitMessage(message: string): void {
+  const cleaned = message.replace(/\r?\n+/g, ' ').trim()
+  if (!cleaned) return
+  state = {
+    ...state,
+    commitDraft: cleaned,
+    commitFocusSeq: state.commitFocusSeq + 1,
+    commitDraftRequestActive: false,
+  }
+  emit()
+  activateSidebarPanel('git')
+  notifyInfo(t('git.agent.commitFilled'))
 }
 
 export async function refreshGitStatus(
@@ -178,6 +217,9 @@ export function resetGitStoreForTests(): void {
     dirtyFolders: new Set(),
     totalChanges: 0,
     revision: 0,
+    commitDraft: '',
+    commitFocusSeq: 0,
+    commitDraftRequestActive: false,
   }
   emit()
 }

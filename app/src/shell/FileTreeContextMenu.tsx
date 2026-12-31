@@ -4,6 +4,7 @@
 // clamping & horizontal flipping, and element-scoped keyboard navigation
 // (zero global `window` `keydown` listeners).
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -12,15 +13,21 @@ import {
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { registerKeyInterceptor } from '../commands/dispatcher'
 import { t } from '../i18n'
 import type { PlatformOS } from '../platform/types'
 import {
+  AntigravityBadgeIcon,
+  ArrowUpRight,
+  BookOpen,
   ChevronRight,
   ClipboardPaste,
   Columns2,
   Copy,
   CopyPlus,
   ExternalLink,
+  FileSearch,
+  Folder,
   FolderPlus,
   Icon,
   Link2,
@@ -30,10 +37,12 @@ import {
   Pencil,
   Plus,
   RotateCw,
+  Sparkles,
   Table,
   Terminal,
   Trash2,
 } from '../ui/Icon'
+import type { AgentTarget } from './agentHandoff'
 import {
   computeMenuPosition,
   computeSubmenuPosition,
@@ -59,6 +68,9 @@ export type FileTreeMenuAction =
   | { type: 'copy-path' }
   | { type: 'copy-relative-path' }
   | { type: 'reveal' }
+  | { type: 'agent-attach'; target?: AgentTarget }
+  | { type: 'agent-summarize' }
+  | { type: 'agent-proofread' }
 
 export interface FileTreeContextMenuProps {
   x: number
@@ -70,11 +82,13 @@ export interface FileTreeContextMenuProps {
   onClose: () => void
 }
 
+type SubmenuId = 'new' | 'send-agent'
+
 type PrimaryEntry =
   | { kind: 'separator'; id: string }
   | {
       kind: 'submenu'
-      id: 'new'
+      id: SubmenuId
       label: string
       icon: ReactNode
     }
@@ -94,7 +108,7 @@ interface SubmenuEntry {
   label?: string
   ext?: string
   icon?: ReactNode
-  entryKind?: NewEntryKind
+  action?: FileTreeMenuAction
 }
 
 function revealLabelForOs(os: PlatformOS): string {
@@ -114,9 +128,17 @@ export function FileTreeContextMenu({
 }: FileTreeContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null)
   const submenuRef = useRef<HTMLDivElement | null>(null)
-  const newTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const triggerRefs = useRef<Record<SubmenuId, HTMLButtonElement | null>>({
+    new: null,
+    'send-agent': null,
+  })
 
-  const [submenuOpen, setSubmenuOpen] = useState(false)
+  const [openSubmenu, setOpenSubmenuState] = useState<SubmenuId | null>(null)
+  const openSubmenuRef = useRef<SubmenuId | null>(null)
+  const setOpenSubmenu = useCallback((next: SubmenuId | null) => {
+    openSubmenuRef.current = next
+    setOpenSubmenuState(next)
+  }, [])
   const [activeIndex, setActiveIndex] = useState(0)
   const [subActiveIndex, setSubActiveIndex] = useState(0)
 
@@ -150,6 +172,12 @@ export function FileTreeContextMenu({
           label: t('fileTree.menu.openInSplit'),
           icon: <Icon icon={Columns2} size={14} />,
           action: { type: 'open-split' },
+        },
+        {
+          kind: 'submenu',
+          id: 'send-agent',
+          label: t('fileTree.menu.sendToAgent'),
+          icon: <Icon icon={Sparkles} size={14} />,
         },
         { kind: 'separator', id: 'sep-1' },
         {
@@ -227,6 +255,12 @@ export function FileTreeContextMenu({
           label: t('fileTree.menu.openInTerminal'),
           icon: <Icon icon={Terminal} size={14} />,
           action: { type: 'open-terminal' },
+        },
+        {
+          kind: 'submenu',
+          id: 'send-agent',
+          label: t('fileTree.menu.sendToAgent'),
+          icon: <Icon icon={Sparkles} size={14} />,
         },
         { kind: 'separator', id: 'sep-1' },
         {
@@ -338,7 +372,7 @@ export function FileTreeContextMenu({
     ]
   }, [clipboard, os, target.kind])
 
-  const submenuEntries = useMemo<SubmenuEntry[]>(
+  const newSubmenuEntries = useMemo<SubmenuEntry[]>(
     () => [
       {
         kind: 'item',
@@ -350,7 +384,7 @@ export function FileTreeContextMenu({
             <MarkdownBadgeIcon size={14} />
           </span>
         ),
-        entryKind: 'markdown',
+        action: { type: 'new', entryKind: 'markdown' },
       },
       {
         kind: 'item',
@@ -362,7 +396,7 @@ export function FileTreeContextMenu({
             <Icon icon={Network} size={14} />
           </span>
         ),
-        entryKind: 'mindmap',
+        action: { type: 'new', entryKind: 'mindmap' },
       },
       {
         kind: 'item',
@@ -374,7 +408,7 @@ export function FileTreeContextMenu({
             <Icon icon={PenTool} size={14} />
           </span>
         ),
-        entryKind: 'excalidraw',
+        action: { type: 'new', entryKind: 'excalidraw' },
       },
       {
         kind: 'item',
@@ -386,7 +420,7 @@ export function FileTreeContextMenu({
             <Icon icon={Table} size={14} />
           </span>
         ),
-        entryKind: 'csv',
+        action: { type: 'new', entryKind: 'csv' },
       },
       { kind: 'separator', id: 'sub-sep-1' },
       {
@@ -398,11 +432,80 @@ export function FileTreeContextMenu({
             <Icon icon={FolderPlus} size={14} />
           </span>
         ),
-        entryKind: 'folder',
+        action: { type: 'new', entryKind: 'folder' },
       },
     ],
     [],
   )
+
+  const agentSubmenuEntries = useMemo<SubmenuEntry[]>(() => {
+    if (target.kind === 'folder') {
+      return [
+        {
+          kind: 'item',
+          id: 'agent-attach-dir',
+          label: t('fileTree.menu.agentAttachDir'),
+          icon: <Icon icon={Folder} size={14} />,
+          action: { type: 'agent-attach' },
+        },
+        { kind: 'separator', id: 'agent-sub-sep' },
+        {
+          kind: 'item',
+          id: 'agent-target-antigravity',
+          label: t('agent.menu.targetAntigravity'),
+          icon: <AntigravityBadgeIcon size={14} />,
+          action: { type: 'agent-attach', target: 'antigravity' },
+        },
+        {
+          kind: 'item',
+          id: 'agent-target-codex',
+          label: t('agent.menu.targetCodex'),
+          icon: <Icon icon={Sparkles} size={14} />,
+          action: { type: 'agent-attach', target: 'codex' },
+        },
+      ]
+    }
+    return [
+      {
+        kind: 'item',
+        id: 'agent-attach',
+        label: t('agent.menu.attachToComposer'),
+        icon: <Icon icon={ArrowUpRight} size={14} />,
+        action: { type: 'agent-attach' },
+      },
+      {
+        kind: 'item',
+        id: 'agent-summarize',
+        label: t('agent.menu.summarizeFile'),
+        icon: <Icon icon={BookOpen} size={14} />,
+        action: { type: 'agent-summarize' },
+      },
+      {
+        kind: 'item',
+        id: 'agent-proofread',
+        label: t('agent.menu.proofreadFile'),
+        icon: <Icon icon={FileSearch} size={14} />,
+        action: { type: 'agent-proofread' },
+      },
+      { kind: 'separator', id: 'agent-sub-sep' },
+      {
+        kind: 'item',
+        id: 'agent-target-antigravity',
+        label: t('agent.menu.targetAntigravity'),
+        icon: <AntigravityBadgeIcon size={14} />,
+        action: { type: 'agent-attach', target: 'antigravity' },
+      },
+      {
+        kind: 'item',
+        id: 'agent-target-codex',
+        label: t('agent.menu.targetCodex'),
+        icon: <Icon icon={Sparkles} size={14} />,
+        action: { type: 'agent-attach', target: 'codex' },
+      },
+    ]
+  }, [target.kind])
+
+  const submenuEntries = openSubmenu === 'send-agent' ? agentSubmenuEntries : newSubmenuEntries
 
   const actionablePrimary = useMemo(
     () =>
@@ -434,11 +537,11 @@ export function FileTreeContextMenu({
     return () => cancelAnimationFrame(raf)
   }, [x, y])
 
-  // Position cascading submenu beside the `New ▸` trigger (flipping left near right edge).
+  // Position cascading submenu beside the active submenu trigger (flipping left near right edge).
   useEffect(() => {
-    if (!submenuOpen) return
+    if (!openSubmenu) return
     const raf = requestAnimationFrame(() => {
-      const triggerRect = newTriggerRef.current?.getBoundingClientRect()
+      const triggerRect = triggerRefs.current[openSubmenu]?.getBoundingClientRect()
       const subRect = submenuRef.current?.getBoundingClientRect()
       if (!triggerRect) return
       const size =
@@ -449,9 +552,9 @@ export function FileTreeContextMenu({
       setSubPos({ left: next.left, top: next.top })
     })
     return () => cancelAnimationFrame(raf)
-  }, [submenuOpen, menuPos])
+  }, [openSubmenu, menuPos])
 
-  // Dismiss on outside pointerdown, window blur, or sidebar scroll (no window keydown).
+  // Dismiss on outside pointerdown, window blur, sidebar scroll, or ADR 0002 Escape.
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
       const node = e.target as Node | null
@@ -468,31 +571,43 @@ export function FileTreeContextMenu({
       }
       onClose()
     }
+    const unregEsc = registerKeyInterceptor((ev) => {
+      if (ev.key !== 'Escape') return false
+      if (openSubmenuRef.current) {
+        setOpenSubmenu(null)
+        menuRef.current?.focus({ preventScroll: true })
+      } else {
+        onClose()
+      }
+      return true
+    })
     document.addEventListener('mousedown', onPointerDown, true)
     window.addEventListener('blur', onWindowBlur)
     document.addEventListener('scroll', onScroll, true)
     return () => {
+      unregEsc()
       document.removeEventListener('mousedown', onPointerDown, true)
       window.removeEventListener('blur', onWindowBlur)
       document.removeEventListener('scroll', onScroll, true)
     }
-  }, [onClose])
+  }, [onClose, setOpenSubmenu])
 
-  const openSubmenuAndPosition = () => {
-    const triggerRect = newTriggerRef.current?.getBoundingClientRect()
+  const openSubmenuAndPosition = (id: SubmenuId) => {
+    const triggerRect = triggerRefs.current[id]?.getBoundingClientRect()
     if (triggerRect) {
       const next = computeSubmenuPosition(triggerRect, { width: 220, height: 196 }, viewport())
       setSubPos({ left: next.left, top: next.top })
     }
-    setSubmenuOpen(true)
+    setSubActiveIndex(0)
+    setOpenSubmenu(id)
   }
 
   const handleKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
-      if (submenuOpen) {
-        setSubmenuOpen(false)
+      if (openSubmenu) {
+        setOpenSubmenu(null)
         menuRef.current?.focus({ preventScroll: true })
       } else {
         onClose()
@@ -500,11 +615,11 @@ export function FileTreeContextMenu({
       return
     }
 
-    if (submenuOpen) {
+    if (openSubmenu) {
       if (e.key === 'ArrowLeft') {
         e.preventDefault()
         e.stopPropagation()
-        setSubmenuOpen(false)
+        setOpenSubmenu(null)
         menuRef.current?.focus({ preventScroll: true })
         return
       }
@@ -515,12 +630,24 @@ export function FileTreeContextMenu({
         setSubActiveIndex((prev) => (prev + delta + actionableSub.length) % actionableSub.length)
         return
       }
+      if (e.key === 'Home') {
+        e.preventDefault()
+        e.stopPropagation()
+        setSubActiveIndex(0)
+        return
+      }
+      if (e.key === 'End') {
+        e.preventDefault()
+        e.stopPropagation()
+        setSubActiveIndex(Math.max(0, actionableSub.length - 1))
+        return
+      }
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault()
         e.stopPropagation()
         const chosen = actionableSub[subActiveIndex]?.entry
-        if (chosen?.entryKind) {
-          onAction({ type: 'new', entryKind: chosen.entryKind })
+        if (chosen?.action) {
+          onAction(chosen.action)
         }
         return
       }
@@ -534,6 +661,18 @@ export function FileTreeContextMenu({
       setActiveIndex((prev) => (prev + delta + actionablePrimary.length) % actionablePrimary.length)
       return
     }
+    if (e.key === 'Home') {
+      e.preventDefault()
+      e.stopPropagation()
+      setActiveIndex(0)
+      return
+    }
+    if (e.key === 'End') {
+      e.preventDefault()
+      e.stopPropagation()
+      setActiveIndex(Math.max(0, actionablePrimary.length - 1))
+      return
+    }
 
     const current = actionablePrimary[activeIndex]?.entry
     if (!current) return
@@ -541,8 +680,7 @@ export function FileTreeContextMenu({
     if (e.key === 'ArrowRight' && current.kind === 'submenu') {
       e.preventDefault()
       e.stopPropagation()
-      setSubActiveIndex(0)
-      openSubmenuAndPosition()
+      openSubmenuAndPosition(current.id)
       return
     }
 
@@ -550,8 +688,7 @@ export function FileTreeContextMenu({
       e.preventDefault()
       e.stopPropagation()
       if (current.kind === 'submenu') {
-        setSubActiveIndex(0)
-        openSubmenuAndPosition()
+        openSubmenuAndPosition(current.id)
       } else if (current.kind === 'item' && !current.disabled) {
         onAction(current.action)
       }
@@ -585,27 +722,30 @@ export function FileTreeContextMenu({
             return <div key={entry.id} className="wb-ftmenu-sep" role="separator" />
           }
           if (entry.kind === 'submenu') {
-            const isActive = activePrimaryEntry?.id === entry.id || submenuOpen
+            const isThisOpen = openSubmenu === entry.id
+            const isActive = (activePrimaryEntry?.id === entry.id && !openSubmenu) || isThisOpen
             const actionablePos = actionablePrimary.findIndex((a) => a.entry.id === entry.id)
             return (
               <button
                 key={entry.id}
-                ref={newTriggerRef}
+                ref={(el) => {
+                  triggerRefs.current[entry.id] = el
+                }}
                 type="button"
                 role="menuitem"
                 aria-haspopup="menu"
-                aria-expanded={submenuOpen}
-                data-menu-action="new-submenu"
+                aria-expanded={isThisOpen}
+                data-menu-action={`${entry.id}-submenu`}
                 className={`wb-ftmenu-item wb-ftmenu-item-sub${isActive ? ' is-active' : ''}`}
                 onMouseEnter={() => {
                   if (actionablePos >= 0) setActiveIndex(actionablePos)
-                  openSubmenuAndPosition()
+                  openSubmenuAndPosition(entry.id)
                 }}
                 onClick={(e) => {
                   e.preventDefault()
                   e.stopPropagation()
-                  if (submenuOpen) setSubmenuOpen(false)
-                  else openSubmenuAndPosition()
+                  if (isThisOpen) setOpenSubmenu(null)
+                  else openSubmenuAndPosition(entry.id)
                 }}
               >
                 <span className="wb-ftmenu-icon" aria-hidden="true">
@@ -618,7 +758,7 @@ export function FileTreeContextMenu({
               </button>
             )
           }
-          const isActive = !entry.disabled && activePrimaryEntry?.id === entry.id && !submenuOpen
+          const isActive = !entry.disabled && activePrimaryEntry?.id === entry.id && !openSubmenu
           const actionablePos = actionablePrimary.findIndex((a) => a.entry.id === entry.id)
           return (
             <button
@@ -634,7 +774,7 @@ export function FileTreeContextMenu({
                 entry.disabled ? ' is-disabled' : '',
               ].join('')}
               onMouseEnter={() => {
-                setSubmenuOpen(false)
+                setOpenSubmenu(null)
                 if (actionablePos >= 0) setActiveIndex(actionablePos)
               }}
               onClick={(e) => {
@@ -652,13 +792,16 @@ export function FileTreeContextMenu({
         })}
       </div>
 
-      {submenuOpen && (
+      {openSubmenu && (
         <div
           ref={submenuRef}
           className="wb-ftmenu wb-ftmenu-sub"
           role="menu"
-          aria-label={t('fileTree.menu.new')}
+          aria-label={
+            openSubmenu === 'send-agent' ? t('fileTree.menu.sendToAgent') : t('fileTree.menu.new')
+          }
           data-testid="filetree-context-submenu"
+          data-submenu-kind={openSubmenu}
           style={{ left: `${subPos.left}px`, top: `${subPos.top}px` }}
         >
           {submenuEntries.map((sub) => {
@@ -680,7 +823,7 @@ export function FileTreeContextMenu({
                 onClick={(e) => {
                   e.preventDefault()
                   e.stopPropagation()
-                  if (sub.entryKind) onAction({ type: 'new', entryKind: sub.entryKind })
+                  if (sub.action) onAction(sub.action)
                 }}
               >
                 <span className="wb-ftmenu-icon" aria-hidden="true">

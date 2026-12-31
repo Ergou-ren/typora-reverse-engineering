@@ -7,7 +7,11 @@ import {
   clearBrowserMockGitRepos,
   seedBrowserMockGitRepo,
 } from '../../platform/browser'
+import { __setSettingsForTest } from '../../settings/store'
+import { resetAgentHandoffForTest } from '../../shell/agentHandoff'
+import { getAntigravityState, resetAntigravityStoreForTest } from '../../shell/antigravityStore'
 import { resetGitStoreForTests } from '../../shell/gitStore'
+import { setUi } from '../../shell/uiStore'
 import { GitDiffView } from './GitDiffView'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -177,5 +181,113 @@ describe('GitDiffView (ADR 0023, Issue #318)', () => {
       await Promise.resolve()
     })
     expect(container.querySelector('[data-testid="git-diff-large"]')).toBeTruthy()
+  })
+
+  it('sends relPath, staged state, and bounded diff summary to preferred Agent from header "Review Diff with Agent" button (Issue #338)', async () => {
+    resetAntigravityStoreForTest()
+    resetAgentHandoffForTest()
+    __setSettingsForTest({ 'agent.defaultTarget': 'antigravity' })
+    setUi({ workspaceRoot: '/ws', sidebarPanel: 'git', sidebarOpen: true })
+
+    seedBrowserMockGitRepo('/ws', {
+      branch: 'main',
+      staged: [{ path: 'docs/arch.md', code: 'M' }],
+      diffs: {
+        'staged:docs/arch.md': {
+          path: 'docs/arch.md',
+          staged: true,
+          status: 'M',
+          isBinary: false,
+          isTooLarge: false,
+          added: 1,
+          deleted: 1,
+          headShort: '395745d',
+          oldLabel: 'HEAD',
+          newLabel: 'Staged',
+          hunks: [
+            {
+              header: '@@ -2,2 +2,2 @@',
+              oldStart: 2,
+              oldLines: 2,
+              newStart: 2,
+              newLines: 2,
+              lines: [
+                { kind: 'del', oldLine: 2, newLine: null, content: 'old wording' },
+                { kind: 'add', oldLine: null, newLine: 2, content: 'new wording' },
+              ],
+            },
+          ],
+        },
+        'working:img.png': {
+          path: 'img.png',
+          staged: false,
+          status: 'U',
+          isBinary: true,
+          isTooLarge: false,
+          added: 0,
+          deleted: 0,
+          headShort: '395745d',
+          oldLabel: 'HEAD',
+          newLabel: 'Working Tree',
+          hunks: [],
+        },
+      },
+    })
+
+    await act(async () => {
+      root.render(
+        <GitDiffView
+          platform={browserPlatform}
+          workspaceRoot="/ws"
+          relPath="docs/arch.md"
+          staged={true}
+        />,
+      )
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const reviewBtn = container.querySelector<HTMLButtonElement>(
+      '[data-action="git-diff-review-agent"]',
+    )!
+    expect(reviewBtn).not.toBeNull()
+    expect(reviewBtn.disabled).toBe(false)
+
+    await act(async () => {
+      reviewBtn.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(getAntigravityState().composerAttachments).toEqual([{ relPath: 'docs/arch.md' }])
+    expect(getAntigravityState().composerDraft).toContain(
+      '# docs/arch.md (staged, status=M, +1/-1)',
+    )
+    expect(getAntigravityState().composerDraft).toContain('+new wording')
+
+    // Binary file safely degrades to metadata summary
+    resetAntigravityStoreForTest()
+    await act(async () => {
+      root.render(
+        <GitDiffView
+          platform={browserPlatform}
+          workspaceRoot="/ws"
+          relPath="img.png"
+          staged={false}
+        />,
+      )
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-action="git-diff-review-agent"]')!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(getAntigravityState().composerAttachments).toEqual([{ relPath: 'img.png' }])
+    expect(getAntigravityState().composerDraft).toContain('[binary file')
+
+    resetAntigravityStoreForTest()
+    resetAgentHandoffForTest()
   })
 })

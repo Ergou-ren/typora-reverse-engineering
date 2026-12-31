@@ -171,6 +171,12 @@ describe('theme tokens', () => {
     const commitBtnRule = styles.match(/\.wb-git-commit-btn\s*\{([^}]+)\}/)?.[1] ?? ''
     expect(commitBtnRule).toContain('var(--git-commit-bg)')
     expect(commitBtnRule).not.toContain('var(--sb-c1)')
+    const genBtnRule = styles.match(/\.wb-git-gen-btn\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(genBtnRule).toContain('var(--git-commit-bg)')
+    expect(genBtnRule).not.toContain('var(--sb-c1)')
+    const fillBtnRule = styles.match(/\.wb-agent-fill-commit-btn\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(fillBtnRule).toContain('var(--git-commit-bg)')
+    expect(fillBtnRule).not.toContain('var(--sb-c1)')
   })
 
   it('all four theme blocks define the complete core token set (Issue #132)', () => {

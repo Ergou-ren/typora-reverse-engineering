@@ -13,7 +13,15 @@ import { CardManager } from './cardManager'
 import { WorkspaceController } from './workspaceController'
 import { GitPanel } from './GitPanel'
 import { FileTreePanel } from './FileTreePanel'
-import { refreshGitStatus, resetGitStoreForTests } from './gitStore'
+import { __setSettingsForTest } from '../settings/store'
+import { resetAgentHandoffForTest } from './agentHandoff'
+import { getAntigravityState, resetAntigravityStoreForTest } from './antigravityStore'
+import {
+  fillGitCommitMessage,
+  getGitState,
+  refreshGitStatus,
+  resetGitStoreForTests,
+} from './gitStore'
 import { getUi, resolveConfirmDialog, setUi } from './uiStore'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -697,5 +705,148 @@ describe('GitPanel Scheme 1 pure-paper context menus (Issue #330)', () => {
     })
     expect(undoSpy).toHaveBeenCalledWith('/ws')
     expect(container.querySelectorAll('[data-git-commit-sha]').length).toBe(1)
+  })
+
+  it('supports "✦ Generate Commit" disabled/trigger/fill-back without auto-commit and file context menu "Ask Agent to Review Changes" (Issue #338)', async () => {
+    resetAntigravityStoreForTest()
+    resetAgentHandoffForTest()
+    __setSettingsForTest({ 'agent.defaultTarget': 'antigravity' })
+
+    // 1. Clean repo -> Generate Commit button is disabled with explanatory tooltip
+    seedBrowserMockGitRepo('/ws', {
+      branch: 'main',
+      headShort: 'abc1234',
+      staged: [],
+      unstaged: [],
+      untracked: [],
+    })
+    await refreshGitStatus('/ws', browserPlatform)
+
+    await act(async () => {
+      root.render(<GitPanel controller={controller} manager={manager} plat={browserPlatform} />)
+      await Promise.resolve()
+    })
+    const genBtnClean = container.querySelector<HTMLButtonElement>(
+      '[data-action="git-generate-commit-msg"]',
+    )!
+    expect(genBtnClean).not.toBeNull()
+    expect(genBtnClean.disabled).toBe(true)
+
+    // 2. Repo with staged + working changes -> Generate Commit sends bounded staged digest via agentHandoff
+    seedBrowserMockGitRepo('/ws', {
+      branch: 'feat/338',
+      headShort: 'abc1234',
+      staged: [{ path: 'docs/guide.md', code: 'M' }],
+      unstaged: [{ path: 'src/app.ts', code: 'M' }],
+      diffs: {
+        'staged:docs/guide.md': {
+          path: 'docs/guide.md',
+          staged: true,
+          status: 'M',
+          isBinary: false,
+          isTooLarge: false,
+          added: 1,
+          deleted: 0,
+          headShort: 'abc1234',
+          oldLabel: 'HEAD',
+          newLabel: 'Staged',
+          hunks: [
+            {
+              header: '@@ -1,1 +1,2 @@',
+              oldStart: 1,
+              oldLines: 1,
+              newStart: 1,
+              newLines: 2,
+              lines: [
+                { kind: 'context', oldLine: 1, newLine: 1, content: '# Guide' },
+                { kind: 'add', oldLine: null, newLine: 2, content: 'Added agent commit helper.' },
+              ],
+            },
+          ],
+        },
+        'working:src/app.ts': {
+          path: 'src/app.ts',
+          staged: false,
+          status: 'M',
+          isBinary: false,
+          isTooLarge: false,
+          added: 1,
+          deleted: 1,
+          headShort: 'abc1234',
+          oldLabel: 'Index',
+          newLabel: 'Working Tree',
+          hunks: [
+            {
+              header: '@@ -5,1 +5,1 @@',
+              oldStart: 5,
+              oldLines: 1,
+              newStart: 5,
+              newLines: 1,
+              lines: [
+                { kind: 'del', oldLine: 5, newLine: null, content: 'const v = 1' },
+                { kind: 'add', oldLine: null, newLine: 5, content: 'const v = 2' },
+              ],
+            },
+          ],
+        },
+      },
+    })
+    await refreshGitStatus('/ws', browserPlatform)
+
+    const genBtn = container.querySelector<HTMLButtonElement>(
+      '[data-action="git-generate-commit-msg"]',
+    )!
+    expect(genBtn.disabled).toBe(false)
+
+    await act(async () => {
+      genBtn.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(getUi().sidebarPanel).toBe('antigravity')
+    expect(getGitState().commitDraftRequestActive).toBe(true)
+    expect(getAntigravityState().composerDraft).toContain('docs/guide.md')
+    expect(getAntigravityState().composerDraft).toContain('Added agent commit helper.')
+
+    // 3. One-click fill-back populates & focuses Commit input WITHOUT calling gitCommit
+    const commitSpy = vi.spyOn(browserPlatform, 'gitCommit')
+    act(() => {
+      fillGitCommitMessage('docs(guide): document agent commit helper')
+    })
+    const commitInput = container.querySelector<HTMLInputElement>(
+      '[data-testid="git-commit-input"]',
+    )!
+    expect(commitInput.value).toBe('docs(guide): document agent commit helper')
+    expect(document.activeElement).toBe(commitInput)
+    expect(commitSpy).not.toHaveBeenCalled()
+
+    // 4. Git file context menu -> "Ask Agent to Review Changes" sends relPath + bounded diff
+    resetAntigravityStoreForTest()
+    const workingRow = container.querySelector<HTMLElement>('[data-git-row="src/app.ts"]')!
+    act(() => {
+      workingRow.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 60,
+          clientY: 160,
+        }),
+      )
+    })
+    const reviewItem = document.body.querySelector<HTMLButtonElement>(
+      '[data-menu-action="review-diff-agent"]',
+    )!
+    expect(reviewItem).not.toBeNull()
+    await act(async () => {
+      reviewItem.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(getAntigravityState().composerAttachments).toEqual([{ relPath: 'src/app.ts' }])
+    expect(getAntigravityState().composerDraft).toContain('# src/app.ts (working')
+    expect(getAntigravityState().composerDraft).toContain('+const v = 2')
+
+    resetAntigravityStoreForTest()
+    resetAgentHandoffForTest()
   })
 })

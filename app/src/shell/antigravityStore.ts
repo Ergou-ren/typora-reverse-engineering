@@ -81,6 +81,9 @@ export interface AntigravityStoreState {
   composerDraft: string
   composerAttachments: AntigravityFileRef[]
   composerFocusSeq: number
+  autoConnectAttemptedRoot: string | null
+  manualDisconnect: boolean
+  autoConnecting: boolean
 }
 
 function createInitialState(): AntigravityStoreState {
@@ -106,8 +109,13 @@ function createInitialState(): AntigravityStoreState {
     composerDraft: '',
     composerAttachments: [],
     composerFocusSeq: 0,
+    autoConnectAttemptedRoot: null,
+    manualDisconnect: false,
+    autoConnecting: false,
   }
 }
+
+const DELTA_BATCH_MS = 32
 
 let state: AntigravityStoreState = createInitialState()
 const listeners = new Set<() => void>()
@@ -115,6 +123,71 @@ const completedTurnIds = new Set<string>()
 let msgSeq = 0
 let subscribedPlatform: Platform | null = null
 let unsubscribePlatformEvents: (() => void) | null = null
+const pendingDeltas = new Map<string, { sessionId: string; turnId: string; delta: string }>()
+let deltaFlushTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearDeltaTimer(): void {
+  if (deltaFlushTimer !== null) {
+    clearTimeout(deltaFlushTimer)
+    deltaFlushTimer = null
+  }
+}
+
+function applyDeltaBatchToState(
+  entries: Iterable<{ sessionId: string; turnId: string; delta: string }>,
+): boolean {
+  let nextMessagesBySession: Record<string, AntigravityMessage[]> | null = null
+  for (const entry of entries) {
+    if (!entry.delta) continue
+    const baseMap: Record<string, AntigravityMessage[]> =
+      nextMessagesBySession ?? state.messagesBySession
+    const { list, index } = ensureAssistantMessage(baseMap, entry.sessionId, entry.turnId)
+    const target = list[index]
+    list[index] = {
+      ...target,
+      text: target.text + entry.delta,
+      streaming: !completedTurnIds.has(entry.turnId),
+    }
+    nextMessagesBySession = {
+      ...baseMap,
+      [entry.sessionId]: list,
+    }
+  }
+  if (!nextMessagesBySession) return false
+  state = {
+    ...state,
+    messagesBySession: nextMessagesBySession,
+  }
+  return true
+}
+
+/**
+ * Synchronously flushes any buffered streaming `assistantDelta` chunks into store
+ * state and notifies subscribers (safe no-op when buffer is empty).
+ */
+export function flushAntigravityDeltas(notify = true): void {
+  clearDeltaTimer()
+  if (pendingDeltas.size === 0) return
+  const batch = Array.from(pendingDeltas.values())
+  pendingDeltas.clear()
+  if (applyDeltaBatchToState(batch) && notify) {
+    emit()
+  }
+}
+
+function scheduleDeltaCooldown(): void {
+  if (deltaFlushTimer !== null) return
+  deltaFlushTimer = setTimeout(() => {
+    deltaFlushTimer = null
+    if (pendingDeltas.size === 0) return
+    const batch = Array.from(pendingDeltas.values())
+    pendingDeltas.clear()
+    if (applyDeltaBatchToState(batch)) {
+      emit()
+      scheduleDeltaCooldown()
+    }
+  }, DELTA_BATCH_MS)
+}
 
 function emit(): void {
   for (const listener of listeners) listener()
@@ -185,6 +258,36 @@ function ensureAssistantMessage(
 
 /** Pure-ish reducer entrypoint also exposed for deterministic unit tests. */
 export function applyAntigravityEvent(event: AntigravityEvent): void {
+  if (event.type === 'assistantDelta') {
+    if (!event.delta) return
+    // Leading-edge + 32ms trailing-edge batching: first token paints immediately
+    // with zero latency, while high-frequency streaming bursts coalesce into <=30fps updates.
+    if (deltaFlushTimer === null && pendingDeltas.size === 0) {
+      if (applyDeltaBatchToState([event])) {
+        emit()
+      }
+      scheduleDeltaCooldown()
+      return
+    }
+    const key = `${event.sessionId}\0${event.turnId}`
+    const prev = pendingDeltas.get(key)
+    if (prev) {
+      prev.delta += event.delta
+    } else {
+      pendingDeltas.set(key, {
+        sessionId: event.sessionId,
+        turnId: event.turnId,
+        delta: event.delta,
+      })
+    }
+    scheduleDeltaCooldown()
+    return
+  }
+
+  // Flush any buffered text deltas synchronously BEFORE applying non-delta events
+  // so ordering with toolCall / fileChanged / permissionRequest / turnCompleted is exact.
+  flushAntigravityDeltas(false)
+
   switch (event.type) {
     case 'statusChanged': {
       const disconnected = event.status === 'disconnected'
@@ -209,28 +312,6 @@ export function applyAntigravityEvent(event: AntigravityEvent): void {
         s.sessionId === event.sessionId ? { ...s, title: event.title! } : s,
       )
       state = { ...state, sessions: nextSessions }
-      emit()
-      return
-    }
-    case 'assistantDelta': {
-      const { list, index } = ensureAssistantMessage(
-        state.messagesBySession,
-        event.sessionId,
-        event.turnId,
-      )
-      const target = list[index]
-      list[index] = {
-        ...target,
-        text: target.text + event.delta,
-        streaming: !completedTurnIds.has(event.turnId),
-      }
-      state = {
-        ...state,
-        messagesBySession: {
-          ...state.messagesBySession,
-          [event.sessionId]: list,
-        },
-      }
       emit()
       return
     }
@@ -415,6 +496,8 @@ export async function connectAntigravity(
     connectionError: null,
     authRequired: false,
     busyAction: 'connect',
+    manualDisconnect: false,
+    autoConnectAttemptedRoot: workspaceRoot,
     ...(switchingWorkspace
       ? {
           sessions: [],
@@ -455,6 +538,7 @@ export async function connectAntigravity(
       sessions,
       activeSessionId: res.sessionId,
       busyAction: null,
+      autoConnecting: false,
     }
     emit()
     return true
@@ -472,14 +556,76 @@ export async function connectAntigravity(
       connectionError: msg,
       authRequired,
       busyAction: null,
+      autoConnecting: false,
     }
     emit()
     return false
   }
 }
 
+/**
+ * Automatically probes (if needed) and connects Antigravity CLI for `workspaceRoot`
+ * at most once per workspace root, respecting manual disconnect and avoiding loops
+ * on missing CLI, unauthenticated state, or connection failure (Issue #347).
+ */
+export async function autoConnectAntigravity(
+  workspaceRoot: string,
+  plat: Platform = platform,
+): Promise<boolean> {
+  if (!workspaceRoot) return false
+  if (state.connectionStatus === 'connected') return true
+  if (
+    state.probing ||
+    state.connectionStatus === 'connecting' ||
+    state.busyAction !== null ||
+    state.autoConnecting
+  ) {
+    return false
+  }
+  if (state.manualDisconnect) return false
+  if (state.autoConnectAttemptedRoot === workspaceRoot) return false
+
+  state = {
+    ...state,
+    autoConnectAttemptedRoot: workspaceRoot,
+    autoConnecting: true,
+  }
+  emit()
+
+  try {
+    let probe = state.probe
+    if (probe === null) {
+      probe = await probeAntigravity(plat)
+    }
+    const fresh = getAntigravityState()
+    if (fresh.manualDisconnect || fresh.autoConnectAttemptedRoot !== workspaceRoot) {
+      return false
+    }
+    if (fresh.connectionStatus === 'connected') return true
+    if (!probe.available) {
+      return false
+    }
+    if (probe.authenticated === false) {
+      state = {
+        ...state,
+        authRequired: true,
+        autoConnecting: false,
+      }
+      emit()
+      return false
+    }
+    return await connectAntigravity(workspaceRoot, plat)
+  } finally {
+    if (state.autoConnecting) {
+      state = { ...state, autoConnecting: false }
+      emit()
+    }
+  }
+}
+
 export async function disconnectAntigravity(plat: Platform = platform): Promise<void> {
-  state = { ...state, busyAction: 'disconnect' }
+  flushAntigravityDeltas(false)
+  state = { ...state, busyAction: 'disconnect', manualDisconnect: true, autoConnecting: false }
   emit()
   try {
     if (typeof plat.antigravityDisconnect === 'function') {
@@ -495,6 +641,8 @@ export async function disconnectAntigravity(plat: Platform = platform): Promise<
       activeTurnSessionId: null,
       pendingPermissions: [],
       busyAction: null,
+      manualDisconnect: true,
+      autoConnecting: false,
     }
     emit()
   }
@@ -509,11 +657,18 @@ export async function onAntigravityWorkspaceChange(
   nextRoot: string | null,
   plat: Platform = platform,
 ): Promise<void> {
-  if (state.workspaceRoot === nextRoot) return
+  const sameRoot = state.workspaceRoot === nextRoot
+  const attemptedChanged =
+    state.autoConnectAttemptedRoot !== null && state.autoConnectAttemptedRoot !== nextRoot
+  const closingWithFlags =
+    nextRoot === null && (state.autoConnectAttemptedRoot !== null || state.manualDisconnect)
+  if (sameRoot && !attemptedChanged && !closingWithFlags) return
+
   const hadLiveConnection =
     state.connectionStatus === 'connected' ||
     state.connectionStatus === 'connecting' ||
     state.workspaceRoot !== null
+  const willDisconnect = hadLiveConnection && typeof plat.antigravityDisconnect === 'function'
 
   teardownEventSubscription()
   state = {
@@ -532,15 +687,23 @@ export async function onAntigravityWorkspaceChange(
     activeTurnId: null,
     activeTurnSessionId: null,
     pendingPermissions: [],
-    busyAction: null,
+    busyAction: willDisconnect ? 'disconnect' : null,
+    autoConnectAttemptedRoot: null,
+    manualDisconnect: false,
+    autoConnecting: false,
   }
   emit()
 
-  if (hadLiveConnection && typeof plat.antigravityDisconnect === 'function') {
+  if (willDisconnect) {
     try {
       await plat.antigravityDisconnect()
     } catch {
       /* best-effort subprocess cleanup on workspace switch/close */
+    } finally {
+      if (state.busyAction === 'disconnect') {
+        state = { ...state, busyAction: null }
+        emit()
+      }
     }
   }
 }
@@ -723,6 +886,7 @@ export async function cancelAntigravityPrompt(plat: Platform = platform): Promis
   try {
     await plat.antigravityPromptCancel(sessionId)
   } finally {
+    flushAntigravityDeltas(false)
     const tid = state.activeTurnId
     if (tid) completedTurnIds.add(tid)
     const existing = state.messagesBySession[sessionId]
@@ -769,6 +933,8 @@ export async function respondAntigravityPermission(
 }
 
 export function resetAntigravityStoreForTest(): void {
+  clearDeltaTimer()
+  pendingDeltas.clear()
   teardownEventSubscription()
   completedTurnIds.clear()
   msgSeq = 0
