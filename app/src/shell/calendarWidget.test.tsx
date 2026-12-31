@@ -104,19 +104,56 @@ describe('CalendarWidget & Sidebar vertical widgets splitter', () => {
     expect(todayBtn.querySelector('.wb-minical-dot-note')).not.toBeNull()
     expect(todayBtn.title).toContain('Review release checklist')
 
-    // Single-click day -> selects & opens singleton calendar card positioned on that day
+    // Expanded state: header open-card `↗` button is removed; footer Today's Note button is present
+    expect(container.querySelector('.wb-widget-iconbtn')).toBeNull()
+    const expandedTodayNoteBtn = container.querySelector<HTMLButtonElement>(
+      '[data-action="calendar-open-today-note"]',
+    )!
+    expect(expandedTodayNoteBtn).not.toBeNull()
+    expect(container.querySelector('[data-action="calendar-open-selected-note"]')).toBeNull()
+    act(() => expandedTodayNoteBtn.click())
+    expect(openDailyNote).toHaveBeenCalledWith('2026-12-23')
+    expect(openCalendar).not.toHaveBeenCalled()
+
+    // Single-click day -> updates selection ONLY, NEVER opens center calendar card,
+    // and reveals secondary action to open the selected day's note
     const day24 = container.querySelector<HTMLButtonElement>('[data-date="2026-12-24"]')!
     act(() => day24.click())
-    expect(openCalendar).toHaveBeenCalledWith('2026-12-24')
+    expect(openCalendar).not.toHaveBeenCalled()
     expect(
       container.querySelector('[data-date="2026-12-24"]')?.classList.contains('is-selected'),
     ).toBe(true)
+    const selectedNoteBtn = container.querySelector<HTMLButtonElement>(
+      '[data-action="calendar-open-selected-note"]',
+    )!
+    expect(selectedNoteBtn).not.toBeNull()
+    expect(selectedNoteBtn.textContent).toContain('12/24')
+    act(() => selectedNoteBtn.click())
+    expect(openDailyNote).toHaveBeenLastCalledWith('2026-12-24')
+
+    // Clicking Today's Note button while another day is selected still opens today's note
+    act(() => expandedTodayNoteBtn.click())
+    expect(openDailyNote).toHaveBeenLastCalledWith('2026-12-23')
+
+    // Single-click outside-month date switches displayed month & selects without calling openCalendar
+    const outsideDay = container.querySelector<HTMLButtonElement>('.wb-minical-day.is-outside')!
+    const outsideDateKey = outsideDay.dataset.date!
+    act(() => outsideDay.click())
+    expect(openCalendar).not.toHaveBeenCalled()
+    expect(
+      container.querySelector(`[data-date="${outsideDateKey}"]`)?.classList.contains('is-selected'),
+    ).toBe(true)
+    // Jump back to December via header Today pill
+    const headerTodayBtn = container.querySelector<HTMLButtonElement>('.wb-minical-todaybtn')!
+    act(() => headerTodayBtn.click())
 
     // Double-click day -> opens/creates daily note
+    const day24Again = container.querySelector<HTMLButtonElement>('[data-date="2026-12-24"]')!
     act(() => {
-      day24.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+      day24Again.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
     })
-    expect(openDailyNote).toHaveBeenCalledWith('2026-12-24')
+    expect(openDailyNote).toHaveBeenLastCalledWith('2026-12-24')
+    expect(openCalendar).not.toHaveBeenCalled()
 
     // Live overlay adding a task on 2026-12-25 adds a dot immediately
     act(() => {
@@ -131,21 +168,24 @@ describe('CalendarWidget & Sidebar vertical widgets splitter', () => {
     })
     expect(container.querySelector('[data-date="2026-12-25"] .wb-minical-dot-task')).not.toBeNull()
 
-    // Collapse & expand mini-calendar widget — single-line header switches between
-    // expanded month controls (‹ Today › ↗) and collapsed Today's Note C1 pill + ↗
+    // Collapse & expand mini-calendar widget — header switches between expanded month
+    // controls (‹ Today ›) and collapsed Today's Note C1 pill (no `↗` button in either state)
     expect(container.querySelector('.wb-minical-todaybtn')).not.toBeNull()
     expect(container.querySelector('.wb-widget-action')).toBeNull()
     const toggle = container.querySelector<HTMLButtonElement>('.wb-widget-toggle')!
     act(() => toggle.click())
     expect(container.querySelector('.wb-minical-grid')).toBeNull()
+    expect(container.querySelector('.wb-widget-iconbtn')).toBeNull()
     expect(getUi().calendarWidgetCollapsed).toBe(true)
     const todayNotePill = container.querySelector<HTMLButtonElement>('.wb-widget-action')!
     expect(todayNotePill).not.toBeNull()
     act(() => todayNotePill.click())
-    expect(openDailyNote).toHaveBeenCalledWith('2026-12-23')
+    expect(openDailyNote).toHaveBeenLastCalledWith('2026-12-23')
+    expect(openCalendar).not.toHaveBeenCalled()
     act(() => toggle.click())
     expect(container.querySelector('.wb-minical-grid')).not.toBeNull()
     expect(container.querySelector('.wb-minical-todaybtn')).not.toBeNull()
+    expect(container.querySelector('[data-action="calendar-open-today-note"]')).not.toBeNull()
   })
 
   it('clamps vertical widget splitter drag between 60px and sidebarH - 160px', () => {

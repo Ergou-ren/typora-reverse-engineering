@@ -740,6 +740,7 @@ const en: typeof zh = {
   'calendar.nextMonth': 'Next month',
   'calendar.openCard': 'Open Calendar card',
   'calendar.openTodayNote': "Today's Note",
+  'calendar.openSelectedNote': 'Open {date}',
   'calendar.openDailyNote': 'Open Daily Note',
   'calendar.createDailyNote': 'Create Daily Note',
   'calendar.hasDailyNote': 'Daily note exists',
