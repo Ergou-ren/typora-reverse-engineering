@@ -932,4 +932,45 @@ describe('Shelf dual-gesture Pointer Events reorder, 4-edge docking & floating i
     expect(container.querySelector('.wb-shelf')).toBeNull()
     expect(shelfSwitcherApi.isActive()).toBe(false)
   })
+
+  it('shrinks and clamps preview card width when right sidebar narrows stage to 380px so it never overlaps the right-edge spine stack', () => {
+    const manager = makeLiveManager(['c1', 'c2', 'c3', 'c4'])
+    // Simulate dual sidebars open narrowing `.wb-stage-inner` to 380px
+    mountWithStage(manager, 380, 600)
+
+    const slot0 = container.querySelectorAll<HTMLElement>('.wb-shelfslot')[0]
+    act(() => {
+      slot0.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    const preview = container.querySelector<HTMLElement>('.wb-shelfpreview')!
+    expect(preview).not.toBeNull()
+    expect(preview.dataset.placement).toBe('left')
+    const left = parseFloat(preview.style.left)
+    const width = parseFloat(preview.style.width)
+    expect(left).toBeGreaterThanOrEqual(12)
+    expect(width).toBeLessThan(344)
+    expect(width).toBe(317)
+    // Right edge of preview stays strictly left of the 41px expanded spine (380 - 41 = 339) with 10px gap
+    expect(left + width).toBeLessThanOrEqual(380 - 41 - 10)
+
+    // Dynamically expanding stage width (closing right sidebar) updates preview back to full 344px via sidebar layout sync
+    stage.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        right: 900,
+        bottom: 600,
+        width: 900,
+        height: 600,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect
+    act(() => {
+      setUi({ rightSidebarOpen: false, rightSidebarWidth: 256, sidebarWidth: 240 })
+    })
+    const widePreview = container.querySelector<HTMLElement>('.wb-shelfpreview')!
+    expect(parseFloat(widePreview.style.width)).toBe(344)
+    expect(parseFloat(widePreview.style.left) + 344).toBeLessThanOrEqual(900 - 41 - 10)
+  })
 })

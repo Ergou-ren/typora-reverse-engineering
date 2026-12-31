@@ -493,9 +493,51 @@ describe('Shelf reorder, 4-edge docking & floating island geometry (Issue #326)'
       stageHeight: 350,
     })
     expect(clamped.left).toBeGreaterThanOrEqual(12)
-    expect(clamped.left + 344).toBeLessThanOrEqual(400 - 12)
+    expect(clamped.left + clamped.width).toBeLessThanOrEqual(400 - 12)
     expect(clamped.top).toBeGreaterThanOrEqual(12)
     expect(clamped.top + 286).toBeLessThanOrEqual(350 - 12)
+
+    // Narrow stage with both sidebars open (stageWidth = 380px & 360px):
+    // preview card automatically shrinks width so it NEVER overlaps the right/left/floating spine stack
+    const narrowRight = computeShelfPreviewPosition({
+      dock: 'right',
+      anchorRect: { left: 380 - 41, top: 200, width: 41, height: 104 },
+      stageWidth: 380,
+      stageHeight: 600,
+    })
+    expect(narrowRight.placement).toBe('left')
+    expect(narrowRight.left).toBe(12)
+    expect(narrowRight.width).toBe(317)
+    expect(narrowRight.left + narrowRight.width).toBeLessThanOrEqual(380 - 41 - 10)
+
+    const minDualSidebarRight = computeShelfPreviewPosition({
+      dock: 'right',
+      anchorRect: { left: 360 - 41, top: 200, width: 41, height: 104 },
+      stageWidth: 360,
+      stageHeight: 600,
+    })
+    expect(minDualSidebarRight.width).toBe(297)
+    expect(minDualSidebarRight.left + minDualSidebarRight.width).toBeLessThanOrEqual(360 - 41 - 10)
+
+    const narrowLeft = computeShelfPreviewPosition({
+      dock: 'left',
+      anchorRect: { left: 0, top: 200, width: 41, height: 104 },
+      stageWidth: 380,
+      stageHeight: 600,
+    })
+    expect(narrowLeft.placement).toBe('right')
+    expect(narrowLeft.left).toBe(51)
+    expect(narrowLeft.width).toBe(317)
+    expect(narrowLeft.left + narrowLeft.width).toBeLessThanOrEqual(380 - 12)
+
+    const narrowFloat = computeShelfPreviewPosition({
+      dock: 'floating',
+      anchorRect: { left: 260, top: 200, width: 41, height: 104 },
+      stageWidth: 380,
+      stageHeight: 600,
+    })
+    expect(narrowFloat.placement).toBe('left')
+    expect(narrowFloat.left + narrowFloat.width).toBeLessThanOrEqual(260 - 10)
   })
 
   it('checks edge proximity per docked edge and returns false for floating', () => {

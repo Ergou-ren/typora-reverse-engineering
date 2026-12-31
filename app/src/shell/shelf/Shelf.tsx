@@ -309,6 +309,10 @@ export function Shelf(props: {
   const focusMode = useSyncExternalStore(subscribeUi, () => getUi().focusMode)
   const workspaceRoot = useSyncExternalStore(subscribeUi, () => getUi().workspaceRoot)
   const dockState = useSyncExternalStore(subscribeUi, () => getUi().shelfDock)
+  const sidebarLayoutKey = useSyncExternalStore(subscribeUi, () => {
+    const u = getUi()
+    return `${u.sidebarOpen ? u.sidebarWidth : 0}:${u.rightSidebarOpen ? u.rightSidebarWidth : 0}:${u.rightRailOrder.length}`
+  })
   const appSettings = useSettings()
   const displayMode = appSettings['shelf.displayMode'] // autoHide | float | floatAvoid
   const swapVariant = appSettings['motion.swap']
@@ -363,7 +367,7 @@ export function Shelf(props: {
       ro?.disconnect()
       window.removeEventListener('resize', syncSize)
     }
-  }, [stageRef])
+  }, [stageRef, sidebarLayoutKey])
 
   useEffect(() => {
     return () => {
@@ -1189,6 +1193,7 @@ export function Shelf(props: {
           style={{
             left: previewPos.left,
             top: previewPos.top,
+            width: previewPos.width,
           }}
         >
           <div className="wb-shelfpreview-head">

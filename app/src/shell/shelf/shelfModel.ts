@@ -318,6 +318,7 @@ export const SHELF_HORIZONTAL_EXPANDED_THICKNESS = 36
 export const SHELF_FLOATING_HANDLE_HEIGHT = 12
 export const SHELF_STAGE_INSET = 8
 export const SHELF_PREVIEW_WIDTH = 344
+export const SHELF_PREVIEW_MIN_WIDTH = 200
 export const SHELF_PREVIEW_HEIGHT = 286
 export const SHELF_PREVIEW_GAP = 10
 
@@ -657,16 +658,20 @@ export interface ShelfPreviewPosition {
   placement: ShelfPreviewPlacement
   left: number
   top: number
+  width: number
 }
 
 /**
- * Computes the Pure White preview card position in stage-local coordinates:
- * - `right` -> opens left
- * - `left` -> opens right
+ * Computes the Pure White preview card position and responsive width in
+ * stage-local coordinates:
+ * - `right` -> opens left (`left + width <= anchorRect.left - gap`)
+ * - `left` -> opens right (`left >= anchorRect.left + anchorRect.width + gap`)
  * - `top` -> opens downward
  * - `bottom` -> opens upward
  * - `floating` -> opens toward whichever horizontal side of the stage has more room
- * Both axes are strictly clamped inside the visible stage bounds.
+ * On narrow stages (e.g. both sidebars open at 360px–410px stage width), width
+ * shrinks smoothly from `344px` down so the preview card never overlaps the
+ * docked/floating spine stack or overflows the stage bounds.
  */
 export function computeShelfPreviewPosition(opts: {
   dock: ShelfDockMode
@@ -684,6 +689,7 @@ export function computeShelfPreviewPosition(opts: {
   const margin = opts.margin ?? 12
   const stageW = Math.max(1, opts.stageWidth)
   const stageH = Math.max(1, opts.stageHeight)
+  const minPreviewW = Math.min(previewW, SHELF_PREVIEW_MIN_WIDTH)
   const { dock, anchorRect } = opts
 
   let placement: ShelfPreviewPlacement
@@ -701,27 +707,54 @@ export function computeShelfPreviewPosition(opts: {
     placement = spaceLeft >= spaceRight ? 'left' : 'right'
   }
 
-  let rawLeft: number
-  let rawTop: number
+  let width = previewW
+  let left: number
+  let top: number
+
   if (placement === 'left') {
-    rawLeft = anchorRect.left - gap - previewW
-    rawTop = anchorRect.top + anchorRect.height / 2 - previewH / 2
+    const maxRight = Math.max(0, anchorRect.left - gap)
+    const availableSpace = Math.max(0, maxRight - margin)
+    if (availableSpace >= minPreviewW) {
+      width = Math.min(previewW, availableSpace)
+      left = maxRight - width
+    } else {
+      const tightMargin = Math.min(margin, Math.max(0, maxRight - minPreviewW))
+      const tightAvail = Math.max(0, maxRight - tightMargin)
+      width = Math.min(previewW, Math.max(0, tightAvail))
+      left = Math.max(0, maxRight - width)
+    }
+    const rawTop = anchorRect.top + anchorRect.height / 2 - previewH / 2
+    top = clampWithinStage(rawTop, previewH, stageH, margin)
   } else if (placement === 'right') {
-    rawLeft = anchorRect.left + anchorRect.width + gap
-    rawTop = anchorRect.top + anchorRect.height / 2 - previewH / 2
-  } else if (placement === 'bottom') {
-    rawLeft = anchorRect.left + anchorRect.width / 2 - previewW / 2
-    rawTop = anchorRect.top + anchorRect.height + gap
+    const minLeft = anchorRect.left + anchorRect.width + gap
+    const availableSpace = Math.max(0, stageW - margin - minLeft)
+    if (availableSpace >= minPreviewW) {
+      width = Math.min(previewW, availableSpace)
+      left = minLeft
+    } else {
+      const tightMargin = Math.min(margin, Math.max(0, stageW - minLeft - minPreviewW))
+      const tightAvail = Math.max(0, stageW - tightMargin - minLeft)
+      width = Math.min(previewW, Math.max(0, tightAvail))
+      left = minLeft
+    }
+    const rawTop = anchorRect.top + anchorRect.height / 2 - previewH / 2
+    top = clampWithinStage(rawTop, previewH, stageH, margin)
   } else {
-    rawLeft = anchorRect.left + anchorRect.width / 2 - previewW / 2
-    rawTop = anchorRect.top - gap - previewH
+    const availableW = Math.max(0, stageW - margin * 2)
+    width =
+      availableW >= minPreviewW
+        ? Math.min(previewW, availableW)
+        : Math.min(previewW, Math.max(0, stageW))
+    const rawLeft = anchorRect.left + anchorRect.width / 2 - width / 2
+    left = clampWithinStage(rawLeft, width, stageW, margin)
+    const rawTop =
+      placement === 'bottom'
+        ? anchorRect.top + anchorRect.height + gap
+        : anchorRect.top - gap - previewH
+    top = clampWithinStage(rawTop, previewH, stageH, margin)
   }
 
-  return {
-    placement,
-    left: clampWithinStage(rawLeft, previewW, stageW, margin),
-    top: clampWithinStage(rawTop, previewH, stageH, margin),
-  }
+  return { placement, left, top, width }
 }
 
 /**

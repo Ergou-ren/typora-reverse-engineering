@@ -4955,6 +4955,7 @@ body.wb-shelf-dragging {
 .wb-shelfpreview {
   position: absolute;
   width: 344px;
+  box-sizing: border-box;
   background: var(--surface);
   border: 1px solid var(--stage-card-focus-border);
   border-radius: var(--radius-popover);
