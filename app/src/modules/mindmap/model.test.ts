@@ -8,6 +8,8 @@ import {
   addSibling,
   canRedo,
   canUndo,
+  clampMindMapViewport,
+  clampMindMapViewportForZoom,
   computeWheelZoomTarget,
   countNodes,
   createDefaultMindMapDocument,
@@ -29,6 +31,7 @@ import {
   undoHistory,
   updateText,
   zoomViewportAroundCenter,
+  type MindMapBounds,
   type MindMapDocument,
   type MindMapViewport,
 } from './model'
@@ -333,5 +336,69 @@ describe('mindmap immutable tree operations & cycle guards', () => {
     // Zero / NaN deltaY is a no-op
     expect(computeWheelZoomTarget(1.2, 0)).toBe(1.2)
     expect(computeWheelZoomTarget(1.2, Number.NaN)).toBe(1.2)
+  })
+
+  it('clampMindMapViewport keeps small diagrams inside safe frame and large diagrams scrollable to every edge without void drift (Issue #319)', () => {
+    const vpWidth = 1000
+    const vpHeight = 700
+    const edgePadX = Math.min(160, vpWidth * 0.22) // 160
+    const edgePadY = Math.max(76, Math.min(120, vpHeight * 0.22)) // 120
+
+    // 1. Small diagram (fits inside inner safe frame)
+    const smallBounds: MindMapBounds = { minX: -120, maxX: 180, minY: -40, maxY: 40 }
+    const farRight = clampMindMapViewport(
+      { x: 50_000, y: 50_000, zoom: 1 },
+      smallBounds,
+      vpWidth,
+      vpHeight,
+    )
+    expect(smallBounds.maxX * farRight.zoom + farRight.x).toBeCloseTo(vpWidth - edgePadX, 6)
+    expect(smallBounds.maxY * farRight.zoom + farRight.y).toBeCloseTo(vpHeight - edgePadY, 6)
+    expect(smallBounds.minX * farRight.zoom + farRight.x).toBeGreaterThanOrEqual(edgePadX)
+    expect(smallBounds.minY * farRight.zoom + farRight.y).toBeGreaterThanOrEqual(edgePadY)
+
+    const farLeft = clampMindMapViewport(
+      { x: -50_000, y: -50_000, zoom: 1 },
+      smallBounds,
+      vpWidth,
+      vpHeight,
+    )
+    expect(smallBounds.minX * farLeft.zoom + farLeft.x).toBeCloseTo(edgePadX, 6)
+    expect(smallBounds.minY * farLeft.zoom + farLeft.y).toBeCloseTo(edgePadY, 6)
+    expect(smallBounds.maxX * farLeft.zoom + farLeft.x).toBeLessThanOrEqual(vpWidth - edgePadX)
+    expect(smallBounds.maxY * farLeft.zoom + farLeft.y).toBeLessThanOrEqual(vpHeight - edgePadY)
+
+    // 2. Large zoomed-in diagram (exceeds viewport in both axes)
+    const largeBounds: MindMapBounds = { minX: -400, maxX: 900, minY: -300, maxY: 400 }
+    const z = 1.5
+    const panToStart = clampMindMapViewport(
+      { x: 50_000, y: 50_000, zoom: z },
+      largeBounds,
+      vpWidth,
+      vpHeight,
+    )
+    // Can scroll all the way to minX/minY with edgePad clearance, never past into empty void
+    expect(largeBounds.minX * z + panToStart.x).toBeCloseTo(edgePadX, 6)
+    expect(largeBounds.minY * z + panToStart.y).toBeCloseTo(edgePadY, 6)
+
+    const panToEnd = clampMindMapViewport(
+      { x: -50_000, y: -50_000, zoom: z },
+      largeBounds,
+      vpWidth,
+      vpHeight,
+    )
+    // Can scroll all the way to maxX/maxY with edgePad clearance, never past into empty void
+    expect(largeBounds.maxX * z + panToEnd.x).toBeCloseTo(vpWidth - edgePadX, 6)
+    expect(largeBounds.maxY * z + panToEnd.y).toBeCloseTo(vpHeight - edgePadY, 6)
+
+    // 3. clampMindMapViewportForZoom preserves centered viewport untouched and stops extreme off-edge zoom-in
+    const centered: MindMapViewport = { x: 480, y: 350, zoom: 1.8 }
+    expect(clampMindMapViewportForZoom(centered, smallBounds, vpWidth, vpHeight)).toEqual(centered)
+
+    // Tiny node parked at far left, then zoomed in around viewport center -> prevented from flying off-screen
+    const parkedLeft: MindMapViewport = { x: edgePadX - smallBounds.minX, y: 350, zoom: 1 }
+    const zoomedRaw = zoomViewportAroundCenter(parkedLeft, 2.5, vpWidth, vpHeight)
+    const zoomedSafe = clampMindMapViewportForZoom(zoomedRaw, smallBounds, vpWidth, vpHeight)
+    expect(smallBounds.maxX * zoomedSafe.zoom + zoomedSafe.x).toBeGreaterThanOrEqual(edgePadX)
   })
 })

@@ -35,6 +35,7 @@ import {
   addSibling,
   canRedo,
   canUndo,
+  clampMindMapViewportForZoom,
   clampMindMapZoom,
   cloneDocument,
   countNodes,
@@ -1113,7 +1114,8 @@ export class MindMapCard implements MindMapActionCard {
   private zoomAroundCenter(targetZoom: number): void {
     this.cancelPendingInitialFit()
     const { width, height } = this.viewportSize()
-    this.viewport = zoomViewportAroundCenter(this.viewport, targetZoom, width, height)
+    const zoomed = zoomViewportAroundCenter(this.viewport, targetZoom, width, height)
+    this.viewport = clampMindMapViewportForZoom(zoomed, this.layout.bounds, width, height)
     this.render()
   }
 

@@ -295,18 +295,18 @@ describe('MindMapCard pointer drag-to-reparent, pan/zoom, outline locate & lifec
     expect(findNode(card.getDocument().root, 'b')?.children.map((c) => c.id)).toEqual(['a'])
     expect(findNode(card.getDocument().root, 'a1')?.text).toBe('Child A1')
 
-    // Pan blank viewport via Pointer Events
+    // Pan blank viewport via Pointer Events (within valid clamped bounds)
     const beforePan = card.getViewport()
     act(() => {
-      viewport.dispatchEvent(makePointerEvent('pointerdown', { clientX: 20, clientY: 20 }))
+      viewport.dispatchEvent(makePointerEvent('pointerdown', { clientX: 80, clientY: 20 }))
     })
     act(() => {
-      viewport.dispatchEvent(makePointerEvent('pointermove', { clientX: 80, clientY: 55 }))
+      viewport.dispatchEvent(makePointerEvent('pointermove', { clientX: 20, clientY: 55 }))
     })
     act(() => {
-      viewport.dispatchEvent(makePointerEvent('pointerup', { clientX: 80, clientY: 55 }))
+      viewport.dispatchEvent(makePointerEvent('pointerup', { clientX: 20, clientY: 55 }))
     })
-    expect(card.getViewport().x).toBe(beforePan.x + 60)
+    expect(card.getViewport().x).toBe(beforePan.x - 60)
     expect(card.getViewport().y).toBe(beforePan.y + 35)
 
     act(() => {
@@ -707,23 +707,170 @@ describe('MindMapCard viewport-center zoom anchoring, smooth pinch & deferred fi
     expect(Math.abs(card.getViewport().x - initialVp.x)).toBeLessThan(0.5)
     expect(Math.abs(card.getViewport().y - initialVp.y)).toBeLessThan(0.5)
 
-    // 5. Regular non-zoom wheel pans smoothly and prevents default native scroll
+    // 5. Regular non-zoom wheel pans smoothly (within clamped bounds) and prevents default native scroll
     const beforePan = card.getViewport()
     const panWheel = new WheelEvent('wheel', {
       bubbles: true,
       cancelable: true,
-      deltaX: 24,
+      deltaX: -24,
       deltaY: -18,
     })
     act(() => {
       viewport.dispatchEvent(panWheel)
     })
     expect(panWheel.defaultPrevented).toBe(true)
-    expect(card.getViewport().x).toBeCloseTo(beforePan.x - 24, 6)
+    expect(card.getViewport().x).toBeCloseTo(beforePan.x + 24, 6)
     expect(card.getViewport().y).toBeCloseTo(beforePan.y + 18, 6)
 
     act(() => {
       card.dispose()
+    })
+  })
+
+  it('clamps aggressive wheel scroll and pointer drag so small and zoomed-in diagrams never leave the visible viewport (Issue #319)', () => {
+    const { ctx } = makeCtx()
+    const vpWidth = 960
+    const vpHeight = 640
+    const edgePadX = Math.min(160, vpWidth * 0.22)
+    const edgePadY = Math.max(76, Math.min(120, vpHeight * 0.22))
+
+    // Case A: small diagram (fits inside viewport)
+    let smallDoc = createDefaultMindMapDocument('Small Map', 'balanced')
+    smallDoc = addChild(smallDoc, 'root', 'Left', 'l1').doc
+    smallDoc = addChild(smallDoc, 'root', 'Right', 'r1').doc
+    const smallCard = new MindMapCard(
+      ctx,
+      { path: '/ws/small-clamp.mindmap' },
+      { initialDoc: smallDoc },
+    )
+    mountFocusedCard(smallCard)
+    const smallViewport = document.querySelector<HTMLElement>('[data-testid="mindmap-viewport"]')!
+    mockRect(smallViewport, { left: 0, top: 0, width: vpWidth, height: vpHeight })
+    act(() => {
+      smallCard.zoomFit()
+    })
+
+    // Aggressive wheel scroll in all 4 directions
+    for (const [dx, dy] of [
+      [50_000, 50_000],
+      [-50_000, -50_000],
+      [50_000, -50_000],
+      [-50_000, 50_000],
+    ]) {
+      act(() => {
+        smallViewport.dispatchEvent(
+          new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaX: dx, deltaY: dy }),
+        )
+      })
+      const vp = smallCard.getViewport()
+      const b = smallCard.getLayout().bounds
+      expect(b.minX * vp.zoom + vp.x).toBeGreaterThanOrEqual(edgePadX - 1e-6)
+      expect(b.maxX * vp.zoom + vp.x).toBeLessThanOrEqual(vpWidth - edgePadX + 1e-6)
+      expect(b.minY * vp.zoom + vp.y).toBeGreaterThanOrEqual(edgePadY - 1e-6)
+      expect(b.maxY * vp.zoom + vp.y).toBeLessThanOrEqual(vpHeight - edgePadY + 1e-6)
+    }
+
+    // Aggressive pointer drag (+5000px, -5000px)
+    act(() => {
+      smallViewport.dispatchEvent(makePointerEvent('pointerdown', { clientX: 200, clientY: 200 }))
+    })
+    act(() => {
+      smallViewport.dispatchEvent(
+        makePointerEvent('pointermove', { clientX: 5200, clientY: -4800 }),
+      )
+    })
+    act(() => {
+      smallViewport.dispatchEvent(makePointerEvent('pointerup', { clientX: 5200, clientY: -4800 }))
+    })
+    {
+      const vp = smallCard.getViewport()
+      const b = smallCard.getLayout().bounds
+      expect(b.minX * vp.zoom + vp.x).toBeGreaterThanOrEqual(edgePadX - 1e-6)
+      expect(b.maxX * vp.zoom + vp.x).toBeLessThanOrEqual(vpWidth - edgePadX + 1e-6)
+      expect(b.minY * vp.zoom + vp.y).toBeGreaterThanOrEqual(edgePadY - 1e-6)
+      expect(b.maxY * vp.zoom + vp.y).toBeLessThanOrEqual(vpHeight - edgePadY + 1e-6)
+    }
+    act(() => {
+      smallCard.dispose()
+    })
+
+    // Case B: large zoomed-in diagram (larger than viewport)
+    let largeDoc = createDefaultMindMapDocument('Large Map Root', 'right')
+    for (let i = 1; i <= 8; i++) {
+      largeDoc = addChild(largeDoc, 'root', `Branch ${i}`, `b${i}`).doc
+      largeDoc = addChild(largeDoc, `b${i}`, `Leaf ${i}.1`, `b${i}-1`).doc
+      largeDoc = addChild(largeDoc, `b${i}-1`, `Deep Leaf ${i}.1.1`, `b${i}-2`).doc
+    }
+    const largeCard = new MindMapCard(
+      ctx,
+      { path: '/ws/large-clamp.mindmap' },
+      { initialDoc: largeDoc },
+    )
+    mountFocusedCard(largeCard)
+    const largeViewport = document.querySelector<HTMLElement>('[data-testid="mindmap-viewport"]')!
+    mockRect(largeViewport, { left: 0, top: 0, width: vpWidth, height: vpHeight })
+    act(() => {
+      largeCard.zoomFit()
+      for (let i = 0; i < 8; i++) largeCard.zoomIn()
+    })
+
+    const largeBounds = largeCard.getLayout().bounds
+    const zoomed = largeCard.getViewport().zoom
+    expect(largeBounds.width * zoomed).toBeGreaterThan(vpWidth)
+    expect(largeBounds.height * zoomed).toBeGreaterThan(vpHeight)
+
+    // Scroll aggressively toward top-left -> minX/minY reaches edgePad clearance, never into empty void
+    act(() => {
+      largeViewport.dispatchEvent(
+        new WheelEvent('wheel', {
+          bubbles: true,
+          cancelable: true,
+          deltaX: -50_000,
+          deltaY: -50_000,
+        }),
+      )
+    })
+    const topLeftVp = largeCard.getViewport()
+    expect(largeBounds.minX * topLeftVp.zoom + topLeftVp.x).toBeCloseTo(edgePadX, 4)
+    expect(largeBounds.minY * topLeftVp.zoom + topLeftVp.y).toBeCloseTo(edgePadY, 4)
+
+    // Scroll aggressively toward bottom-right -> maxX/maxY reaches viewport - edgePad, never into empty void
+    act(() => {
+      largeViewport.dispatchEvent(
+        new WheelEvent('wheel', {
+          bubbles: true,
+          cancelable: true,
+          deltaX: 50_000,
+          deltaY: 50_000,
+        }),
+      )
+    })
+    const bottomRightVp = largeCard.getViewport()
+    expect(largeBounds.maxX * bottomRightVp.zoom + bottomRightVp.x).toBeCloseTo(
+      vpWidth - edgePadX,
+      4,
+    )
+    expect(largeBounds.maxY * bottomRightVp.zoom + bottomRightVp.y).toBeCloseTo(
+      vpHeight - edgePadY,
+      4,
+    )
+
+    // Pointer drag aggressively (+5000px) also stays strictly within bounds
+    act(() => {
+      largeViewport.dispatchEvent(makePointerEvent('pointerdown', { clientX: 100, clientY: 100 }))
+    })
+    act(() => {
+      largeViewport.dispatchEvent(makePointerEvent('pointermove', { clientX: 5100, clientY: 5100 }))
+    })
+    act(() => {
+      largeViewport.dispatchEvent(makePointerEvent('pointerup', { clientX: 5100, clientY: 5100 }))
+    })
+    const afterDragVp = largeCard.getViewport()
+    expect(largeBounds.minX * afterDragVp.zoom + afterDragVp.x).toBeCloseTo(edgePadX, 4)
+    expect(largeBounds.minY * afterDragVp.zoom + afterDragVp.y).toBeCloseTo(edgePadY, 4)
+
+    act(() => {
+      largeCard.dispose()
     })
   })
 

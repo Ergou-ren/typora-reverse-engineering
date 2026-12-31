@@ -8,6 +8,8 @@ import {
   MINDMAP_FALLBACK_VIEWPORT_HEIGHT,
   MINDMAP_FALLBACK_VIEWPORT_WIDTH,
   MINDMAP_MIN_MEASURED_SIZE,
+  clampMindMapViewport,
+  clampMindMapViewportForZoom,
   computeWheelZoomTarget,
   zoomViewportAroundCenter,
   type MindMapLayoutMode,
@@ -157,15 +159,17 @@ export function MindMapCanvasView(props: MindMapCanvasViewProps) {
   const [dragState, setDragState] = useState<DragState | null>(null)
   const wheelStateRef = useRef({
     viewport: props.viewport,
+    bounds: props.layout.bounds,
     onViewportChange: props.onViewportChange,
   })
 
   useLayoutEffect(() => {
     wheelStateRef.current = {
       viewport: props.viewport,
+      bounds: props.layout.bounds,
       onViewportChange: props.onViewportChange,
     }
-  }, [props.viewport, props.onViewportChange])
+  }, [props.viewport, props.layout.bounds, props.onViewportChange])
 
   useEffect(() => {
     const el = viewportRef.current
@@ -173,25 +177,31 @@ export function MindMapCanvasView(props: MindMapCanvasViewProps) {
 
     const handleWheel = (e: WheelEvent) => {
       e.preventDefault()
-      const { viewport, onViewportChange } = wheelStateRef.current
+      const { viewport, bounds, onViewportChange } = wheelStateRef.current
+      const rect = el.getBoundingClientRect()
+      const width =
+        rect.width > MINDMAP_MIN_MEASURED_SIZE ? rect.width : MINDMAP_FALLBACK_VIEWPORT_WIDTH
+      const height =
+        rect.height > MINDMAP_MIN_MEASURED_SIZE ? rect.height : MINDMAP_FALLBACK_VIEWPORT_HEIGHT
       if (e.ctrlKey || e.metaKey) {
         if (!Number.isFinite(e.deltaY) || e.deltaY === 0) return
-        const rect = el.getBoundingClientRect()
-        const width =
-          rect.width > MINDMAP_MIN_MEASURED_SIZE ? rect.width : MINDMAP_FALLBACK_VIEWPORT_WIDTH
-        const height =
-          rect.height > MINDMAP_MIN_MEASURED_SIZE ? rect.height : MINDMAP_FALLBACK_VIEWPORT_HEIGHT
         const targetZoom = computeWheelZoomTarget(viewport.zoom, e.deltaY, e.deltaMode)
-        const next = zoomViewportAroundCenter(viewport, targetZoom, width, height)
+        const zoomed = zoomViewportAroundCenter(viewport, targetZoom, width, height)
+        const next = clampMindMapViewportForZoom(zoomed, bounds, width, height)
         wheelStateRef.current.viewport = next
         onViewportChange(next)
         return
       }
-      const next: MindMapViewport = {
-        x: viewport.x - e.deltaX,
-        y: viewport.y - e.deltaY,
-        zoom: viewport.zoom,
-      }
+      const next = clampMindMapViewport(
+        {
+          x: viewport.x - e.deltaX,
+          y: viewport.y - e.deltaY,
+          zoom: viewport.zoom,
+        },
+        bounds,
+        width,
+        height,
+      )
       wheelStateRef.current.viewport = next
       onViewportChange(next)
     }
@@ -238,11 +248,27 @@ export function MindMapCanvasView(props: MindMapCanvasViewProps) {
 
   const handleViewportPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (panState) {
-      props.onViewportChange({
-        x: panState.originX + (e.clientX - panState.startX),
-        y: panState.originY + (e.clientY - panState.startY),
-        zoom: props.viewport.zoom,
-      })
+      const rect = viewportRef.current?.getBoundingClientRect()
+      const width =
+        rect && rect.width > MINDMAP_MIN_MEASURED_SIZE
+          ? rect.width
+          : MINDMAP_FALLBACK_VIEWPORT_WIDTH
+      const height =
+        rect && rect.height > MINDMAP_MIN_MEASURED_SIZE
+          ? rect.height
+          : MINDMAP_FALLBACK_VIEWPORT_HEIGHT
+      props.onViewportChange(
+        clampMindMapViewport(
+          {
+            x: panState.originX + (e.clientX - panState.startX),
+            y: panState.originY + (e.clientY - panState.startY),
+            zoom: props.viewport.zoom,
+          },
+          props.layout.bounds,
+          width,
+          height,
+        ),
+      )
       return
     }
     if (dragState) {
