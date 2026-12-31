@@ -5,8 +5,9 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { browserPlatform } from '../platform/browser'
-import type { AntigravityEvent, Platform } from '../platform/types'
+import type { AntigravityEvent, AntigravityProbeResult, Platform } from '../platform/types'
 import {
+  autoConnectAntigravity,
   cancelAntigravityPrompt,
   connectAntigravity,
   createAntigravitySession,
@@ -26,7 +27,7 @@ function createMockPlatform() {
     for (const l of listeners) l(ev)
   }
 
-  const antigravityProbe = vi.fn(async () => ({
+  const antigravityProbe = vi.fn(async (): Promise<AntigravityProbeResult> => ({
     available: true,
     binaryPath: '/Users/dev/.local/bin/agy',
     version: '1.6.1',
@@ -297,5 +298,78 @@ describe('antigravityStore (ADR 0025, Issue #332)', () => {
     const partialPlat = { ...plat, antigravityDisconnect: undefined } as unknown as Platform
     await expect(onAntigravityWorkspaceChange('/ws-c', partialPlat)).resolves.toBeUndefined()
     expect(getAntigravityState().workspaceRoot).toBe('/ws-c')
+  })
+
+  it('auto-connects once per workspace root, avoids loops on error/authRequired/missing CLI, respects manualDisconnect, and resets on workspace switch (Issue #347)', async () => {
+    // 1. Happy path: probe -> connect once per workspace root.
+    const { plat, mocks } = createMockPlatform()
+    expect(await autoConnectAntigravity('/ws-1', plat)).toBe(true)
+    expect(mocks.antigravityProbe).toHaveBeenCalledTimes(1)
+    expect(mocks.antigravityConnect).toHaveBeenCalledTimes(1)
+    expect(getAntigravityState().connectionStatus).toBe('connected')
+    expect(getAntigravityState().autoConnectAttemptedRoot).toBe('/ws-1')
+    expect(getAntigravityState().autoConnecting).toBe(false)
+
+    // Manual disconnect sets manualDisconnect = true and blocks auto-reconnect.
+    await disconnectAntigravity(plat)
+    expect(getAntigravityState().manualDisconnect).toBe(true)
+    expect(await autoConnectAntigravity('/ws-1', plat)).toBe(false)
+    expect(mocks.antigravityConnect).toHaveBeenCalledTimes(1)
+
+    // Switching workspace resets flags and restores auto-connect for the new workspace.
+    await onAntigravityWorkspaceChange('/ws-2', plat)
+    expect(getAntigravityState().manualDisconnect).toBe(false)
+    expect(getAntigravityState().autoConnectAttemptedRoot).toBeNull()
+    expect(await autoConnectAntigravity('/ws-2', plat)).toBe(true)
+    expect(mocks.antigravityConnect).toHaveBeenCalledTimes(2)
+    expect(mocks.antigravityConnect).toHaveBeenLastCalledWith('/ws-2')
+
+    // 2. Auth failure / general error -> attempts at most 1 time for same workspace root.
+    resetAntigravityStoreForTest()
+    const failHarness = createMockPlatform()
+    failHarness.mocks.antigravityConnect.mockRejectedValueOnce(
+      new Error('unauthenticated: please run agy login'),
+    )
+    expect(await autoConnectAntigravity('/ws-err', failHarness.plat)).toBe(false)
+    expect(getAntigravityState().connectionStatus).toBe('error')
+    expect(getAntigravityState().authRequired).toBe(true)
+    expect(getAntigravityState().autoConnectAttemptedRoot).toBe('/ws-err')
+    // Second call on same root MUST NOT retry.
+    expect(await autoConnectAntigravity('/ws-err', failHarness.plat)).toBe(false)
+    expect(failHarness.mocks.antigravityConnect).toHaveBeenCalledTimes(1)
+
+    // Manual connect clears manualDisconnect / succeeds cleanly when user retries.
+    expect(await connectAntigravity('/ws-err', failHarness.plat)).toBe(true)
+    expect(getAntigravityState().connectionStatus).toBe('connected')
+
+    // 3. Probe reports installed but not authenticated -> stays in Empty State C without spawning connect.
+    resetAntigravityStoreForTest()
+    const unauthHarness = createMockPlatform()
+    unauthHarness.mocks.antigravityProbe.mockResolvedValueOnce({
+      available: true,
+      binaryPath: '/usr/local/bin/agy',
+      version: '1.6.1',
+      authenticated: false,
+      installHint: 'npm install -g @google/antigravity-cli',
+    })
+    expect(await autoConnectAntigravity('/ws-unauth', unauthHarness.plat)).toBe(false)
+    expect(unauthHarness.mocks.antigravityConnect).not.toHaveBeenCalled()
+    expect(getAntigravityState().authRequired).toBe(true)
+    expect(getAntigravityState().autoConnectAttemptedRoot).toBe('/ws-unauth')
+
+    // 4. CLI not installed -> never calls connect.
+    resetAntigravityStoreForTest()
+    const missingHarness = createMockPlatform()
+    missingHarness.mocks.antigravityProbe.mockResolvedValueOnce({
+      available: false,
+      binaryPath: null,
+      version: null,
+      authenticated: false,
+      installHint: 'npm install -g @google/antigravity-cli',
+    })
+    expect(await autoConnectAntigravity('/ws-missing', missingHarness.plat)).toBe(false)
+    expect(missingHarness.mocks.antigravityConnect).not.toHaveBeenCalled()
+    expect(getAntigravityState().connectionStatus).toBe('disconnected')
+    expect(getAntigravityState().autoConnectAttemptedRoot).toBe('/ws-missing')
   })
 })

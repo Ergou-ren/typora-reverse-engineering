@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { browserPlatform } from '../platform/browser'
 import type { AntigravityEvent, Platform } from '../platform/types'
 import { AntigravityPanel } from './AntigravityPanel'
-import { resetAntigravityStoreForTest } from './antigravityStore'
+import { getAntigravityState, resetAntigravityStoreForTest } from './antigravityStore'
 import { Sidebar } from './Sidebar'
 import { createTreeModel } from './fileTree'
 import { getUi, setUi } from './uiStore'
@@ -190,11 +190,7 @@ describe('AntigravityPanel (ADR 0025, Issue #332)', () => {
       root!.render(<AntigravityPanel controller={h.controller} manager={h.manager} plat={h.plat} />)
     })
 
-    const connectBtn = host.querySelector<HTMLButtonElement>('[data-testid="agy-connect-btn"]')
-    expect(connectBtn).not.toBeNull()
-    await act(async () => {
-      connectBtn!.click()
-    })
+    // Auto-probe -> auto-connect enters connected stream directly without manual click (Issue #347).
     expect(h.antigravityConnect).toHaveBeenCalledWith('/ws')
     expect(host.querySelector('[data-testid="agy-model-pill"]')?.textContent).toBe('Gemini 3 Pro')
     expect(host.querySelector('[data-testid="agy-sandbox-pill"]')).not.toBeNull()
@@ -321,12 +317,9 @@ describe('AntigravityPanel (ADR 0025, Issue #332)', () => {
     const h = createHarness({ available: true })
     root = createRoot(host)
 
-    // Mount AntigravityPanel directly with mock platform, connect, start a prompt
+    // Mount AntigravityPanel directly with mock platform -> auto-connects, then start a prompt
     await act(async () => {
       root!.render(<AntigravityPanel controller={h.controller} manager={h.manager} plat={h.plat} />)
-    })
-    await act(async () => {
-      host.querySelector<HTMLButtonElement>('[data-testid="agy-connect-btn"]')!.click()
     })
     const input = host.querySelector<HTMLTextAreaElement>('[data-testid="agy-prompt-input"]')!
     await act(async () => {
@@ -386,5 +379,105 @@ describe('AntigravityPanel (ADR 0025, Issue #332)', () => {
     expect(getUi().sidebarPanel).toBe('antigravity')
     expect(host.textContent).toContain('Streamed in background')
     expect(host.querySelector('[data-testid="agy-streaming"]')).toBeNull()
+  })
+
+  it('shows gentle auto-connecting state, enters stream on mount, stops after single failure, and honors manual disconnect vs workspace switch (Issue #347)', async () => {
+    // 1. In-flight auto-connect displays gentle status card, then transitions straight to connected stream.
+    let resolveConnect!: () => void
+    const h = createHarness({ available: true })
+    h.antigravityConnect.mockImplementationOnce(
+      (ws: string) =>
+        new Promise((resolve) => {
+          resolveConnect = () =>
+            resolve({
+              connected: true,
+              workspaceRoot: ws,
+              protocolVersion: 1,
+              agentName: 'Antigravity ACP Server',
+              agentVersion: '1.6.1',
+              sandboxEnabled: true,
+              sessionId: 'sess-auto',
+              sessions: [
+                { sessionId: 'sess-auto', title: 'Auto Session', cwd: ws, updatedAt: null },
+              ],
+              availableModels: [{ id: 'gemini-3-pro', name: 'Gemini 3 Pro', description: null }],
+              currentModelId: 'gemini-3-pro',
+            })
+        }),
+    )
+
+    root = createRoot(host)
+    await act(async () => {
+      root!.render(<AntigravityPanel controller={h.controller} manager={h.manager} plat={h.plat} />)
+      await Promise.resolve()
+    })
+    expect(host.querySelector('[data-testid="agy-auto-connecting"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="agy-connect-btn"]')).toBeNull()
+
+    await act(async () => {
+      resolveConnect()
+      await Promise.resolve()
+    })
+    expect(host.querySelector('[data-testid="agy-message-stream"]')).not.toBeNull()
+    expect(h.antigravityConnect).toHaveBeenCalledTimes(1)
+
+    // 2. Manual disconnect sets manualDisconnect = true; unmount + remount MUST NOT auto-reconnect.
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="agy-disconnect-btn"]')!.click()
+    })
+    expect(getAntigravityState().manualDisconnect).toBe(true)
+    expect(host.querySelector('[data-testid="agy-connect-btn"]')).not.toBeNull()
+
+    await act(async () => {
+      root!.unmount()
+      root = createRoot(host)
+      root.render(<AntigravityPanel controller={h.controller} manager={h.manager} plat={h.plat} />)
+    })
+    expect(h.antigravityConnect).toHaveBeenCalledTimes(1)
+    expect(host.querySelector('[data-testid="agy-empty-cold-start"]')).not.toBeNull()
+
+    // 3. Switching workspace resets flags and auto-connects the new workspace.
+    await act(async () => {
+      setUi({ workspaceRoot: '/ws-next' })
+      await Promise.resolve()
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(h.antigravityConnect).toHaveBeenCalledTimes(2)
+    expect(h.antigravityConnect).toHaveBeenLastCalledWith('/ws-next')
+    expect(host.querySelector('[data-testid="agy-message-stream"]')).not.toBeNull()
+
+    // 4. Connection failure attempts only once; unmount + remount MUST NOT loop.
+    resetAntigravityStoreForTest()
+    setUi({ workspaceRoot: '/ws-fail' })
+    const failH = createHarness({ available: true })
+    failH.antigravityConnect.mockRejectedValue(new Error('auth required: agy login'))
+    await act(async () => {
+      root!.unmount()
+      root = createRoot(host)
+      root.render(
+        <AntigravityPanel
+          controller={failH.controller}
+          manager={failH.manager}
+          plat={failH.plat}
+        />,
+      )
+    })
+    expect(failH.antigravityConnect).toHaveBeenCalledTimes(1)
+    expect(host.querySelector('[data-testid="agy-connection-error"]')).not.toBeNull()
+
+    await act(async () => {
+      root!.unmount()
+      root = createRoot(host)
+      root.render(
+        <AntigravityPanel
+          controller={failH.controller}
+          manager={failH.manager}
+          plat={failH.plat}
+        />,
+      )
+    })
+    expect(failH.antigravityConnect).toHaveBeenCalledTimes(1)
   })
 })

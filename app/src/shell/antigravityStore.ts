@@ -81,6 +81,9 @@ export interface AntigravityStoreState {
   composerDraft: string
   composerAttachments: AntigravityFileRef[]
   composerFocusSeq: number
+  autoConnectAttemptedRoot: string | null
+  manualDisconnect: boolean
+  autoConnecting: boolean
 }
 
 function createInitialState(): AntigravityStoreState {
@@ -106,6 +109,9 @@ function createInitialState(): AntigravityStoreState {
     composerDraft: '',
     composerAttachments: [],
     composerFocusSeq: 0,
+    autoConnectAttemptedRoot: null,
+    manualDisconnect: false,
+    autoConnecting: false,
   }
 }
 
@@ -415,6 +421,8 @@ export async function connectAntigravity(
     connectionError: null,
     authRequired: false,
     busyAction: 'connect',
+    manualDisconnect: false,
+    autoConnectAttemptedRoot: workspaceRoot,
     ...(switchingWorkspace
       ? {
           sessions: [],
@@ -455,6 +463,7 @@ export async function connectAntigravity(
       sessions,
       activeSessionId: res.sessionId,
       busyAction: null,
+      autoConnecting: false,
     }
     emit()
     return true
@@ -472,14 +481,75 @@ export async function connectAntigravity(
       connectionError: msg,
       authRequired,
       busyAction: null,
+      autoConnecting: false,
     }
     emit()
     return false
   }
 }
 
+/**
+ * Automatically probes (if needed) and connects Antigravity CLI for `workspaceRoot`
+ * at most once per workspace root, respecting manual disconnect and avoiding loops
+ * on missing CLI, unauthenticated state, or connection failure (Issue #347).
+ */
+export async function autoConnectAntigravity(
+  workspaceRoot: string,
+  plat: Platform = platform,
+): Promise<boolean> {
+  if (!workspaceRoot) return false
+  if (state.connectionStatus === 'connected') return true
+  if (
+    state.probing ||
+    state.connectionStatus === 'connecting' ||
+    state.busyAction !== null ||
+    state.autoConnecting
+  ) {
+    return false
+  }
+  if (state.manualDisconnect) return false
+  if (state.autoConnectAttemptedRoot === workspaceRoot) return false
+
+  state = {
+    ...state,
+    autoConnectAttemptedRoot: workspaceRoot,
+    autoConnecting: true,
+  }
+  emit()
+
+  try {
+    let probe = state.probe
+    if (probe === null) {
+      probe = await probeAntigravity(plat)
+    }
+    const fresh = getAntigravityState()
+    if (fresh.manualDisconnect || fresh.autoConnectAttemptedRoot !== workspaceRoot) {
+      return false
+    }
+    if (fresh.connectionStatus === 'connected') return true
+    if (!probe.available) {
+      return false
+    }
+    if (probe.authenticated === false) {
+      state = {
+        ...state,
+        authRequired: true,
+        autoConnecting: false,
+      }
+      emit()
+      return false
+    }
+    return await connectAntigravity(workspaceRoot, plat)
+  } finally {
+    if (state.autoConnecting) {
+      state = { ...state, autoConnecting: false }
+      emit()
+    }
+  }
+}
+
 export async function disconnectAntigravity(plat: Platform = platform): Promise<void> {
-  state = { ...state, busyAction: 'disconnect' }
+  state = { ...state, busyAction: 'disconnect', manualDisconnect: true, autoConnecting: false }
   emit()
   try {
     if (typeof plat.antigravityDisconnect === 'function') {
@@ -495,6 +565,8 @@ export async function disconnectAntigravity(plat: Platform = platform): Promise<
       activeTurnSessionId: null,
       pendingPermissions: [],
       busyAction: null,
+      manualDisconnect: true,
+      autoConnecting: false,
     }
     emit()
   }
@@ -509,11 +581,18 @@ export async function onAntigravityWorkspaceChange(
   nextRoot: string | null,
   plat: Platform = platform,
 ): Promise<void> {
-  if (state.workspaceRoot === nextRoot) return
+  const sameRoot = state.workspaceRoot === nextRoot
+  const attemptedChanged =
+    state.autoConnectAttemptedRoot !== null && state.autoConnectAttemptedRoot !== nextRoot
+  const closingWithFlags =
+    nextRoot === null && (state.autoConnectAttemptedRoot !== null || state.manualDisconnect)
+  if (sameRoot && !attemptedChanged && !closingWithFlags) return
+
   const hadLiveConnection =
     state.connectionStatus === 'connected' ||
     state.connectionStatus === 'connecting' ||
     state.workspaceRoot !== null
+  const willDisconnect = hadLiveConnection && typeof plat.antigravityDisconnect === 'function'
 
   teardownEventSubscription()
   state = {
@@ -532,15 +611,23 @@ export async function onAntigravityWorkspaceChange(
     activeTurnId: null,
     activeTurnSessionId: null,
     pendingPermissions: [],
-    busyAction: null,
+    busyAction: willDisconnect ? 'disconnect' : null,
+    autoConnectAttemptedRoot: null,
+    manualDisconnect: false,
+    autoConnecting: false,
   }
   emit()
 
-  if (hadLiveConnection && typeof plat.antigravityDisconnect === 'function') {
+  if (willDisconnect) {
     try {
       await plat.antigravityDisconnect()
     } catch {
       /* best-effort subprocess cleanup on workspace switch/close */
+    } finally {
+      if (state.busyAction === 'disconnect') {
+        state = { ...state, busyAction: null }
+        emit()
+      }
     }
   }
 }

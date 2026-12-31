@@ -1231,6 +1231,9 @@ const en: typeof zh = {
   'codex.redetectSub': 'Rescan PATH and local version manager directories',
   'codex.detectAndConnect': 'Detect & Connect',
   'codex.connecting': 'Detecting & connecting…',
+  'codex.autoConnectingTitle': 'Connecting automatically…',
+  'codex.autoConnectingDesc': 'Detecting local Codex CLI and connecting to this workspace.',
+  'codex.autoConnecting': 'Connecting to Codex automatically…',
   'codex.detectSub': 'Auto-detects codex in PATH',
   'codex.needWorkspace': 'Open a workspace folder first',
   'codex.loginInTerminal': 'Login / Install in Terminal',
@@ -1332,6 +1335,12 @@ const en: typeof zh = {
     'Install and sign in to the official agy CLI locally, then click Re-detect to connect.',
   'antigravity.empty.connectAction': 'Detect & Connect agy acp',
   'antigravity.empty.connecting': 'Connecting to agy acp…',
+  'antigravity.empty.autoConnectingTitle': 'Connecting automatically…',
+  'antigravity.empty.autoConnectingDesc':
+    'Detecting local agy CLI and connecting to this workspace with sandbox enabled.',
+  'antigravity.empty.autoConnecting': 'Connecting to agy acp automatically…',
+  'antigravity.empty.authRequiredDesc':
+    'Local agy CLI is not signed in yet. Run agy login in the built-in terminal, then retry.',
   'antigravity.empty.connectSub': 'Launch securely with --stdio --sandbox',
   'antigravity.empty.loginAction': 'Sign in via Terminal (agy login)',
   'antigravity.empty.loginSub':
