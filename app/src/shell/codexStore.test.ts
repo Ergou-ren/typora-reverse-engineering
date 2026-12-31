@@ -8,6 +8,7 @@ import {
 } from '../platform/browser'
 import type { Platform } from '../platform/types'
 import {
+  autoConnectCodex,
   cancelCodexInstall,
   connectCodex,
   createCodexThread,
@@ -324,6 +325,93 @@ describe('codexStore (ADR 0024, Issue #324)', () => {
 
     await sendCodexTurn('/ws-m', 'Follow ~/.codex/config.toml', [], browserPlatform)
     expect(sentModels).toEqual(['gpt-5.3-codex', undefined])
+  })
+
+  it('auto-connects once per workspace, guards against error/missing CLI loops, respects manualDisconnect, and resets on workspace change (Issue #347)', async () => {
+    const codexProbe = vi.fn(async () => ({
+      available: true,
+      binaryPath: '/opt/homebrew/bin/codex',
+      version: '0.181.0',
+      error: null,
+      availableInstallers: ['npm' as const],
+    }))
+    const codexConnect = vi.fn(async (workspaceRoot: string) => ({
+      connected: true,
+      workspaceRoot,
+      binaryPath: '/opt/homebrew/bin/codex',
+      serverName: 'codex-app-server',
+      serverVersion: '0.181.0',
+    }))
+    const codexDisconnect = vi.fn(async () => {})
+    const mockPlat: Platform = {
+      ...browserPlatform,
+      codexProbe,
+      codexConnect,
+      codexDisconnect,
+      codexThreadList: vi.fn(async () => []),
+      codexModelList: vi.fn(async () => []),
+    }
+
+    // 1. Happy path: single probe -> single connect.
+    expect(await autoConnectCodex('/ws-1', mockPlat)).toBe(true)
+    expect(codexProbe).toHaveBeenCalledTimes(1)
+    expect(codexConnect).toHaveBeenCalledTimes(1)
+    expect(getCodexState().status).toBe('connected')
+    expect(getCodexState().autoConnectAttemptedRoot).toBe('/ws-1')
+    expect(getCodexState().autoConnecting).toBe(false)
+
+    // Manual disconnect sets manualDisconnect = true -> autoConnect refuses to reconnect.
+    await disconnectCodex(mockPlat)
+    expect(getCodexState().manualDisconnect).toBe(true)
+    expect(await autoConnectCodex('/ws-1', mockPlat)).toBe(false)
+    expect(codexConnect).toHaveBeenCalledTimes(1)
+
+    // Workspace change resets manualDisconnect & autoConnectAttemptedRoot -> new workspace auto-connects.
+    await onCodexWorkspaceChange('/ws-2', mockPlat)
+    expect(getCodexState().manualDisconnect).toBe(false)
+    expect(getCodexState().autoConnectAttemptedRoot).toBeNull()
+    expect(await autoConnectCodex('/ws-2', mockPlat)).toBe(true)
+    expect(codexConnect).toHaveBeenCalledTimes(2)
+    expect(codexConnect).toHaveBeenLastCalledWith('/ws-2')
+
+    // 2. Connect error (e.g. auth required) attempts at most once for same workspace root.
+    resetCodexStoreForTest()
+    const errConnect = vi.fn(async () => {
+      throw new Error('Authentication required: run codex login')
+    })
+    const errPlat: Platform = { ...mockPlat, codexConnect: errConnect }
+    expect(await autoConnectCodex('/ws-err', errPlat)).toBe(false)
+    expect(getCodexState().status).toBe('error')
+    expect(getCodexState().error).toContain('codex login')
+    expect(getCodexState().autoConnectAttemptedRoot).toBe('/ws-err')
+    // Second call on same root MUST NOT retry.
+    expect(await autoConnectCodex('/ws-err', errPlat)).toBe(false)
+    expect(errConnect).toHaveBeenCalledTimes(1)
+
+    // 3. CLI not installed -> never invokes codexConnect.
+    resetCodexStoreForTest()
+    const missingConnect = vi.fn(async () => ({
+      connected: true,
+      workspaceRoot: '/ws-missing',
+      binaryPath: '/opt/homebrew/bin/codex',
+      serverName: 'codex-app-server',
+      serverVersion: '0.181.0',
+    }))
+    const missingPlat: Platform = {
+      ...mockPlat,
+      codexProbe: vi.fn(async () => ({
+        available: false,
+        binaryPath: null,
+        version: null,
+        error: null,
+        availableInstallers: ['npm' as const],
+      })),
+      codexConnect: missingConnect,
+    }
+    expect(await autoConnectCodex('/ws-missing', missingPlat)).toBe(false)
+    expect(missingConnect).not.toHaveBeenCalled()
+    expect(getCodexState().status).toBe('disconnected')
+    expect(getCodexState().autoConnectAttemptedRoot).toBe('/ws-missing')
   })
 
   it('switches historical threads cleanly and recovers without getting stuck on thread not found (Issue #350)', async () => {

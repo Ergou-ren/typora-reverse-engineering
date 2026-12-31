@@ -9,11 +9,12 @@ import { platform as defaultPlatform } from '../platform'
 import type { AntigravityFileRef, CodexContextFile, Platform } from '../platform/types'
 import { getSettings } from '../settings/store'
 import {
+  autoConnectAntigravity,
   getAntigravityState,
   receiveAntigravityHandoff,
   sendAntigravityPrompt,
 } from './antigravityStore'
-import { getCodexState, receiveCodexHandoff, sendCodexTurn } from './codexStore'
+import { autoConnectCodex, getCodexState, receiveCodexHandoff, sendCodexTurn } from './codexStore'
 import { activateSidebarPanel, getUi, notifyInfo, notifyWarning, subscribeUi } from './uiStore'
 
 export type AgentTarget = 'antigravity' | 'codex'
@@ -271,6 +272,42 @@ function targetDisplayName(target: AgentTarget): string {
   return target === 'codex' ? 'Codex' : 'Antigravity'
 }
 
+async function maybeAutoConnectCodex(
+  workspaceRoot: string | null,
+  plat: Platform,
+): Promise<boolean> {
+  if (!workspaceRoot) return false
+  const codex = getCodexState()
+  if (codex.status === 'connected') return true
+  if (
+    codex.status === 'error' ||
+    codex.manualDisconnect ||
+    codex.installing ||
+    codex.autoConnectAttemptedRoot === workspaceRoot
+  ) {
+    return false
+  }
+  return autoConnectCodex(workspaceRoot, plat)
+}
+
+async function maybeAutoConnectAntigravity(
+  workspaceRoot: string | null,
+  plat: Platform,
+): Promise<boolean> {
+  if (!workspaceRoot) return false
+  const agy = getAntigravityState()
+  if (agy.connectionStatus === 'connected') return true
+  if (
+    agy.connectionStatus === 'error' ||
+    agy.authRequired ||
+    agy.manualDisconnect ||
+    agy.autoConnectAttemptedRoot === workspaceRoot
+  ) {
+    return false
+  }
+  return autoConnectAntigravity(workspaceRoot, plat)
+}
+
 /**
  * Unified entry point for workbench -> Agent handoff (Issue #336).
  * Reusable by Markdown editor context menu, File Tree, Git, Terminal, and MindMap/Mermaid touchpoints.
@@ -331,6 +368,7 @@ export async function sendToAgent(
         contexts: codexContexts,
         focusComposer: true,
       })
+      await maybeAutoConnectCodex(workspaceRoot, plat)
       return { target, sent: false }
     }
 
@@ -346,7 +384,10 @@ export async function sendToAgent(
     }
     if (codex.status !== 'connected') {
       receiveCodexHandoff({ prompt: composedPrompt, contexts: codexContexts, focusComposer: true })
-      notifyInfo(t('agent.handoff.deferredDisconnected', { agent: targetDisplayName(target) }))
+      const connected = await maybeAutoConnectCodex(workspaceRoot, plat)
+      if (!connected) {
+        notifyInfo(t('agent.handoff.deferredDisconnected', { agent: targetDisplayName(target) }))
+      }
       return { target, sent: false, deferredReason: 'disconnected' }
     }
     if (isStreaming) {
@@ -404,6 +445,7 @@ export async function sendToAgent(
       fileRefs: agyRefs,
       focusComposer: true,
     })
+    await maybeAutoConnectAntigravity(workspaceRoot, plat)
     return { target, sent: false }
   }
 
@@ -417,7 +459,10 @@ export async function sendToAgent(
   }
   if (agy.connectionStatus !== 'connected') {
     receiveAntigravityHandoff({ prompt: composedPrompt, fileRefs: agyRefs, focusComposer: true })
-    notifyInfo(t('agent.handoff.deferredDisconnected', { agent: targetDisplayName(target) }))
+    const connected = await maybeAutoConnectAntigravity(workspaceRoot, plat)
+    if (!connected) {
+      notifyInfo(t('agent.handoff.deferredDisconnected', { agent: targetDisplayName(target) }))
+    }
     return { target, sent: false, deferredReason: 'disconnected' }
   }
   if (isStreaming) {

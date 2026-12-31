@@ -74,6 +74,9 @@ export interface CodexState {
   composerDraft: string
   composerContexts: CodexContextFile[]
   composerFocusSeq: number
+  autoConnectAttemptedRoot: string | null
+  manualDisconnect: boolean
+  autoConnecting: boolean
 }
 
 export const CODEX_APPROVAL_POLICIES: readonly CodexApprovalPolicy[] = [
@@ -117,6 +120,9 @@ function initialState(): CodexState {
     composerDraft: '',
     composerContexts: [],
     composerFocusSeq: 0,
+    autoConnectAttemptedRoot: null,
+    manualDisconnect: false,
+    autoConnecting: false,
   }
 }
 
@@ -651,20 +657,28 @@ export async function cancelCodexInstall(p: Platform = defaultPlatform): Promise
   })
 }
 
-export async function connectCodex(
+async function connectCodexInternal(
   workspaceRoot: string,
-  p: Platform = defaultPlatform,
+  p: Platform,
+  preProbed?: CodexProbeResult,
 ): Promise<boolean> {
   ensureCodexEventsSubscribed(p)
-  setState({ ...state, status: 'connecting', error: null })
+  setState({
+    ...state,
+    status: 'connecting',
+    error: null,
+    manualDisconnect: false,
+    autoConnectAttemptedRoot: workspaceRoot,
+  })
   try {
-    const probe = await p.codexProbe()
+    const probe = preProbed ?? (await p.codexProbe())
     if (!probe.available) {
       setState({
         ...state,
         probe,
         status: 'disconnected',
         error: null,
+        autoConnecting: false,
       })
       return false
     }
@@ -694,6 +708,7 @@ export async function connectCodex(
       activeThreadId,
       models,
       model: selectedModel,
+      autoConnecting: false,
     })
     return true
   } catch (err) {
@@ -702,13 +717,79 @@ export async function connectCodex(
       ...state,
       status: 'error',
       error: msg,
+      autoConnecting: false,
     })
     return false
   }
 }
 
+export async function connectCodex(
+  workspaceRoot: string,
+  p: Platform = defaultPlatform,
+): Promise<boolean> {
+  return connectCodexInternal(workspaceRoot, p)
+}
+
+/**
+ * Automatically probes (if needed) and connects Codex App Server for `workspaceRoot`
+ * at most once per workspace root, respecting manual disconnect and avoiding loops
+ * on missing CLI, install in progress, or connection error (Issue #347).
+ */
+export async function autoConnectCodex(
+  workspaceRoot: string,
+  p: Platform = defaultPlatform,
+): Promise<boolean> {
+  if (!workspaceRoot) return false
+  if (state.status === 'connected') return true
+  if (
+    state.status === 'probing' ||
+    state.status === 'connecting' ||
+    state.installing ||
+    state.autoConnecting
+  ) {
+    return false
+  }
+  if (state.manualDisconnect) return false
+  if (state.autoConnectAttemptedRoot === workspaceRoot) return false
+
+  setState({
+    ...state,
+    autoConnectAttemptedRoot: workspaceRoot,
+    autoConnecting: true,
+  })
+
+  try {
+    let probe = state.probe
+    if (probe === null) {
+      probe = await probeCodex(p)
+    }
+    const fresh = getCodexState()
+    if (
+      fresh.manualDisconnect ||
+      fresh.installing ||
+      fresh.autoConnectAttemptedRoot !== workspaceRoot
+    ) {
+      return false
+    }
+    if (fresh.status === 'connected') return true
+    if (!probe.available) {
+      return false
+    }
+    return await connectCodexInternal(workspaceRoot, p, probe)
+  } finally {
+    if (state.autoConnecting) {
+      setState({ ...state, autoConnecting: false })
+    }
+  }
+}
+
 export async function disconnectCodex(p: Platform = defaultPlatform): Promise<void> {
   flushCodexDeltas(false)
+  setState({
+    ...state,
+    manualDisconnect: true,
+    autoConnecting: false,
+  })
   try {
     await p.codexDisconnect()
   } catch {
@@ -725,6 +806,8 @@ export async function disconnectCodex(p: Platform = defaultPlatform): Promise<vo
     models: [],
     model: '',
     error: null,
+    manualDisconnect: true,
+    autoConnecting: false,
   })
 }
 
@@ -732,24 +815,44 @@ export async function onCodexWorkspaceChange(
   nextRoot: string | null,
   p: Platform = defaultPlatform,
 ): Promise<void> {
-  if (state.status === 'connected' && state.workspaceRoot !== nextRoot) {
+  const rootChanged = state.workspaceRoot !== nextRoot
+  const attemptedChanged =
+    state.autoConnectAttemptedRoot !== null && state.autoConnectAttemptedRoot !== nextRoot
+  const closingWithFlags =
+    nextRoot === null && (state.autoConnectAttemptedRoot !== null || state.manualDisconnect)
+  if (!rootChanged && !attemptedChanged && !closingWithFlags) return
+
+  if (
+    (state.status === 'connected' || state.status === 'connecting') &&
+    state.workspaceRoot !== nextRoot
+  ) {
     await disconnectCodex(p)
     setState({
       ...state,
       workspaceRoot: nextRoot,
+      status: 'disconnected',
+      error: null,
       threads: [],
       activeThreadId: null,
       turnsByThread: {},
       activeTurnId: null,
+      autoConnectAttemptedRoot: null,
+      manualDisconnect: false,
+      autoConnecting: false,
     })
-  } else if (state.workspaceRoot !== nextRoot) {
+  } else {
     setState({
       ...state,
       workspaceRoot: nextRoot,
+      status: state.status === 'error' ? 'disconnected' : state.status,
+      error: null,
       threads: [],
       activeThreadId: null,
       turnsByThread: {},
       activeTurnId: null,
+      autoConnectAttemptedRoot: null,
+      manualDisconnect: false,
+      autoConnecting: false,
     })
   }
 }
