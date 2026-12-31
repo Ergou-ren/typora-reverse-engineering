@@ -7,6 +7,12 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
+// jsdom lacks Range.prototype.getClientRects used by CM6 layout measurement ticks.
+if (typeof Range !== 'undefined' && !Range.prototype.getClientRects) {
+  Range.prototype.getClientRects = () =>
+    ({ length: 0, item: () => null, [Symbol.iterator]: function* () {} }) as unknown as DOMRectList
+}
+
 import { browserPlatform, clearBrowserMockCodex, seedBrowserMockCodex } from '../platform/browser'
 import type { Platform } from '../platform/types'
 import { __setSettingsForTest } from '../settings/store'
