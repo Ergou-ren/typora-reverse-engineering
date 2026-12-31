@@ -1,12 +1,15 @@
 // Shell UI state (sidebar, workspace, notices, notifications, in-app dialog)
 // — external store so React re-renders only on meaningful changes.
-import { SIDEBAR_DEFAULT_WIDTH } from './sidebarResize'
+import { clampDualSidebarWidths, SIDEBAR_DEFAULT_WIDTH } from './sidebarResize'
 import {
-  normalizeRailOrder,
-  railOrdersEqual,
-  readStoredRailOrder,
-  writeStoredRailOrder,
+  dualRailOrdersEqual,
+  moveRailPanel,
+  normalizeDualRailOrder,
+  readStoredDualRailOrder,
+  resolvePanelSide,
+  writeStoredDualRailOrder,
   type RailPanelId,
+  type SidebarSide,
 } from './iconRailOrder'
 import type { SshSavedHost } from '../platform/types'
 
@@ -64,8 +67,16 @@ export interface UiState {
   calendarWidgetCollapsed: boolean
   homeTab: 'files' | 'outline' | 'annotations' | 'backlinks'
   sidebarPanel: RailPanelId
-  /** User-ordered left icon rail panels (Issue #322); persisted via session.json + localStorage. */
+  /** User-ordered left icon rail panels (Issues #322 & #325). */
   sidebarRailOrder: RailPanelId[]
+  /** User-ordered right icon rail panels (Issue #325); empty array hides right sidebar completely. */
+  rightRailOrder: RailPanelId[]
+  /** Right sidebar drawer open state (Issue #325); always false when rightRailOrder is empty. */
+  rightSidebarOpen: boolean
+  /** Active panel inside the right sidebar drawer, or null when rightRailOrder is empty. */
+  rightSidebarPanel: RailPanelId | null
+  /** Expanded right sidebar width in px (Issue #325); preserved across collapses. */
+  rightSidebarWidth: number
   /** Bumped to focus the search input (search.focus). */
   searchFocusVersion: number
   workspaceRoot: string | null
@@ -97,14 +108,20 @@ const DEFAULT_DURATIONS: Record<Exclude<NotifyLevel, 'error'>, number> = {
   warning: 5000,
 }
 
+const initialDualRailOrder = readStoredDualRailOrder()
+
 let state: UiState = {
   sidebarOpen: true,
   sidebarWidth: SIDEBAR_DEFAULT_WIDTH,
   sidebarWidgetsHeight: null,
   calendarWidgetCollapsed: false,
   homeTab: 'files',
-  sidebarPanel: 'home',
-  sidebarRailOrder: readStoredRailOrder(),
+  sidebarPanel: initialDualRailOrder.left[0] ?? 'home',
+  sidebarRailOrder: initialDualRailOrder.left,
+  rightRailOrder: initialDualRailOrder.right,
+  rightSidebarOpen: false,
+  rightSidebarPanel: initialDualRailOrder.right[0] ?? null,
+  rightSidebarWidth: SIDEBAR_DEFAULT_WIDTH,
   searchFocusVersion: 0,
   workspaceRoot: null,
   treeVersion: 0,
@@ -335,15 +352,87 @@ export function setUi(patch: Partial<UiState>): void {
       }
     }
   }
-  if (patch.sidebarRailOrder !== undefined) {
-    const normalized = normalizeRailOrder(patch.sidebarRailOrder)
-    if (railOrdersEqual(state.sidebarRailOrder, normalized)) {
+  if (patch.sidebarRailOrder !== undefined || patch.rightRailOrder !== undefined) {
+    const rawLeft =
+      patch.sidebarRailOrder !== undefined
+        ? patch.sidebarRailOrder
+        : state.sidebarRailOrder.filter((id) => !(patch.rightRailOrder ?? []).includes(id))
+    const rawRight =
+      patch.rightRailOrder !== undefined
+        ? patch.rightRailOrder
+        : state.rightRailOrder.filter((id) => !(patch.sidebarRailOrder ?? []).includes(id))
+    const normalized = normalizeDualRailOrder(rawLeft, rawRight)
+    const curDual = { left: state.sidebarRailOrder, right: state.rightRailOrder }
+    if (dualRailOrdersEqual(curDual, normalized)) {
       const rest = { ...patch }
       delete rest.sidebarRailOrder
+      delete rest.rightRailOrder
       patch = rest
     } else {
-      patch = { ...patch, sidebarRailOrder: normalized }
-      writeStoredRailOrder(normalized)
+      const nextRightPanel =
+        normalized.right.length === 0
+          ? null
+          : patch.rightSidebarPanel && normalized.right.includes(patch.rightSidebarPanel)
+            ? patch.rightSidebarPanel
+            : state.rightSidebarPanel && normalized.right.includes(state.rightSidebarPanel)
+              ? state.rightSidebarPanel
+              : normalized.right[0]
+      const nextLeftPanel =
+        normalized.left.length === 0
+          ? state.sidebarPanel
+          : patch.sidebarPanel && normalized.left.includes(patch.sidebarPanel)
+            ? patch.sidebarPanel
+            : normalized.left.includes(state.sidebarPanel)
+              ? state.sidebarPanel
+              : normalized.left[0]
+      patch = {
+        ...patch,
+        sidebarRailOrder: normalized.left,
+        rightRailOrder: normalized.right,
+        sidebarPanel: nextLeftPanel,
+        rightSidebarPanel: nextRightPanel,
+        ...(normalized.right.length === 0 ? { rightSidebarOpen: false } : {}),
+        ...(normalized.left.length === 0 ? { sidebarOpen: false } : {}),
+      }
+      writeStoredDualRailOrder(normalized)
+    }
+  }
+  // When both left and right drawers are expanded simultaneously, immediately
+  // clamp both widths jointly so the main stage always retains >= STAGE_MIN_WIDTH.
+  const viewportWidth =
+    typeof window !== 'undefined' && Number.isFinite(window.innerWidth) && window.innerWidth > 0
+      ? window.innerWidth
+      : undefined
+  if (
+    viewportWidth !== undefined &&
+    (patch.sidebarOpen !== undefined ||
+      patch.rightSidebarOpen !== undefined ||
+      patch.sidebarRailOrder !== undefined ||
+      patch.rightRailOrder !== undefined ||
+      patch.sidebarWidth !== undefined ||
+      patch.rightSidebarWidth !== undefined)
+  ) {
+    const nextLeftOrder = patch.sidebarRailOrder ?? state.sidebarRailOrder
+    const nextRightOrder = patch.rightRailOrder ?? state.rightRailOrder
+    const nextLeftOpen = (patch.sidebarOpen ?? state.sidebarOpen) && nextLeftOrder.length > 0
+    const nextRightOpen =
+      (patch.rightSidebarOpen ?? state.rightSidebarOpen) && nextRightOrder.length > 0
+    if (nextLeftOpen && nextRightOpen) {
+      const curLeftW = patch.sidebarWidth ?? state.sidebarWidth
+      const curRightW = patch.rightSidebarWidth ?? state.rightSidebarWidth
+      const clamped = clampDualSidebarWidths(curLeftW, curRightW, {
+        viewportWidth,
+        leftOpen: true,
+        rightOpen: true,
+        rightRailVisible: true,
+      })
+      if (clamped.leftWidth !== curLeftW || clamped.rightWidth !== curRightW) {
+        patch = {
+          ...patch,
+          sidebarWidth: clamped.leftWidth,
+          rightSidebarWidth: clamped.rightWidth,
+        }
+      }
     }
   }
   let changed = false
@@ -356,6 +445,98 @@ export function setUi(patch: Partial<UiState>): void {
   if (!changed) return
   state = { ...state, ...patch }
   emit()
+}
+
+/** Moves a rail panel within its current side or across left/right sides (Issue #325). */
+export function dockRailPanel(
+  panelId: RailPanelId,
+  targetSide: SidebarSide,
+  targetIndex?: number,
+): void {
+  const curDual = { left: state.sidebarRailOrder, right: state.rightRailOrder }
+  const sourceSide = resolvePanelSide(curDual, panelId)
+  const nextDual = moveRailPanel(curDual, panelId, targetSide, targetIndex)
+  if (dualRailOrdersEqual(curDual, nextDual)) return
+
+  if (sourceSide === targetSide) {
+    setUi({ sidebarRailOrder: nextDual.left, rightRailOrder: nextDual.right })
+    return
+  }
+
+  if (targetSide === 'right') {
+    const nextLeftPanel =
+      nextDual.left.length === 0
+        ? state.sidebarPanel
+        : state.sidebarPanel === panelId
+          ? nextDual.left[0]
+          : state.sidebarPanel
+    setUi({
+      sidebarRailOrder: nextDual.left,
+      rightRailOrder: nextDual.right,
+      sidebarPanel: nextLeftPanel,
+      sidebarOpen: nextDual.left.length === 0 ? false : state.sidebarOpen,
+      rightSidebarPanel: panelId,
+      rightSidebarOpen: true,
+    })
+    return
+  }
+
+  // targetSide === 'left'
+  const nextRightPanel =
+    nextDual.right.length === 0
+      ? null
+      : state.rightSidebarPanel === panelId
+        ? nextDual.right[0]
+        : state.rightSidebarPanel
+  setUi({
+    sidebarRailOrder: nextDual.left,
+    rightRailOrder: nextDual.right,
+    sidebarPanel: panelId,
+    sidebarOpen: true,
+    rightSidebarPanel: nextRightPanel,
+    rightSidebarOpen: nextDual.right.length === 0 ? false : state.rightSidebarOpen,
+  })
+}
+
+/** Activates and reveals a panel on whichever sidebar (left or right) currently hosts it. */
+export function activateSidebarPanel(panelId: RailPanelId, opts?: { focusSearch?: boolean }): void {
+  const side = resolvePanelSide(
+    { left: state.sidebarRailOrder, right: state.rightRailOrder },
+    panelId,
+  )
+  const searchPatch = opts?.focusSearch ? { searchFocusVersion: state.searchFocusVersion + 1 } : {}
+  if (side === 'right') {
+    setUi({
+      focusMode: false,
+      rightSidebarOpen: true,
+      rightSidebarPanel: panelId,
+      ...searchPatch,
+    })
+    return
+  }
+  setUi({
+    focusMode: false,
+    sidebarOpen: true,
+    sidebarPanel: panelId,
+    ...searchPatch,
+  })
+}
+
+/** Toggles right sidebar open/collapsed state when at least one panel is docked on the right. */
+export function toggleRightSidebar(): void {
+  if (state.rightRailOrder.length === 0) return
+  const activePanel =
+    state.rightSidebarPanel && state.rightRailOrder.includes(state.rightSidebarPanel)
+      ? state.rightSidebarPanel
+      : state.rightRailOrder[0]
+  if (state.focusMode) {
+    setUi({ focusMode: false, rightSidebarOpen: true, rightSidebarPanel: activePanel })
+    return
+  }
+  setUi({
+    rightSidebarOpen: !state.rightSidebarOpen,
+    rightSidebarPanel: activePanel,
+  })
 }
 
 export function subscribeUi(l: () => void): () => void {

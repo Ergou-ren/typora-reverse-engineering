@@ -1,5 +1,7 @@
-// Icon rail + side panel per workbench-ui-design §3/§6.1–6.2. Only the Home
-// panel exists in v0.3 step 2 — search/sessions/bookmarks land later.
+// Dual-sidebar icon rail + drawer + resizer (workbench-ui-design §3/§6.1–6.2,
+// Issues #138, #180, #272, #322 & #325). Supports left <-> right cross-side
+// Pointer Events drag docking, same-side vertical reorder, right-click move
+// menu, independent width/open state, and 0px auto-hide when right rail is empty.
 import { t } from '../i18n'
 import { activeScopes, runCommand } from '../commands'
 import { registerKeyInterceptor } from '../commands/dispatcher'
@@ -13,17 +15,19 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
-import { getUi, setUi, subscribeUi } from './uiStore'
+import { dockRailPanel, getUi, setUi, subscribeUi, toggleRightSidebar } from './uiStore'
 import {
-  computeRailDropSlot,
   RAIL_DRAG_THRESHOLD_PX,
-  reorderRailItems,
-  type RailDropSlot,
+  resolveRailDragTarget,
+  type RailDragTarget,
   type RailItemRect,
   type RailPanelId,
+  type SidebarSide,
 } from './iconRailOrder'
 import {
+  clampDualSidebarWidths,
   clampSidebarWidth,
+  ICON_RAIL_WIDTH,
   maxSidebarWidth,
   resolveSidebarDrag,
   SIDEBAR_KEY_STEP,
@@ -61,6 +65,8 @@ import {
   GitPullRequest,
   House,
   Icon,
+  PanelLeft,
+  PanelRight,
   Plus,
   RotateCw,
   Search,
@@ -68,6 +74,32 @@ import {
   Sparkles,
   Terminal,
 } from '../ui/Icon'
+
+export interface SidebarProps {
+  side?: SidebarSide
+  controller: WorkspaceController
+  manager: CardManager
+  onNewTerminal?: () => void
+  onOpenTerminalInDir?: (dir: string) => void
+  onConnectSsh?: (target: SshTargetInput) => void
+  onNewSsh?: () => void
+  onUpdateAction?: () => void
+}
+
+function panelLabel(panelId: RailPanelId): string {
+  switch (panelId) {
+    case 'home':
+      return t('sidebar.home')
+    case 'search':
+      return t('sidebar.search')
+    case 'sessions':
+      return t('sidebar.sessions')
+    case 'git':
+      return t('sidebar.git')
+    case 'codex':
+      return t('sidebar.codex')
+  }
+}
 
 function updaterTooltip(state: UpdaterState): string {
   switch (state.status) {
@@ -95,15 +127,58 @@ function updaterTooltip(state: UpdaterState): string {
   }
 }
 
-export function Sidebar(props: {
-  controller: WorkspaceController
-  manager: CardManager
-  onNewTerminal?: () => void
-  onOpenTerminalInDir?: (dir: string) => void
-  onConnectSsh?: (target: SshTargetInput) => void
-  onNewSsh?: () => void
-  onUpdateAction?: () => void
-}) {
+function collectRailRects(side: SidebarSide, fallbackEl: HTMLElement | null): RailItemRect[] {
+  const railEl =
+    document.querySelector<HTMLElement>(`.wb-iconrail[data-rail-side="${side}"]`) ?? fallbackEl
+  if (!railEl) return []
+  const order = side === 'left' ? getUi().sidebarRailOrder : getUi().rightRailOrder
+  const rects: RailItemRect[] = []
+  for (const id of order) {
+    const btn = railEl.querySelector<HTMLElement>(`[data-rail-panel="${id}"]`)
+    if (!btn) continue
+    const r = btn.getBoundingClientRect()
+    rects.push({ id, top: r.top, height: r.height })
+  }
+  return rects
+}
+
+function createDockOverlayElement(targetSide: SidebarSide): HTMLDivElement {
+  const overlay = document.createElement('div')
+  overlay.className = `wb-rail-dock-overlay wb-rail-dock-overlay-${targetSide}`
+  overlay.dataset.dockSide = targetSide
+  overlay.setAttribute('aria-hidden', 'true')
+
+  const card = document.createElement('div')
+  card.className = 'wb-rail-dock-overlay-card'
+  const title = document.createElement('div')
+  title.className = 'wb-rail-dock-overlay-title'
+  title.textContent =
+    targetSide === 'right' ? t('sidebar.dockRightTitle') : t('sidebar.dockLeftTitle')
+  const hint = document.createElement('div')
+  hint.className = 'wb-rail-dock-overlay-hint'
+  hint.textContent = t('sidebar.dockHint')
+  card.append(title, hint)
+  overlay.appendChild(card)
+  return overlay
+}
+
+function otherSideOccupiedWidth(side: SidebarSide): number {
+  const cur = getUi()
+  if (side === 'left') {
+    const hasRight = cur.rightRailOrder.length > 0
+    return (
+      (hasRight ? ICON_RAIL_WIDTH : 0) +
+      (hasRight && cur.rightSidebarOpen ? cur.rightSidebarWidth : 0)
+    )
+  }
+  return (
+    ICON_RAIL_WIDTH + (cur.sidebarOpen && cur.sidebarRailOrder.length > 0 ? cur.sidebarWidth : 0)
+  )
+}
+
+export function Sidebar(props: SidebarProps) {
+  const side: SidebarSide = props.side ?? 'left'
+  const isRight = side === 'right'
   const ui = useSyncExternalStore(subscribeUi, getUi)
   const git = useSyncExternalStore(subscribeGit, getGitState)
   const codex = useSyncExternalStore(subscribeCodex, getCodexState)
@@ -166,23 +241,34 @@ export function Sidebar(props: {
       setUi({ homeTab: 'annotations' })
     }
   }, [ui.homeTab, isMarkdownFocused, isReaderFocused])
+
   const openNewTerminal = props.onNewTerminal ?? (() => void props.manager.openKind('terminal'))
   const rootName = ui.workspaceRoot ? (ui.workspaceRoot.split('/').pop() ?? ui.workspaceRoot) : null
-  const showUpdateBtn = updater.status !== 'idle' && updater.status !== 'checking'
+  const showUpdateBtn = !isRight && updater.status !== 'idle' && updater.status !== 'checking'
   const updateBusy = updater.status === 'downloading' || updater.status === 'installing'
   const updateTip = showUpdateBtn ? updaterTooltip(updater) : ''
+
+  const railOrder = isRight ? ui.rightRailOrder : ui.sidebarRailOrder
+  const activePanel = isRight ? ui.rightSidebarPanel : ui.sidebarPanel
+  const drawerOpen = isRight
+    ? ui.rightSidebarOpen && railOrder.length > 0
+    : ui.sidebarOpen && railOrder.length > 0
+  const drawerWidth = isRight ? ui.rightSidebarWidth : ui.sidebarWidth
 
   const iconRailRef = useRef<HTMLDivElement>(null)
   const sidebarRef = useRef<HTMLDivElement>(null)
   const resizerRef = useRef<HTMLDivElement>(null)
-  const [railDragVisual, setRailDragVisual] = useState<{
-    draggedId: RailPanelId
-    targetId: RailPanelId | null
-    position: 'before' | 'after' | null
-  } | null>(null)
   const railSuppressClickRef = useRef<RailPanelId | null>(null)
   const railSuppressTimerRef = useRef<number | null>(null)
   const railCancelDragRef = useRef<(() => void) | null>(null)
+
+  const [railContextMenu, setRailContextMenu] = useState<{
+    panelId: RailPanelId
+    x: number
+    y: number
+  } | null>(null)
+  const railMenuRef = useRef<HTMLDivElement>(null)
+
   const dragRef = useRef<{
     pointerId: number
     originX: number
@@ -197,25 +283,87 @@ export function Sidebar(props: {
         window.clearTimeout(railSuppressTimerRef.current)
         railSuppressTimerRef.current = null
       }
+      document.body.classList.remove('wb-resizing-col')
+      document.body.classList.remove('wb-resizing-row')
     }
   }, [])
 
+  // Close icon rail context menu on outside pointerdown, Escape, or window blur.
+  useEffect(() => {
+    if (!railContextMenu) return
+    const firstItem = railMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')
+    firstItem?.focus({ preventScroll: true })
+    const onPointerDown = (ev: PointerEvent) => {
+      if (railMenuRef.current?.contains(ev.target as Node)) return
+      setRailContextMenu(null)
+    }
+    const onBlur = () => setRailContextMenu(null)
+    const unregKey = registerKeyInterceptor((ev) => {
+      if (ev.key === 'Escape') {
+        setRailContextMenu(null)
+        return true
+      }
+      return false
+    })
+    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('blur', onBlur)
+      unregKey()
+    }
+  }, [railContextMenu])
+
+  // Clamp persisted/expanded left & right sidebar widths jointly on window resize
+  // so the stage always retains at least STAGE_MIN_WIDTH. Registered once on left.
+  useEffect(() => {
+    if (isRight) return
+    let rafId: number | null = null
+    const onResize = () => {
+      if (rafId !== null) return
+      rafId = requestAnimationFrame(() => {
+        rafId = null
+        const cur = getUi()
+        const next = clampDualSidebarWidths(cur.sidebarWidth, cur.rightSidebarWidth, {
+          viewportWidth: window.innerWidth,
+          leftOpen: cur.sidebarOpen && cur.sidebarRailOrder.length > 0,
+          rightOpen: cur.rightSidebarOpen && cur.rightRailOrder.length > 0,
+          rightRailVisible: cur.rightRailOrder.length > 0,
+        })
+        if (next.leftWidth !== cur.sidebarWidth || next.rightWidth !== cur.rightSidebarWidth) {
+          setUi({ sidebarWidth: next.leftWidth, rightSidebarWidth: next.rightWidth })
+        }
+      })
+    }
+    window.addEventListener('resize', onResize, { passive: true })
+    return () => {
+      window.removeEventListener('resize', onResize)
+      if (rafId !== null) cancelAnimationFrame(rafId)
+    }
+  }, [isRight])
+
   const onRailBtnPointerDown = (e: ReactPointerEvent<HTMLButtonElement>, panelId: RailPanelId) => {
     if (e.button !== 0) return
+    setRailContextMenu(null)
     railCancelDragRef.current?.()
 
     const sourceBtn = e.currentTarget
     const btnRect = sourceBtn.getBoundingClientRect()
     const pointerId = e.pointerId
+    const startX = e.clientX
     const startY = e.clientY
     const offsetX = e.clientX - btnRect.left
     const offsetY = e.clientY - btnRect.top
-    const baseLeft = btnRect.left
+    const labelText = panelLabel(panelId)
 
     let active = false
     let disposed = false
     let ghostEl: HTMLDivElement | null = null
-    let currentDrop: RailDropSlot | null = null
+    let ghostLabelEl: HTMLSpanElement | null = null
+    let overlayEl: HTMLDivElement | null = null
+    let dropIndicatorEl: HTMLElement | null = null
+    let dropIndicatorClass: string | null = null
+    let currentTarget: RailDragTarget | null = null
     let unregisterKey: (() => void) | null = null
 
     const scheduleSuppressClick = (id: RailPanelId) => {
@@ -231,12 +379,75 @@ export function Sidebar(props: {
       }, 0)
     }
 
-    const positionGhost = (clientX: number, clientY: number) => {
+    const clearDropIndicator = () => {
+      if (dropIndicatorEl && dropIndicatorClass) {
+        dropIndicatorEl.classList.remove(dropIndicatorClass)
+      }
+      dropIndicatorEl = null
+      dropIndicatorClass = null
+    }
+
+    const clearDockOverlay = () => {
+      if (overlayEl) {
+        overlayEl.remove()
+        overlayEl = null
+      }
+    }
+
+    const positionGhost = (clientX: number, clientY: number, docking: boolean) => {
       if (!ghostEl) return
-      const rawLeft = clientX - offsetX
-      const x = Math.round(Math.max(baseLeft - 12, Math.min(baseLeft + 12, rawLeft)))
+      const x = Math.round(docking ? clientX - 18 : clientX - offsetX)
       const y = Math.round(clientY - offsetY)
       ghostEl.style.transform = `translate3d(${x}px, ${y}px, 0)`
+    }
+
+    const syncTargetVisuals = (next: RailDragTarget | null) => {
+      const sameTarget =
+        next?.kind === currentTarget?.kind &&
+        next?.side === currentTarget?.side &&
+        next?.insertIndex === currentTarget?.insertIndex &&
+        next?.targetId === currentTarget?.targetId &&
+        next?.position === currentTarget?.position
+      if (sameTarget) return
+      currentTarget = next
+
+      clearDropIndicator()
+      if (next?.targetId && next.position) {
+        const targetRail = document.querySelector<HTMLElement>(
+          `.wb-iconrail[data-rail-side="${next.side}"]`,
+        )
+        const targetBtn = targetRail?.querySelector<HTMLElement>(
+          `[data-rail-panel="${next.targetId}"]`,
+        )
+        if (targetBtn) {
+          const cls = next.position === 'before' ? 'wb-rail-drop-before' : 'wb-rail-drop-after'
+          targetBtn.classList.add(cls)
+          dropIndicatorEl = targetBtn
+          dropIndicatorClass = cls
+        }
+      }
+
+      if (next?.kind === 'dock') {
+        if (!overlayEl || overlayEl.dataset.dockSide !== next.side) {
+          clearDockOverlay()
+          const hostEl = iconRailRef.current?.closest<HTMLElement>('.wb-body') ?? document.body
+          overlayEl = createDockOverlayElement(next.side)
+          hostEl.appendChild(overlayEl)
+        }
+        if (ghostEl && ghostLabelEl) {
+          ghostEl.classList.add('is-docking')
+          ghostLabelEl.textContent =
+            next.side === 'right'
+              ? t('sidebar.dockPillRight', { panel: labelText })
+              : t('sidebar.dockPillLeft', { panel: labelText })
+        }
+      } else {
+        clearDockOverlay()
+        if (ghostEl && ghostLabelEl) {
+          ghostEl.classList.remove('is-docking')
+          ghostLabelEl.textContent = ''
+        }
+      }
     }
 
     const cleanup = () => {
@@ -248,12 +459,15 @@ export function Sidebar(props: {
         unregisterKey()
         unregisterKey = null
       }
+      clearDropIndicator()
+      clearDockOverlay()
+      sourceBtn.classList.remove('wb-rail-drag-source')
       if (ghostEl) {
         ghostEl.remove()
         ghostEl = null
+        ghostLabelEl = null
       }
       document.body.classList.remove('wb-rail-dragging')
-      setRailDragVisual(null)
       if (railCancelDragRef.current === cancel) {
         railCancelDragRef.current = null
       }
@@ -269,9 +483,10 @@ export function Sidebar(props: {
     const onPointerMove = (ev: PointerEvent) => {
       if (disposed || ev.pointerId !== pointerId) return
       if (!active) {
-        if (Math.abs(ev.clientY - startY) < RAIL_DRAG_THRESHOLD_PX) return
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < RAIL_DRAG_THRESHOLD_PX) return
         active = true
         document.body.classList.add('wb-rail-dragging')
+        sourceBtn.classList.add('wb-rail-drag-source')
         const ghost = document.createElement('div')
         ghost.className = 'wb-rail-drag-ghost'
         ghost.setAttribute('aria-hidden', 'true')
@@ -280,9 +495,13 @@ export function Sidebar(props: {
         clone.removeAttribute('data-rail-panel')
         clone.removeAttribute('id')
         while (clone.firstChild) ghost.appendChild(clone.firstChild)
+        const pillLabel = document.createElement('span')
+        pillLabel.className = 'wb-rail-drag-ghost-label'
+        ghost.appendChild(pillLabel)
         document.body.appendChild(ghost)
         ghostEl = ghost
-        positionGhost(ev.clientX, ev.clientY)
+        ghostLabelEl = pillLabel
+        positionGhost(ev.clientX, ev.clientY, false)
         unregisterKey = registerKeyInterceptor((keyEv) => {
           if (keyEv.key === 'Escape') {
             cancel()
@@ -290,48 +509,40 @@ export function Sidebar(props: {
           }
           return false
         })
-        setRailDragVisual({ draggedId: panelId, targetId: null, position: null })
       }
-      positionGhost(ev.clientX, ev.clientY)
-      const railEl = iconRailRef.current
-      if (!railEl) return
-      const order = getUi().sidebarRailOrder
-      const rects: RailItemRect[] = []
-      for (const id of order) {
-        const btn = railEl.querySelector<HTMLElement>(`[data-rail-panel="${id}"]`)
-        if (!btn) continue
-        const r = btn.getBoundingClientRect()
-        rects.push({ id, top: r.top, height: r.height })
-      }
-      const nextDrop = computeRailDropSlot(rects, panelId, ev.clientY)
-      if (
-        nextDrop?.targetId !== currentDrop?.targetId ||
-        nextDrop?.position !== currentDrop?.position ||
-        nextDrop?.insertIndex !== currentDrop?.insertIndex
-      ) {
-        currentDrop = nextDrop
-        setRailDragVisual({
-          draggedId: panelId,
-          targetId: nextDrop?.targetId ?? null,
-          position: nextDrop?.position ?? null,
-        })
-      }
+
+      const bodyEl = iconRailRef.current?.closest<HTMLElement>('.wb-body')
+      const rawBodyRect = bodyEl?.getBoundingClientRect()
+      const bodyRect =
+        rawBodyRect && rawBodyRect.width > 0
+          ? { left: rawBodyRect.left, right: rawBodyRect.right, width: rawBodyRect.width }
+          : { left: 0, right: window.innerWidth || 1280, width: window.innerWidth || 1280 }
+
+      const leftRects = collectRailRects('left', side === 'left' ? iconRailRef.current : null)
+      const rightRects = collectRailRects('right', side === 'right' ? iconRailRef.current : null)
+      const nextTarget = resolveRailDragTarget({
+        bodyRect,
+        sourceSide: side,
+        draggedId: panelId,
+        clientX: ev.clientX,
+        clientY: ev.clientY,
+        leftRects,
+        rightRects,
+      })
+      syncTargetVisuals(nextTarget)
+      positionGhost(ev.clientX, ev.clientY, nextTarget?.kind === 'dock')
     }
 
     const onPointerUp = (ev: PointerEvent) => {
       if (disposed || ev.pointerId !== pointerId) return
       disposed = true
       const wasActive = active
-      const drop = currentDrop
+      const drop = currentTarget
       cleanup()
       if (wasActive) {
         scheduleSuppressClick(panelId)
         if (drop) {
-          const curOrder = getUi().sidebarRailOrder
-          const nextOrder = reorderRailItems(curOrder, panelId, drop.insertIndex)
-          if (nextOrder !== curOrder) {
-            setUi({ sidebarRailOrder: nextOrder })
-          }
+          dockRailPanel(panelId, drop.side, drop.insertIndex)
         }
       }
     }
@@ -359,6 +570,14 @@ export function Sidebar(props: {
       e.stopPropagation()
       return
     }
+    if (isRight) {
+      if (ui.rightSidebarPanel === panelId) {
+        toggleRightSidebar()
+      } else {
+        setUi({ rightSidebarPanel: panelId, rightSidebarOpen: true })
+      }
+      return
+    }
     if (ui.sidebarPanel === panelId) {
       setUi({ sidebarOpen: !ui.sidebarOpen })
     } else {
@@ -366,38 +585,35 @@ export function Sidebar(props: {
     }
   }
 
-  // Clamp persisted/expanded sidebar width when the window narrows so the stage
-  // always keeps at least STAGE_MIN_WIDTH.
-  useEffect(() => {
-    let rafId: number | null = null
-    const onResize = () => {
-      if (rafId !== null) return
-      rafId = requestAnimationFrame(() => {
-        rafId = null
-        const cur = getUi().sidebarWidth
-        const clamped = clampSidebarWidth(cur, window.innerWidth)
-        if (clamped !== cur) setUi({ sidebarWidth: clamped })
-      })
-    }
-    window.addEventListener('resize', onResize, { passive: true })
-    return () => {
-      window.removeEventListener('resize', onResize)
-      if (rafId !== null) cancelAnimationFrame(rafId)
-      document.body.classList.remove('wb-resizing-col')
-    }
-  }, [])
+  const onRailBtnContextMenu = (e: ReactMouseEvent<HTMLButtonElement>, panelId: RailPanelId) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const vw = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280
+    const vh = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 800
+    const x = Math.max(8, Math.min(e.clientX, vw - 188))
+    const y = Math.max(8, Math.min(e.clientY, vh - 52))
+    setRailContextMenu({ panelId, x, y })
+  }
 
   const onResizerPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return
+    if (e.button !== 0 || railOrder.length === 0) return
     e.preventDefault()
     const railRect = iconRailRef.current?.getBoundingClientRect()
-    const originX = railRect && railRect.width > 0 ? railRect.right : 44
+    const originX = isRight
+      ? railRect && railRect.width > 0
+        ? railRect.left
+        : (window.innerWidth || 1280) - ICON_RAIL_WIDTH
+      : railRect && railRect.width > 0
+        ? railRect.right
+        : ICON_RAIL_WIDTH
     const cur = getUi()
+    const curOpen = isRight ? cur.rightSidebarOpen : cur.sidebarOpen
+    const curWidth = isRight ? cur.rightSidebarWidth : cur.sidebarWidth
     dragRef.current = {
       pointerId: e.pointerId,
       originX,
-      open: cur.sidebarOpen,
-      latestWidth: cur.sidebarOpen ? cur.sidebarWidth : null,
+      open: curOpen,
+      latestWidth: curOpen ? curWidth : null,
     }
     sidebarRef.current?.classList.add('resizing')
     resizerRef.current?.classList.add('dragging')
@@ -412,8 +628,8 @@ export function Sidebar(props: {
   const onResizerPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current
     if (!drag || e.pointerId !== drag.pointerId) return
-    const rawWidth = e.clientX - drag.originX
-    const next = resolveSidebarDrag(rawWidth, window.innerWidth)
+    const rawWidth = isRight ? drag.originX - e.clientX : e.clientX - drag.originX
+    const next = resolveSidebarDrag(rawWidth, window.innerWidth, otherSideOccupiedWidth(side))
     const sidebarEl = sidebarRef.current
     const resizerEl = resizerRef.current
     if (next.open && next.width !== null) {
@@ -422,13 +638,13 @@ export function Sidebar(props: {
       if (resizerEl) resizerEl.setAttribute('aria-valuenow', String(next.width))
       if (!drag.open) {
         drag.open = true
-        setUi({ sidebarOpen: true })
+        setUi(isRight ? { rightSidebarOpen: true } : { sidebarOpen: true })
       }
     } else {
       if (resizerEl) resizerEl.setAttribute('aria-valuenow', '0')
       if (drag.open) {
         drag.open = false
-        setUi({ sidebarOpen: false })
+        setUi(isRight ? { rightSidebarOpen: false } : { sidebarOpen: false })
       }
     }
   }
@@ -449,40 +665,50 @@ export function Sidebar(props: {
       /* best effort */
     }
     if (!cancelled && drag.open && drag.latestWidth !== null) {
-      setUi({ sidebarWidth: drag.latestWidth })
+      setUi(isRight ? { rightSidebarWidth: drag.latestWidth } : { sidebarWidth: drag.latestWidth })
     } else if (sidebarEl) {
-      // Collapsed or cancelled: restore CSS var to the preserved expanded width
-      // so the next ⌘\ / icon-rail toggle expands cleanly to pre-collapse width.
-      sidebarEl.style.setProperty('--sidebar-w', `${getUi().sidebarWidth}px`)
+      const preserved = isRight ? getUi().rightSidebarWidth : getUi().sidebarWidth
+      sidebarEl.style.setProperty('--sidebar-w', `${preserved}px`)
     }
   }
 
   const onResizerKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (railOrder.length === 0) return
     const cur = getUi()
+    const curOpen = isRight ? cur.rightSidebarOpen : cur.sidebarOpen
+    const curWidth = isRight ? cur.rightSidebarWidth : cur.sidebarWidth
+    const otherOccupied = otherSideOccupiedWidth(side)
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
-      setUi({ sidebarOpen: !cur.sidebarOpen })
+      if (isRight) toggleRightSidebar()
+      else setUi({ sidebarOpen: !curOpen })
       return
     }
-    if (e.key === 'ArrowRight') {
+    const growKey = isRight ? 'ArrowLeft' : 'ArrowRight'
+    const shrinkKey = isRight ? 'ArrowRight' : 'ArrowLeft'
+    if (e.key === growKey) {
       e.preventDefault()
-      if (!cur.sidebarOpen) {
-        setUi({ sidebarOpen: true })
+      if (!curOpen) {
+        setUi(isRight ? { rightSidebarOpen: true } : { sidebarOpen: true })
       } else {
-        setUi({
-          sidebarWidth: clampSidebarWidth(cur.sidebarWidth + SIDEBAR_KEY_STEP, window.innerWidth),
-        })
+        const nextW = clampSidebarWidth(
+          curWidth + SIDEBAR_KEY_STEP,
+          window.innerWidth,
+          otherOccupied,
+        )
+        setUi(isRight ? { rightSidebarWidth: nextW } : { sidebarWidth: nextW })
       }
       return
     }
-    if (e.key === 'ArrowLeft') {
+    if (e.key === shrinkKey) {
       e.preventDefault()
-      if (!cur.sidebarOpen) return
-      const next = cur.sidebarWidth - SIDEBAR_KEY_STEP
+      if (!curOpen) return
+      const next = curWidth - SIDEBAR_KEY_STEP
       if (next < SIDEBAR_MIN_WIDTH) {
-        setUi({ sidebarOpen: false })
+        setUi(isRight ? { rightSidebarOpen: false } : { sidebarOpen: false })
       } else {
-        setUi({ sidebarWidth: clampSidebarWidth(next, window.innerWidth) })
+        const nextW = clampSidebarWidth(next, window.innerWidth, otherOccupied)
+        setUi(isRight ? { rightSidebarWidth: nextW } : { sidebarWidth: nextW })
       }
     }
   }
@@ -581,105 +807,88 @@ export function Sidebar(props: {
     }
   }
 
-  const sidebarStyle = { '--sidebar-w': `${ui.sidebarWidth}px` } as CSSProperties
+  const sidebarStyle = { '--sidebar-w': `${drawerWidth}px` } as CSSProperties
   const widgetsStyle = (
     !allWidgetsCollapsed && ui.sidebarWidgetsHeight !== null
       ? { '--sidebar-widgets-h': `${ui.sidebarWidgetsHeight}px` }
       : {}
   ) as CSSProperties
-  const maxWidth = maxSidebarWidth(typeof window !== 'undefined' ? window.innerWidth : undefined)
+  const maxWidth = maxSidebarWidth(
+    typeof window !== 'undefined' ? window.innerWidth : undefined,
+    otherSideOccupiedWidth(side),
+  )
 
-  return (
-    <>
-      <div ref={iconRailRef} className="wb-iconrail">
-        {ui.sidebarRailOrder.map((panelId) => {
-          const isActive = ui.sidebarOpen && ui.sidebarPanel === panelId
-          const isDragSource = railDragVisual?.draggedId === panelId
-          const isDropBefore =
-            railDragVisual?.targetId === panelId && railDragVisual.position === 'before'
-          const isDropAfter =
-            railDragVisual?.targetId === panelId && railDragVisual.position === 'after'
-          const btnClass = [
-            'wb-railbtn',
-            isActive ? 'active' : '',
-            isDragSource ? 'wb-rail-drag-source' : '',
-            isDropBefore ? 'wb-rail-drop-before' : '',
-            isDropAfter ? 'wb-rail-drop-after' : '',
-          ]
-            .filter(Boolean)
-            .join(' ')
-
-          const label =
-            panelId === 'home'
-              ? t('sidebar.home')
-              : panelId === 'search'
-                ? t('sidebar.search')
-                : panelId === 'sessions'
-                  ? t('sidebar.sessions')
-                  : panelId === 'git'
-                    ? t('sidebar.git')
-                    : t('sidebar.codex')
-
-          return (
-            <button
-              key={panelId}
-              type="button"
-              className={btnClass}
-              data-rail-panel={panelId}
-              title={label}
-              aria-label={label}
-              onPointerDown={(e) => onRailBtnPointerDown(e, panelId)}
-              onClick={(e) => onRailBtnClick(e, panelId)}
-            >
-              {panelId === 'home' && <Icon icon={House} size={16} />}
-              {panelId === 'search' && <Icon icon={Search} size={16} />}
-              {panelId === 'sessions' && (
-                <>
-                  <Icon icon={Terminal} size={16} />
-                  {runningTerminals > 0 && (
-                    <span
-                      className="wb-railbadge"
-                      data-count={runningTerminals}
-                      aria-label={t('sidebar.runningTerminals', { count: runningTerminals })}
-                    />
-                  )}
-                </>
-              )}
-              {panelId === 'git' && (
-                <>
-                  <Icon icon={GitPullRequest} size={16} />
-                  {git.totalChanges > 0 && (
-                    <span
-                      className="wb-railbadge-count"
-                      data-testid="git-rail-badge"
-                      data-count={git.totalChanges}
-                      aria-label={t('sidebar.gitChanges', { count: git.totalChanges })}
-                    >
-                      {git.totalChanges > 99 ? '99+' : git.totalChanges}
-                    </span>
-                  )}
-                </>
-              )}
-              {panelId === 'codex' && (
-                <>
-                  <Icon icon={Sparkles} size={16} />
-                  {codex.pendingApprovalCount > 0 && (
-                    <span
-                      className="wb-railbadge-count wb-railbadge-amber"
-                      data-testid="codex-rail-badge"
-                      data-count={codex.pendingApprovalCount}
-                      aria-label={t('sidebar.codexApprovals', {
-                        count: codex.pendingApprovalCount,
-                      })}
-                    >
-                      {codex.pendingApprovalCount}
-                    </span>
-                  )}
-                </>
-              )}
-            </button>
-          )
-        })}
+  const iconRailNode = (
+    <div
+      ref={iconRailRef}
+      className={isRight ? 'wb-iconrail wb-iconrail-right' : 'wb-iconrail'}
+      data-rail-side={side}
+    >
+      {railOrder.map((panelId) => {
+        const isActive = drawerOpen && activePanel === panelId
+        const label = panelLabel(panelId)
+        return (
+          <button
+            key={panelId}
+            type="button"
+            className={isActive ? 'wb-railbtn active' : 'wb-railbtn'}
+            data-rail-panel={panelId}
+            title={label}
+            aria-label={label}
+            onPointerDown={(e) => onRailBtnPointerDown(e, panelId)}
+            onClick={(e) => onRailBtnClick(e, panelId)}
+            onContextMenu={(e) => onRailBtnContextMenu(e, panelId)}
+          >
+            {panelId === 'home' && <Icon icon={House} size={16} />}
+            {panelId === 'search' && <Icon icon={Search} size={16} />}
+            {panelId === 'sessions' && (
+              <>
+                <Icon icon={Terminal} size={16} />
+                {runningTerminals > 0 && (
+                  <span
+                    className="wb-railbadge"
+                    data-count={runningTerminals}
+                    aria-label={t('sidebar.runningTerminals', { count: runningTerminals })}
+                  />
+                )}
+              </>
+            )}
+            {panelId === 'git' && (
+              <>
+                <Icon icon={GitPullRequest} size={16} />
+                {git.totalChanges > 0 && (
+                  <span
+                    className="wb-railbadge-count"
+                    data-testid="git-rail-badge"
+                    data-count={git.totalChanges}
+                    aria-label={t('sidebar.gitChanges', { count: git.totalChanges })}
+                  >
+                    {git.totalChanges > 99 ? '99+' : git.totalChanges}
+                  </span>
+                )}
+              </>
+            )}
+            {panelId === 'codex' && (
+              <>
+                <Icon icon={Sparkles} size={16} />
+                {codex.pendingApprovalCount > 0 && (
+                  <span
+                    className="wb-railbadge-count wb-railbadge-amber"
+                    data-testid="codex-rail-badge"
+                    data-count={codex.pendingApprovalCount}
+                    aria-label={t('sidebar.codexApprovals', {
+                      count: codex.pendingApprovalCount,
+                    })}
+                  >
+                    {codex.pendingApprovalCount}
+                  </span>
+                )}
+              </>
+            )}
+          </button>
+        )
+      })}
+      {!isRight && (
         <div className="wb-iconrail-bottom">
           {showUpdateBtn && (
             <button
@@ -716,176 +925,242 @@ export function Sidebar(props: {
             <Icon icon={Settings} size={16} />
           </button>
         </div>
-      </div>
-      <div
-        ref={sidebarRef}
-        className={`wb-sidebar ${ui.sidebarOpen ? '' : 'collapsed'}`}
-        style={sidebarStyle}
-      >
-        <div ref={sidebarInnerRef} className="wb-sidebar-inner">
-          {ui.sidebarPanel === 'search' ? (
-            <div className="wb-panelbody">
-              <SearchPanel manager={props.manager} />
-            </div>
-          ) : ui.sidebarPanel === 'sessions' ? (
-            <div className="wb-panelbody">
-              <SessionsPanel
-                manager={props.manager}
-                onNewTerminal={openNewTerminal}
-                onConnectSsh={props.onConnectSsh}
-                onNewSsh={props.onNewSsh}
-              />
-            </div>
-          ) : ui.sidebarPanel === 'git' ? (
-            <div className="wb-panelbody">
-              <GitPanel controller={props.controller} manager={props.manager} />
-            </div>
-          ) : ui.sidebarPanel === 'codex' ? (
-            <div className="wb-panelbody">
-              <CodexPanel manager={props.manager} onNewTerminal={openNewTerminal} />
-            </div>
-          ) : (
-            <>
-              <div className="wb-hometabs">
-                <div className="wb-hometabs-track">
-                  <button
-                    type="button"
-                    className={activeHomeTab === 'files' ? 'active' : ''}
-                    onClick={() => setUi({ homeTab: 'files' })}
-                  >
-                    {t('sidebar.files')}
-                  </button>
-                  <button
-                    type="button"
-                    className={activeHomeTab === 'outline' ? 'active' : ''}
-                    onClick={() => setUi({ homeTab: 'outline' })}
-                  >
-                    {t('sidebar.outline')}
-                  </button>
-                  {contextualTab === 'backlinks' && (
-                    <button
-                      type="button"
-                      className={activeHomeTab === 'backlinks' ? 'active' : ''}
-                      onClick={() => setUi({ homeTab: 'backlinks' })}
-                    >
-                      {t('sidebar.backlinks')}
-                    </button>
-                  )}
-                  {contextualTab === 'annotations' && (
-                    <button
-                      type="button"
-                      className={activeHomeTab === 'annotations' ? 'active' : ''}
-                      onClick={() => setUi({ homeTab: 'annotations' })}
-                    >
-                      {t('sidebar.annotations')}
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div className="wb-panelbody">
-                {activeHomeTab === 'files' ? (
-                  <FileTreePanel
-                    controller={props.controller}
-                    manager={props.manager}
-                    onOpenTerminalInDir={props.onOpenTerminalInDir}
-                  />
-                ) : activeHomeTab === 'outline' ? (
-                  <OutlinePanel manager={props.manager} />
-                ) : activeHomeTab === 'backlinks' ? (
-                  <BacklinksPanel manager={props.manager} />
-                ) : (
-                  <AnnotationsPanel manager={props.manager} />
-                )}
-              </div>
-              <div
-                className={`wb-homewidgets-resizer ${allWidgetsCollapsed ? 'disabled' : ''}`}
-                role="separator"
-                aria-orientation="horizontal"
-                aria-label={t('sidebar.widgetsResizeHandle')}
-                aria-valuemin={BOTTOM_WIDGETS_MIN_HEIGHT}
-                aria-valuenow={resolvedWidgetsHeight}
-                tabIndex={0}
-                onPointerDown={onWidgetsResizerDown}
-                onPointerMove={onWidgetsResizerMove}
-                onPointerUp={(e) => finishWidgetsResizerDrag(e, false)}
-                onPointerCancel={(e) => finishWidgetsResizerDrag(e, true)}
-                onKeyDown={onWidgetsResizerKeyDown}
-              />
-              <div
-                ref={widgetsContainerRef}
-                className={[
-                  'wb-homewidgets',
-                  allWidgetsCollapsed ? 'all-collapsed' : '',
-                  ui.sidebarWidgetsHeight !== null ? 'custom-height' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                style={widgetsStyle}
-              >
-                <div className="wb-homewidgets-slot" data-slot="sidebar-calendar-widget">
-                  <CalendarWidget manager={props.manager} />
-                </div>
-                <TasksWidget
-                  manager={props.manager}
-                  collapsed={tasksCollapsed}
-                  onCollapsedChange={setTasksCollapsed}
-                />
-              </div>
-              <div className="wb-panelbottom">
-                <span className="wb-wsinfo" title={ui.workspaceRoot ?? undefined}>
-                  <Icon icon={Folder} size={14} className="wb-wsicon" />
-                  <span className="wb-wsname">{rootName ?? t('sidebar.noFolder')}</span>
-                  {ui.workspaceRoot && (
-                    <button
-                      type="button"
-                      className={`wb-wscopy${wsCopied ? ' is-copied' : ''}`}
-                      data-workspace-action="copy-path"
-                      title={t('fileTree.copyPath')}
-                      aria-label={t('fileTree.copyPath')}
-                      onClick={(e) => {
-                        e.preventDefault()
-                        e.stopPropagation()
-                        if (ui.workspaceRoot) {
-                          void triggerWorkspaceCopy(ui.workspaceRoot)
-                        }
-                      }}
-                    >
-                      <Icon icon={wsCopied ? Check : Copy} size={13} />
-                    </button>
-                  )}
-                </span>
+      )}
+    </div>
+  )
+
+  const drawerNode = (
+    <div
+      ref={sidebarRef}
+      className={['wb-sidebar', isRight ? 'wb-sidebar-right' : '', drawerOpen ? '' : 'collapsed']
+        .filter(Boolean)
+        .join(' ')}
+      data-sidebar-side={side}
+      style={sidebarStyle}
+    >
+      <div ref={sidebarInnerRef} className="wb-sidebar-inner">
+        {railOrder.length === 0 ? null : activePanel === 'search' ? (
+          <div className="wb-panelbody">
+            <SearchPanel manager={props.manager} />
+          </div>
+        ) : activePanel === 'sessions' ? (
+          <div className="wb-panelbody">
+            <SessionsPanel
+              manager={props.manager}
+              onNewTerminal={openNewTerminal}
+              onConnectSsh={props.onConnectSsh}
+              onNewSsh={props.onNewSsh}
+            />
+          </div>
+        ) : activePanel === 'git' ? (
+          <div className="wb-panelbody">
+            <GitPanel controller={props.controller} manager={props.manager} />
+          </div>
+        ) : activePanel === 'codex' ? (
+          <div className="wb-panelbody">
+            <CodexPanel manager={props.manager} onNewTerminal={openNewTerminal} />
+          </div>
+        ) : (
+          <>
+            <div className="wb-hometabs">
+              <div className="wb-hometabs-track">
                 <button
                   type="button"
-                  className="wb-newdoc"
-                  title={t('sidebar.newDocument')}
-                  aria-label={t('sidebar.newDocument')}
-                  onClick={() =>
-                    void runCommand('file.new', { editor: null, card: null }, activeScopes())
-                  }
+                  className={activeHomeTab === 'files' ? 'active' : ''}
+                  onClick={() => setUi({ homeTab: 'files' })}
                 >
-                  <Icon icon={Plus} size={14} />
+                  {t('sidebar.files')}
                 </button>
+                <button
+                  type="button"
+                  className={activeHomeTab === 'outline' ? 'active' : ''}
+                  onClick={() => setUi({ homeTab: 'outline' })}
+                >
+                  {t('sidebar.outline')}
+                </button>
+                {contextualTab === 'backlinks' && (
+                  <button
+                    type="button"
+                    className={activeHomeTab === 'backlinks' ? 'active' : ''}
+                    onClick={() => setUi({ homeTab: 'backlinks' })}
+                  >
+                    {t('sidebar.backlinks')}
+                  </button>
+                )}
+                {contextualTab === 'annotations' && (
+                  <button
+                    type="button"
+                    className={activeHomeTab === 'annotations' ? 'active' : ''}
+                    onClick={() => setUi({ homeTab: 'annotations' })}
+                  >
+                    {t('sidebar.annotations')}
+                  </button>
+                )}
               </div>
-            </>
-          )}
-        </div>
+            </div>
+            <div className="wb-panelbody">
+              {activeHomeTab === 'files' ? (
+                <FileTreePanel
+                  controller={props.controller}
+                  manager={props.manager}
+                  onOpenTerminalInDir={props.onOpenTerminalInDir}
+                />
+              ) : activeHomeTab === 'outline' ? (
+                <OutlinePanel manager={props.manager} />
+              ) : activeHomeTab === 'backlinks' ? (
+                <BacklinksPanel manager={props.manager} />
+              ) : (
+                <AnnotationsPanel manager={props.manager} />
+              )}
+            </div>
+            <div
+              className={`wb-homewidgets-resizer ${allWidgetsCollapsed ? 'disabled' : ''}`}
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label={t('sidebar.widgetsResizeHandle')}
+              aria-valuemin={BOTTOM_WIDGETS_MIN_HEIGHT}
+              aria-valuenow={resolvedWidgetsHeight}
+              tabIndex={0}
+              onPointerDown={onWidgetsResizerDown}
+              onPointerMove={onWidgetsResizerMove}
+              onPointerUp={(e) => finishWidgetsResizerDrag(e, false)}
+              onPointerCancel={(e) => finishWidgetsResizerDrag(e, true)}
+              onKeyDown={onWidgetsResizerKeyDown}
+            />
+            <div
+              ref={widgetsContainerRef}
+              className={[
+                'wb-homewidgets',
+                allWidgetsCollapsed ? 'all-collapsed' : '',
+                ui.sidebarWidgetsHeight !== null ? 'custom-height' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              style={widgetsStyle}
+            >
+              <div className="wb-homewidgets-slot" data-slot="sidebar-calendar-widget">
+                <CalendarWidget manager={props.manager} />
+              </div>
+              <TasksWidget
+                manager={props.manager}
+                collapsed={tasksCollapsed}
+                onCollapsedChange={setTasksCollapsed}
+              />
+            </div>
+            <div className="wb-panelbottom">
+              <span className="wb-wsinfo" title={ui.workspaceRoot ?? undefined}>
+                <Icon icon={Folder} size={14} className="wb-wsicon" />
+                <span className="wb-wsname">{rootName ?? t('sidebar.noFolder')}</span>
+                {ui.workspaceRoot && (
+                  <button
+                    type="button"
+                    className={`wb-wscopy${wsCopied ? ' is-copied' : ''}`}
+                    data-workspace-action="copy-path"
+                    title={t('fileTree.copyPath')}
+                    aria-label={t('fileTree.copyPath')}
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      if (ui.workspaceRoot) {
+                        void triggerWorkspaceCopy(ui.workspaceRoot)
+                      }
+                    }}
+                  >
+                    <Icon icon={wsCopied ? Check : Copy} size={13} />
+                  </button>
+                )}
+              </span>
+              <button
+                type="button"
+                className="wb-newdoc"
+                title={t('sidebar.newDocument')}
+                aria-label={t('sidebar.newDocument')}
+                onClick={() =>
+                  void runCommand('file.new', { editor: null, card: null }, activeScopes())
+                }
+              >
+                <Icon icon={Plus} size={14} />
+              </button>
+            </div>
+          </>
+        )}
       </div>
-      <div
-        ref={resizerRef}
-        className="wb-sidebar-resizer"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={t('sidebar.resizeHandle')}
-        aria-valuemin={SIDEBAR_MIN_WIDTH}
-        aria-valuemax={maxWidth}
-        aria-valuenow={ui.sidebarOpen ? ui.sidebarWidth : 0}
-        tabIndex={0}
-        onPointerDown={onResizerPointerDown}
-        onPointerMove={onResizerPointerMove}
-        onPointerUp={(e) => finishResizerDrag(e, false)}
-        onPointerCancel={(e) => finishResizerDrag(e, true)}
-        onKeyDown={onResizerKeyDown}
-      />
+    </div>
+  )
+
+  const resizerNode = (
+    <div
+      ref={resizerRef}
+      className={isRight ? 'wb-sidebar-resizer wb-sidebar-resizer-right' : 'wb-sidebar-resizer'}
+      data-sidebar-resizer={side}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={isRight ? t('sidebar.rightResizerLabel') : t('sidebar.resizeHandle')}
+      aria-valuemin={SIDEBAR_MIN_WIDTH}
+      aria-valuemax={maxWidth}
+      aria-valuenow={drawerOpen ? drawerWidth : 0}
+      tabIndex={0}
+      onPointerDown={onResizerPointerDown}
+      onPointerMove={onResizerPointerMove}
+      onPointerUp={(e) => finishResizerDrag(e, false)}
+      onPointerCancel={(e) => finishResizerDrag(e, true)}
+      onKeyDown={onResizerKeyDown}
+    />
+  )
+
+  const targetSideForMenu: SidebarSide = isRight ? 'left' : 'right'
+  const contextMenuNode = railContextMenu ? (
+    <div
+      ref={railMenuRef}
+      className="wb-rail-context-menu"
+      role="menu"
+      aria-label={panelLabel(railContextMenu.panelId)}
+      style={{ left: `${railContextMenu.x}px`, top: `${railContextMenu.y}px` }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          setRailContextMenu(null)
+        }
+      }}
+    >
+      <button
+        type="button"
+        role="menuitem"
+        className="wb-rail-context-item"
+        data-rail-menu-action={isRight ? 'move-to-left' : 'move-to-right'}
+        onClick={() => {
+          const panel = railContextMenu.panelId
+          setRailContextMenu(null)
+          dockRailPanel(panel, targetSideForMenu)
+        }}
+      >
+        <Icon icon={isRight ? PanelLeft : PanelRight} size={14} />
+        <span>{isRight ? t('sidebar.moveToLeft') : t('sidebar.moveToRight')}</span>
+      </button>
+    </div>
+  ) : null
+
+  return isRight ? (
+    <>
+      {resizerNode}
+      {drawerNode}
+      {iconRailNode}
+      {contextMenuNode}
+    </>
+  ) : (
+    <>
+      {iconRailNode}
+      {drawerNode}
+      {resizerNode}
+      {contextMenuNode}
     </>
   )
+}
+
+/** Right sidebar host: renders 0 DOM nodes (0px width) when no panels are docked on the right. */
+export function RightSidebar(props: Omit<SidebarProps, 'side'>) {
+  const ui = useSyncExternalStore(subscribeUi, getUi)
+  if (ui.rightRailOrder.length === 0) return null
+  return <Sidebar {...props} side="right" />
 }

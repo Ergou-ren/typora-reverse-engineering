@@ -3,7 +3,7 @@
 // sidebar state and window geometry. Pure — unit-tested without the shell.
 import type { StageNode } from '../stage/splitTree'
 import { clampSidebarWidth, SIDEBAR_DEFAULT_WIDTH } from '../sidebarResize'
-import { normalizeRailOrder, type RailPanelId } from '../iconRailOrder'
+import { isRailPanelId, normalizeDualRailOrder, type RailPanelId } from '../iconRailOrder'
 import { normalizeSplitLayout, type SplitLayout } from '../../modules/markdown/splitSync'
 
 export interface SessionCardState {
@@ -36,8 +36,16 @@ export interface Session {
     homeTab: 'files' | 'outline' | 'annotations' | 'backlinks'
     /** Optional expanded sidebar width in px (Issue #138); defaults to 256. */
     width?: number
-    /** Optional custom left icon rail order (Issue #322); normalized to canonical default. */
+    /** Optional custom left icon rail order (Issues #322 & #325); kept as `railOrder` for backward compatibility. */
     railOrder?: RailPanelId[]
+    /** Optional right icon rail order (Issue #325); empty hides right sidebar. */
+    rightRailOrder?: RailPanelId[]
+    /** Optional right sidebar open state (Issue #325). */
+    rightOpen?: boolean
+    /** Optional active right sidebar panel (Issue #325). */
+    rightPanel?: RailPanelId | null
+    /** Optional expanded right sidebar width in px (Issue #325). */
+    rightWidth?: number
   }
   stage: StageNode | null
   shelf: string[]
@@ -98,21 +106,32 @@ export function parseSession(text: string): Session | null {
     typeof sidebar.width === 'number' && Number.isFinite(sidebar.width)
       ? clampSidebarWidth(sidebar.width)
       : SIDEBAR_DEFAULT_WIDTH
+  const rightSidebarWidth =
+    typeof sidebar.rightWidth === 'number' && Number.isFinite(sidebar.rightWidth)
+      ? clampSidebarWidth(sidebar.rightWidth)
+      : SIDEBAR_DEFAULT_WIDTH
+  const dualRail = normalizeDualRailOrder(
+    sidebar.railOrder ?? sidebar.leftRailOrder,
+    sidebar.rightRailOrder,
+  )
+  const rawLeftPanel: RailPanelId = isRailPanelId(sidebar.panel) ? sidebar.panel : 'home'
+  const leftPanel: RailPanelId =
+    dualRail.left.length === 0 || dualRail.left.includes(rawLeftPanel)
+      ? rawLeftPanel
+      : dualRail.left[0]
+  const rightPanel: RailPanelId | null =
+    dualRail.right.length === 0
+      ? null
+      : isRailPanelId(sidebar.rightPanel) && dualRail.right.includes(sidebar.rightPanel)
+        ? sidebar.rightPanel
+        : dualRail.right[0]
+  const rightOpen = dualRail.right.length > 0 && sidebar.rightOpen === true
   return {
     version: 1,
     workspaceRoot: typeof s.workspaceRoot === 'string' ? s.workspaceRoot : null,
     sidebar: {
-      open: sidebar.open !== false,
-      panel:
-        sidebar.panel === 'search'
-          ? 'search'
-          : sidebar.panel === 'sessions'
-            ? 'sessions'
-            : sidebar.panel === 'git'
-              ? 'git'
-              : sidebar.panel === 'codex'
-                ? 'codex'
-                : 'home',
+      open: dualRail.left.length > 0 && sidebar.open !== false,
+      panel: leftPanel,
       homeTab:
         sidebar.homeTab === 'outline'
           ? 'outline'
@@ -122,7 +141,11 @@ export function parseSession(text: string): Session | null {
               ? 'backlinks'
               : 'files',
       width: sidebarWidth,
-      railOrder: normalizeRailOrder(sidebar.railOrder),
+      railOrder: dualRail.left,
+      rightRailOrder: dualRail.right,
+      rightOpen,
+      rightPanel,
+      rightWidth: rightSidebarWidth,
     },
     stage: validateNode(s.stage) ?? null,
     shelf: Array.isArray(s.shelf)

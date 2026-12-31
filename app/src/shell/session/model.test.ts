@@ -246,6 +246,95 @@ describe('parseSession', () => {
       setUi({ sidebarRailOrder: prevOrder })
     }
   })
+
+  it('persists, restores, and sanitizes dual-sidebar rightRailOrder/rightPanel/rightOpen/rightWidth (Issue #325)', () => {
+    // Legacy session without right fields -> right sidebar hidden
+    const legacy = parseSession(sessionJson())
+    expect(legacy?.sidebar.rightRailOrder).toEqual([])
+    expect(legacy?.sidebar.rightOpen).toBe(false)
+    expect(legacy?.sidebar.rightPanel).toBeNull()
+    expect(legacy?.sidebar.rightWidth).toBe(256)
+
+    // Custom dual-sidebar session
+    const dual = parseSession(
+      sessionJson({
+        sidebar: {
+          open: true,
+          panel: 'home',
+          homeTab: 'files',
+          railOrder: ['home', 'search'],
+          rightRailOrder: ['git', 'sessions'],
+          rightOpen: true,
+          rightPanel: 'sessions',
+          rightWidth: 320,
+        },
+      }),
+    )
+    expect(dual?.sidebar.railOrder).toEqual(['home', 'search', 'codex'])
+    expect(dual?.sidebar.rightRailOrder).toEqual(['git', 'sessions'])
+    expect(dual?.sidebar.rightOpen).toBe(true)
+    expect(dual?.sidebar.rightPanel).toBe('sessions')
+    expect(dual?.sidebar.rightWidth).toBe(320)
+
+    // Sanitization: duplicate across sides, invalid rightPanel, out-of-range rightWidth
+    const sanitized = parseSession(
+      sessionJson({
+        sidebar: {
+          open: true,
+          panel: 'git',
+          homeTab: 'files',
+          leftRailOrder: ['home', 'search'],
+          rightRailOrder: ['home', 'git', 'unknown'],
+          rightOpen: true,
+          rightPanel: 'home',
+          rightWidth: 999,
+        },
+      }),
+    )
+    expect(sanitized?.sidebar.railOrder).toEqual(['home', 'search', 'sessions', 'codex'])
+    expect(sanitized?.sidebar.rightRailOrder).toEqual(['git'])
+    expect(sanitized?.sidebar.panel).toBe('home') // 'git' moved to right, fell back to left[0]
+    expect(sanitized?.sidebar.rightPanel).toBe('git')
+    expect(sanitized?.sidebar.rightWidth).toBe(480)
+
+    // Round-trip via captureSession
+    const prevUi = getUi()
+    try {
+      setUi({
+        sidebarRailOrder: ['home', 'search', 'codex'],
+        rightRailOrder: ['git', 'sessions'],
+        rightSidebarOpen: true,
+        rightSidebarPanel: 'git',
+        rightSidebarWidth: 312,
+      })
+      const fakeManager = {
+        cards: [],
+        tree: null,
+        shelf: [],
+        focused: null,
+      } as unknown as CardManager
+      const captured = captureSession(fakeManager, { x: 0, y: 0, w: 1400, h: 900 })
+      expect(captured.sidebar.railOrder).toEqual(['home', 'search', 'codex'])
+      expect(captured.sidebar.rightRailOrder).toEqual(['git', 'sessions'])
+      expect(captured.sidebar.rightOpen).toBe(true)
+      expect(captured.sidebar.rightPanel).toBe('git')
+      expect(captured.sidebar.rightWidth).toBe(312)
+
+      const reparsed = parseSession(JSON.stringify(captured))
+      expect(reparsed?.sidebar.rightRailOrder).toEqual(['git', 'sessions'])
+      expect(reparsed?.sidebar.rightOpen).toBe(true)
+      expect(reparsed?.sidebar.rightPanel).toBe('git')
+      expect(reparsed?.sidebar.rightWidth).toBe(312)
+    } finally {
+      setUi({
+        sidebarRailOrder: prevUi.sidebarRailOrder,
+        rightRailOrder: prevUi.rightRailOrder,
+        rightSidebarOpen: prevUi.rightSidebarOpen,
+        rightSidebarPanel: prevUi.rightSidebarPanel,
+        rightSidebarWidth: prevUi.rightSidebarWidth,
+      })
+    }
+  })
 })
 
 describe('treeRefs', () => {
