@@ -46,7 +46,7 @@ import {
   Copy,
   Download,
   Folder,
-  GitBranch,
+  GitPullRequest,
   House,
   Icon,
   Plus,
@@ -449,7 +449,7 @@ export function Sidebar(props: {
               : setUi({ sidebarPanel: 'git', sidebarOpen: true })
           }
         >
-          <Icon icon={GitBranch} size={16} />
+          <Icon icon={GitPullRequest} size={16} />
           {git.totalChanges > 0 && (
             <span
               className="wb-railbadge-count"
