@@ -8,6 +8,12 @@ export const MINDMAP_MAX_NODES = 10_000
 export const MINDMAP_HISTORY_LIMIT = 100
 export const MINDMAP_MIN_ZOOM = 0.25
 export const MINDMAP_MAX_ZOOM = 2.5
+export const MINDMAP_FALLBACK_VIEWPORT_WIDTH = 800
+export const MINDMAP_FALLBACK_VIEWPORT_HEIGHT = 560
+export const MINDMAP_MIN_MEASURED_SIZE = 40
+
+const WHEEL_ZOOM_MAX_ABS_DELTA = 18
+const WHEEL_ZOOM_SENSITIVITY = 0.008
 
 export type MindMapLayoutMode = 'right' | 'balanced'
 
@@ -15,6 +21,13 @@ export interface MindMapViewport {
   x: number
   y: number
   zoom: number
+}
+
+export interface MindMapBounds {
+  minX: number
+  minY: number
+  maxX: number
+  maxY: number
 }
 
 export interface MindMapNode {
@@ -52,9 +65,172 @@ export interface MindMapHistory {
   limit: number
 }
 
-function clampZoom(zoom: number): number {
+export function clampMindMapZoom(zoom: number): number {
   if (!Number.isFinite(zoom)) return 1
   return Math.min(MINDMAP_MAX_ZOOM, Math.max(MINDMAP_MIN_ZOOM, zoom))
+}
+
+/**
+ * Zooms a viewport strictly around the viewport's geometric center
+ * `(viewportWidth / 2, viewportHeight / 2)` using exact floating-point math
+ * (zero per-step `Math.round`), keeping the world coordinate at viewport center
+ * invariant and preventing cumulative drift across repeated zoom-in/out steps.
+ */
+export function zoomViewportAroundCenter(
+  viewport: MindMapViewport,
+  targetZoom: number,
+  viewportWidth: number,
+  viewportHeight: number,
+): MindMapViewport {
+  const safeZoom =
+    Number.isFinite(viewport.zoom) && viewport.zoom > 0 ? clampMindMapZoom(viewport.zoom) : 1
+  const nextZoom = clampMindMapZoom(targetZoom)
+  if (nextZoom === safeZoom) {
+    return {
+      x: viewport.x,
+      y: viewport.y,
+      zoom: safeZoom,
+    }
+  }
+  const cx = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth / 2 : 0
+  const cy = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight / 2 : 0
+  const ratio = nextZoom / safeZoom
+  return {
+    x: cx - (cx - viewport.x) * ratio,
+    y: cy - (cy - viewport.y) * ratio,
+    zoom: nextZoom,
+  }
+}
+
+/**
+ * Computes the next target zoom for trackpad pinch (`ctrlKey`) or
+ * `Cmd/Ctrl + wheel` gestures using smooth exponential scaling so tiny
+ * fractional `deltaY` ticks never explode while discrete mouse wheel notches
+ * remain bounded at ~1.15× per step.
+ */
+export function computeWheelZoomTarget(currentZoom: number, deltaY: number, deltaMode = 0): number {
+  const safeZoom = clampMindMapZoom(currentZoom)
+  if (!Number.isFinite(deltaY) || deltaY === 0) return safeZoom
+  const pixelDelta = deltaMode === 1 ? deltaY * 16 : deltaMode === 2 ? deltaY * 240 : deltaY
+  const clampedDelta = Math.max(
+    -WHEEL_ZOOM_MAX_ABS_DELTA,
+    Math.min(WHEEL_ZOOM_MAX_ABS_DELTA, pixelDelta),
+  )
+  const factor = Math.exp(-clampedDelta * WHEEL_ZOOM_SENSITIVITY)
+  return clampMindMapZoom(safeZoom * factor)
+}
+
+function resolveViewportClampPadding(
+  viewportWidth: number,
+  viewportHeight: number,
+): { width: number; height: number; edgePadX: number; edgePadTop: number; edgePadBottom: number } {
+  const width =
+    Number.isFinite(viewportWidth) && viewportWidth > 0
+      ? viewportWidth
+      : MINDMAP_FALLBACK_VIEWPORT_WIDTH
+  const height =
+    Number.isFinite(viewportHeight) && viewportHeight > 0
+      ? viewportHeight
+      : MINDMAP_FALLBACK_VIEWPORT_HEIGHT
+  const edgePadX = Math.min(160, width * 0.22)
+  const maxPadY = height * 0.42
+  const edgePadY = Math.min(maxPadY, Math.max(76, Math.min(120, height * 0.22)))
+  return { width, height, edgePadX, edgePadTop: edgePadY, edgePadBottom: edgePadY }
+}
+
+/**
+ * Clamps pan/scroll viewport coordinates against the diagram's world bounds so
+ * the mind map can never be scrolled or dragged out of view into empty void:
+ * - When the scaled diagram fits inside the inner safe frame, the entire
+ *   diagram stays within `[edgePadX, width - edgePadX] × [edgePadTop, height - edgePadBottom]`.
+ * - When larger than the viewport, the user can scroll to every outer leaf
+ *   (clearing both floating toolbars) with at most `edgePad` breathing room.
+ */
+export function clampMindMapViewport(
+  viewport: MindMapViewport,
+  bounds: MindMapBounds,
+  viewportWidth: number,
+  viewportHeight: number,
+): MindMapViewport {
+  const zoom =
+    Number.isFinite(viewport.zoom) && viewport.zoom > 0 ? clampMindMapZoom(viewport.zoom) : 1
+  if (
+    !Number.isFinite(bounds.minX) ||
+    !Number.isFinite(bounds.maxX) ||
+    !Number.isFinite(bounds.minY) ||
+    !Number.isFinite(bounds.maxY)
+  ) {
+    return { x: viewport.x, y: viewport.y, zoom }
+  }
+  const { width, height, edgePadX, edgePadTop, edgePadBottom } = resolveViewportClampPadding(
+    viewportWidth,
+    viewportHeight,
+  )
+
+  const aX = edgePadX - bounds.minX * zoom
+  const bX = width - edgePadX - bounds.maxX * zoom
+  const minVpX = Math.min(aX, bX)
+  const maxVpX = Math.max(aX, bX)
+
+  const aY = edgePadTop - bounds.minY * zoom
+  const bY = height - edgePadBottom - bounds.maxY * zoom
+  const minVpY = Math.min(aY, bY)
+  const maxVpY = Math.max(aY, bY)
+
+  const safeX = Number.isFinite(viewport.x) ? viewport.x : (minVpX + maxVpX) / 2
+  const safeY = Number.isFinite(viewport.y) ? viewport.y : (minVpY + maxVpY) / 2
+
+  return {
+    x: Math.min(maxVpX, Math.max(minVpX, safeX)),
+    y: Math.min(maxVpY, Math.max(minVpY, safeY)),
+    zoom,
+  }
+}
+
+/**
+ * Visibility safety guard applied after center-anchored zooming: preserves the
+ * exact floating-point viewport-center anchor (zero shift / zero round-trip
+ * drift) whenever the diagram still intersects the safe inner viewport frame,
+ * and clamps only if zooming would push the entire diagram past the safe edge.
+ */
+export function clampMindMapViewportForZoom(
+  viewport: MindMapViewport,
+  bounds: MindMapBounds,
+  viewportWidth: number,
+  viewportHeight: number,
+): MindMapViewport {
+  const zoom =
+    Number.isFinite(viewport.zoom) && viewport.zoom > 0 ? clampMindMapZoom(viewport.zoom) : 1
+  if (
+    !Number.isFinite(bounds.minX) ||
+    !Number.isFinite(bounds.maxX) ||
+    !Number.isFinite(bounds.minY) ||
+    !Number.isFinite(bounds.maxY)
+  ) {
+    return { x: viewport.x, y: viewport.y, zoom }
+  }
+  const { width, height, edgePadX, edgePadTop, edgePadBottom } = resolveViewportClampPadding(
+    viewportWidth,
+    viewportHeight,
+  )
+
+  const minVisX = edgePadX - bounds.maxX * zoom
+  const maxVisX = width - edgePadX - bounds.minX * zoom
+  const minVisY = edgePadTop - bounds.maxY * zoom
+  const maxVisY = height - edgePadBottom - bounds.minY * zoom
+
+  const safeX = Number.isFinite(viewport.x) ? viewport.x : (minVisX + maxVisX) / 2
+  const safeY = Number.isFinite(viewport.y) ? viewport.y : (minVisY + maxVisY) / 2
+
+  return {
+    x: Math.min(maxVisX, Math.max(minVisX, safeX)),
+    y: Math.min(maxVisY, Math.max(minVisY, safeY)),
+    zoom,
+  }
+}
+
+function clampZoom(zoom: number): number {
+  return clampMindMapZoom(zoom)
 }
 
 export function cloneNode(node: MindMapNode): MindMapNode {

@@ -35,6 +35,8 @@ import {
   addSibling,
   canRedo,
   canUndo,
+  clampMindMapViewportForZoom,
+  clampMindMapZoom,
   cloneDocument,
   countNodes,
   createDefaultMindMapDocument,
@@ -44,8 +46,9 @@ import {
   expandAncestors,
   findNode,
   isDescendant,
-  MINDMAP_MAX_ZOOM,
-  MINDMAP_MIN_ZOOM,
+  MINDMAP_FALLBACK_VIEWPORT_HEIGHT,
+  MINDMAP_FALLBACK_VIEWPORT_WIDTH,
+  MINDMAP_MIN_MEASURED_SIZE,
   parseMindMapDocument,
   pushHistory,
   redoHistory,
@@ -55,6 +58,7 @@ import {
   toggleCollapse,
   undoHistory,
   updateText,
+  zoomViewportAroundCenter,
   type MindMapDocument,
   type MindMapHistory,
   type MindMapNode,
@@ -100,10 +104,6 @@ function fileBaseName(filePath: string): string {
   return parts[parts.length - 1] || filePath
 }
 
-function clampZoom(z: number): number {
-  return Math.min(MINDMAP_MAX_ZOOM, Math.max(MINDMAP_MIN_ZOOM, z))
-}
-
 function nodeToStructure(node: MindMapNode): StructureNode {
   return {
     title: node.text.trim() || t('mindmap.untitledNode'),
@@ -126,6 +126,7 @@ export class MindMapCard implements MindMapActionCard {
   private history: MindMapHistory
   private viewport: MindMapViewport
   private hasFittedInitialViewport = false
+  private pendingInitialFit = false
   private editingId: string | null = null
   private editingInitialText = ''
   private savedSignature: string
@@ -138,6 +139,7 @@ export class MindMapCard implements MindMapActionCard {
   private reactRoot: Root | null = null
   private unsubLocale: (() => void) | null = null
   private fitRafId: number | null = null
+  private fitResizeObserver: ResizeObserver | null = null
   private disposed = false
   private suspended = false
   private readonly listeners = new Set<(e: CardEvent) => void>()
@@ -234,23 +236,14 @@ export class MindMapCard implements MindMapActionCard {
     if (!this.unsubLocale) {
       this.unsubLocale = onLocaleChange(() => this.render())
     }
-    if (!this.hasFittedInitialViewport) {
+    if (!this.hasFittedInitialViewport || this.pendingInitialFit) {
       this.hasFittedInitialViewport = true
+      const { measured } = this.measureViewportElement()
       this.applyFitViewport()
-      if (
-        typeof requestAnimationFrame === 'function' &&
-        (this.rootEl.getBoundingClientRect().width <= 40 ||
-          this.rootEl.getBoundingClientRect().height <= 40)
-      ) {
-        this.fitRafId = requestAnimationFrame(() => {
-          this.fitRafId = null
-          if (this.disposed || this.suspended || !this.rootEl) return
-          const rect = this.rootEl.getBoundingClientRect()
-          if (rect.width > 40 && rect.height > 40) {
-            this.applyFitViewport()
-            this.render()
-          }
-        })
+      if (measured) {
+        this.cancelPendingInitialFit()
+      } else {
+        this.schedulePendingInitialFit()
       }
     }
     if (!this.suspended) {
@@ -259,10 +252,7 @@ export class MindMapCard implements MindMapActionCard {
   }
 
   unmount(): void {
-    if (this.fitRafId !== null && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(this.fitRafId)
-      this.fitRafId = null
-    }
+    this.clearPendingFitWatchers()
     if (this.unsubLocale) {
       this.unsubLocale()
       this.unsubLocale = null
@@ -301,6 +291,7 @@ export class MindMapCard implements MindMapActionCard {
     } else {
       this.selectNode(location.nodeId)
     }
+    this.cancelPendingInitialFit()
     this.centerOnNode(location.nodeId)
     this.render()
     this.focus()
@@ -365,6 +356,7 @@ export class MindMapCard implements MindMapActionCard {
     const res = setLayout(this.doc, nextLayout, this.selectedId)
     if (!res.changed) return false
     this.commitModelChange(res.doc, res.selectedId)
+    this.cancelPendingInitialFit()
     this.applyFitViewport()
     this.render()
     return true
@@ -400,6 +392,7 @@ export class MindMapCard implements MindMapActionCard {
 
   zoomFit(): boolean {
     if (this.disposed || this.loadError) return false
+    this.cancelPendingInitialFit()
     this.applyFitViewport()
     this.render()
     return true
@@ -832,6 +825,7 @@ export class MindMapCard implements MindMapActionCard {
     }
     this.suspended = true
     this.editingId = null
+    this.clearPendingFitWatchers()
     this.unmountReact()
     return state
   }
@@ -856,6 +850,7 @@ export class MindMapCard implements MindMapActionCard {
       }
       this.viewport = { ...state.viewport }
       this.hasFittedInitialViewport = true
+      this.cancelPendingInitialFit()
       this.dirtyFlag = state.dirty
       this.savedSignature = state.savedSignature
       this.layout = computeMindMapLayout(this.doc)
@@ -985,10 +980,79 @@ export class MindMapCard implements MindMapActionCard {
     this.commitModelChange(res.doc, res.selectedId)
   }
 
+  private clearPendingFitWatchers(): void {
+    if (this.fitRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.fitRafId)
+      this.fitRafId = null
+    }
+    if (this.fitResizeObserver) {
+      this.fitResizeObserver.disconnect()
+      this.fitResizeObserver = null
+    }
+  }
+
+  private cancelPendingInitialFit(): void {
+    this.pendingInitialFit = false
+    this.clearPendingFitWatchers()
+  }
+
+  private tryCompletePendingInitialFit(): void {
+    if (!this.pendingInitialFit || this.disposed || this.suspended || !this.rootEl) return
+    const { measured } = this.measureViewportElement()
+    if (!measured) return
+    this.cancelPendingInitialFit()
+    this.applyFitViewport()
+    this.render()
+  }
+
+  private schedulePendingInitialFit(): void {
+    this.pendingInitialFit = true
+    this.clearPendingFitWatchers()
+    if (!this.rootEl) return
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(() => {
+        this.tryCompletePendingInitialFit()
+      })
+      observer.observe(this.rootEl)
+      const viewportEl = this.rootEl.querySelector<HTMLElement>('.wb-mindmap-viewport')
+      if (viewportEl) observer.observe(viewportEl)
+      this.fitResizeObserver = observer
+    }
+    if (typeof requestAnimationFrame === 'function') {
+      this.fitRafId = requestAnimationFrame(() => {
+        this.fitRafId = null
+        this.tryCompletePendingInitialFit()
+      })
+    }
+  }
+
+  private measureViewportElement(): { width: number; height: number; measured: boolean } {
+    const viewportEl = this.rootEl?.querySelector<HTMLElement>('.wb-mindmap-viewport') ?? null
+    const vpRect = viewportEl?.getBoundingClientRect()
+    if (
+      vpRect &&
+      vpRect.width > MINDMAP_MIN_MEASURED_SIZE &&
+      vpRect.height > MINDMAP_MIN_MEASURED_SIZE
+    ) {
+      return { width: vpRect.width, height: vpRect.height, measured: true }
+    }
+    const rootRect = this.rootEl?.getBoundingClientRect()
+    if (
+      rootRect &&
+      rootRect.width > MINDMAP_MIN_MEASURED_SIZE &&
+      rootRect.height > MINDMAP_MIN_MEASURED_SIZE
+    ) {
+      return { width: rootRect.width, height: rootRect.height, measured: true }
+    }
+    return {
+      width: MINDMAP_FALLBACK_VIEWPORT_WIDTH,
+      height: MINDMAP_FALLBACK_VIEWPORT_HEIGHT,
+      measured: false,
+    }
+  }
+
   private viewportSize(): { width: number; height: number } {
-    const rect = this.rootEl?.getBoundingClientRect()
-    const width = rect && rect.width > 40 ? rect.width : 800
-    const height = rect && rect.height > 40 ? rect.height : 560
+    const { width, height } = this.measureViewportElement()
     return { width, height }
   }
 
@@ -996,7 +1060,7 @@ export class MindMapCard implements MindMapActionCard {
     const { width, height } = this.viewportSize()
     const { bounds } = this.layout
     const pad = 72
-    const fitZoom = clampZoom(
+    const fitZoom = clampMindMapZoom(
       Math.min(
         (width - pad * 2) / Math.max(1, bounds.width),
         (height - pad * 2) / Math.max(1, bounds.height),
@@ -1006,8 +1070,8 @@ export class MindMapCard implements MindMapActionCard {
     const cx = bounds.minX + bounds.width / 2
     const cy = bounds.minY + bounds.height / 2
     this.viewport = {
-      x: Math.round(width / 2 - cx * fitZoom),
-      y: Math.round(height / 2 - cy * fitZoom),
+      x: width / 2 - cx * fitZoom,
+      y: height / 2 - cy * fitZoom,
       zoom: fitZoom,
     }
   }
@@ -1019,8 +1083,8 @@ export class MindMapCard implements MindMapActionCard {
     const cx = ln.x + ln.width / 2
     const cy = ln.y + ln.height / 2
     this.viewport = {
-      x: Math.round(width / 2 - cx * this.viewport.zoom),
-      y: Math.round(height / 2 - cy * this.viewport.zoom),
+      x: width / 2 - cx * this.viewport.zoom,
+      y: height / 2 - cy * this.viewport.zoom,
       zoom: this.viewport.zoom,
     }
   }
@@ -1043,21 +1107,15 @@ export class MindMapCard implements MindMapActionCard {
     else if (bottom > height - margin) nextY -= bottom - (height - margin)
 
     if (nextX !== this.viewport.x || nextY !== this.viewport.y) {
-      this.viewport = { ...this.viewport, x: Math.round(nextX), y: Math.round(nextY) }
+      this.viewport = { ...this.viewport, x: nextX, y: nextY }
     }
   }
 
   private zoomAroundCenter(targetZoom: number): void {
-    const nextZoom = clampZoom(targetZoom)
+    this.cancelPendingInitialFit()
     const { width, height } = this.viewportSize()
-    const cx = width / 2
-    const cy = height / 2
-    const ratio = nextZoom / this.viewport.zoom
-    this.viewport = {
-      x: Math.round(cx - (cx - this.viewport.x) * ratio),
-      y: Math.round(cy - (cy - this.viewport.y) * ratio),
-      zoom: nextZoom,
-    }
+    const zoomed = zoomViewportAroundCenter(this.viewport, targetZoom, width, height)
+    this.viewport = clampMindMapViewportForZoom(zoomed, this.layout.bounds, width, height)
     this.render()
   }
 
@@ -1116,6 +1174,7 @@ export class MindMapCard implements MindMapActionCard {
         },
         onReparent: (draggedId, targetParentId) => this.handleReparent(draggedId, targetParentId),
         onViewportChange: (next) => {
+          this.cancelPendingInitialFit()
           this.viewport = next
           this.render()
         },
