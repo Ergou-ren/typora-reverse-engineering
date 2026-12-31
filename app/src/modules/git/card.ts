@@ -85,6 +85,14 @@ export class GitDiffCard implements CardInstance {
     return null
   }
 
+  diffTarget(): { workspaceRoot: string; relPath: string; staged: boolean } {
+    return {
+      workspaceRoot: this.workspaceRoot,
+      relPath: this.relPath,
+      staged: this.staged,
+    }
+  }
+
   title(): string {
     const { name } = splitGitRelPath(this.relPath)
     return name ? `${name} · ${t('git.diff.cardTitleSuffix')}` : t('git.diff.cardTitleSuffix')

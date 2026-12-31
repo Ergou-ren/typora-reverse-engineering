@@ -23,15 +23,19 @@ import type {
   TerminalOutputListener,
 } from './backend'
 import { terminalModuleDefinition } from './module'
+import { terminalCommands } from './commands'
 import { browserPlatform } from '../../platform/browser'
 import type { Platform } from '../../platform/types'
+import { resetAgentHandoffForTest } from '../../shell/agentHandoff'
+import { getAntigravityState, resetAntigravityStoreForTest } from '../../shell/antigravityStore'
+import { getCodexState, resetCodexStoreForTest } from '../../shell/codexStore'
 import { CardManager } from '../../shell/cardManager'
 import { registerModule, resetModulesForTests } from '../../shell/modules'
 import { captureSession } from '../../shell/session/save'
 import { parseSession } from '../../shell/session/model'
 import { __setSettingsForTest } from '../../settings/store'
 import type { CardContext } from '../../shell/types'
-import type { ConfirmDialogOptions } from '../../shell/uiStore'
+import { getUi, setUi, type ConfirmDialogOptions } from '../../shell/uiStore'
 
 const tokensCss = readFileSync(resolve(__dirname, '../../tokens.css'), 'utf8')
 
@@ -39,6 +43,7 @@ interface FakeXtermHarness {
   term: TerminalLike
   fitAddon: FitAddonLike
   writes: (string | Uint8Array)[]
+  bufferLines: string[]
   clearedCount: number
   focusedCount: number
   disposed: boolean
@@ -68,6 +73,7 @@ function createFakeTerminalFactory(): {
 
     const harness: FakeXtermHarness = {
       writes: [],
+      bufferLines: [],
       clearedCount: 0,
       focusedCount: 0,
       disposed: false,
@@ -94,6 +100,23 @@ function createFakeTerminalFactory(): {
       },
       get rows() {
         return rows
+      },
+      buffer: {
+        active: {
+          get length() {
+            return harness.bufferLines.length
+          },
+          getLine(y: number) {
+            const text = harness.bufferLines[y]
+            if (text === undefined) return undefined
+            return {
+              isWrapped: false,
+              translateToString(trimRight?: boolean) {
+                return trimRight ? text.replace(/[ \t]+$/g, '') : text
+              },
+            }
+          },
+        },
       },
       options: { theme, fontFamily },
       unicode: { activeVersion: '11' },
@@ -825,5 +848,184 @@ describe('TerminalCard', () => {
       delete document.documentElement.dataset.termTone
       card.dispose()
     }
+  })
+
+  it('wires titlebar soft C1 "Diagnose Recent Error" button, right-click context menu, SSH metadata, and agent.diagnoseTerminal command (Issue #339)', async () => {
+    resetAgentHandoffForTest()
+    resetCodexStoreForTest()
+    resetAntigravityStoreForTest()
+    __setSettingsForTest({ 'agent.defaultTarget': 'codex' })
+    setUi({
+      workspaceRoot: '/ws',
+      sidebarOpen: false,
+      sidebarPanel: 'home',
+      rightSidebarOpen: false,
+      rightSidebarPanel: null,
+      sidebarRailOrder: ['home', 'search', 'sessions', 'git', 'codex', 'antigravity'],
+      rightRailOrder: [],
+      notifications: [],
+      toast: null,
+    })
+
+    const fakeBackend = createFakeBackend()
+    const { factory, instances } = createFakeTerminalFactory()
+    const notify = vi.fn()
+    const insertIntoLastMarkdownCard = vi.fn(() => true)
+    const platform = makePlatform({
+      writeClipboardText: vi.fn(async () => true),
+      readClipboardText: vi.fn(async () => 'cargo check'),
+    })
+
+    const card = new TerminalCard(
+      { platform, notify, insertIntoLastMarkdownCard },
+      { path: null, cwd: '/ws/app/src-tauri' },
+      { backend: fakeBackend.backend, createTerminal: factory },
+    )
+    const host = document.createElement('div')
+    const titleSlot = document.createElement('div')
+    document.body.append(host, titleSlot)
+    card.mount(host)
+    const unmountTitle = card.mountTitleBarActions(titleSlot)
+    await flushMicrotasks()
+
+    // 1. Empty buffer guard: clicking titlebar button notifies gently and does NOT wake Agent.
+    const diagnoseBtn = titleSlot.querySelector(
+      '[data-terminal-action="diagnose-error"]',
+    ) as HTMLButtonElement
+    expect(diagnoseBtn).not.toBeNull()
+    expect(diagnoseBtn.classList.contains('wb-term-diagnose-btn')).toBe(true)
+    diagnoseBtn.click()
+    await flushMicrotasks()
+    expect(notify).toHaveBeenCalledWith('info', expect.any(String))
+    expect(getUi().sidebarOpen).toBe(false)
+
+    // 2. Populated buffer (no selection) -> titlebar button sends cleaned tail + cwd to Codex.
+    instances[0].bufferLines = [
+      '\x1b[31merror[E0599]\x1b[0m: no method named `foo` found',
+      '  --> src/git/mod.rs:48:10',
+      '',
+    ]
+    diagnoseBtn.click()
+    await flushMicrotasks()
+    expect(getUi().sidebarOpen).toBe(true)
+    expect(getUi().sidebarPanel).toBe('codex')
+    expect(getCodexState().composerDraft).toContain('Terminal · zsh · app/src-tauri')
+    expect(getCodexState().composerDraft).toContain('error[E0599]: no method named `foo` found')
+    expect(getCodexState().composerDraft).not.toContain('\x1b[')
+
+    // 3. Context menu with NO selection: copy / insert / diagnose-selection disabled; paste & diagnose-recent enabled.
+    const viewport = host.querySelector('.wb-terminal-viewport') as HTMLElement
+    viewport.dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 90 }),
+    )
+    const menuEmpty = document.body.querySelector('.wb-ftmenu.wb-term-ctx-menu') as HTMLElement
+    expect(menuEmpty).not.toBeNull()
+    expect(
+      (menuEmpty.querySelector('[data-terminal-menu-action="copy"]') as HTMLButtonElement).disabled,
+    ).toBe(true)
+    expect(
+      (
+        menuEmpty.querySelector(
+          '[data-terminal-menu-action="insert-markdown"]',
+        ) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true)
+    expect(
+      (
+        menuEmpty.querySelector(
+          '[data-terminal-menu-action="diagnose-selection"]',
+        ) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true)
+    expect(
+      (menuEmpty.querySelector('[data-terminal-menu-action="paste"]') as HTMLButtonElement)
+        .disabled,
+    ).toBe(false)
+    expect(
+      (
+        menuEmpty.querySelector(
+          '[data-terminal-menu-action="diagnose-recent"]',
+        ) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false)
+
+    // Keyboard navigation & Escape close on menu element.
+    menuEmpty.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    menuEmpty.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(document.body.querySelector('.wb-term-ctx-menu')).toBeNull()
+
+    // 4. Context menu WITH non-empty selection -> "Send to Agent to Troubleshoot" enabled and sends selected snippet.
+    __setSettingsForTest({ 'agent.defaultTarget': 'antigravity' })
+    instances[0].selection = '\x1b[31mpanic: index out of bounds\x1b[0m'
+    viewport.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 160,
+        clientY: 140,
+      }),
+    )
+    const menuSel = document.body.querySelector('.wb-ftmenu.wb-term-ctx-menu') as HTMLElement
+    expect(menuSel).not.toBeNull()
+    const sendSelBtn = menuSel.querySelector(
+      '[data-terminal-menu-action="diagnose-selection"]',
+    ) as HTMLButtonElement
+    expect(sendSelBtn.disabled).toBe(false)
+    sendSelBtn.click()
+    await flushMicrotasks()
+    expect(document.body.querySelector('.wb-term-ctx-menu')).toBeNull()
+    expect(getUi().sidebarPanel).toBe('antigravity')
+    expect(getAntigravityState().composerDraft).toContain('Terminal · zsh · app/src-tauri')
+    expect(getAntigravityState().composerDraft).toContain('panic: index out of bounds')
+    expect(getAntigravityState().composerDraft).not.toContain('error[E0599]')
+
+    // 5. Existing Copy / Insert to Markdown menu actions remain unaffected.
+    viewport.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 100,
+        clientY: 100,
+      }),
+    )
+    const insertBtn = document.body.querySelector(
+      '[data-terminal-menu-action="insert-markdown"]',
+    ) as HTMLButtonElement
+    insertBtn.click()
+    expect(insertIntoLastMarkdownCard).toHaveBeenCalledTimes(1)
+
+    // 6. ADR 0002 command `agent.diagnoseTerminal` runs via terminalCommands() with zero xterm import.
+    const commandsSrc = readFileSync(resolve(__dirname, './commands.ts'), 'utf8')
+    expect(commandsSrc).not.toMatch(/from\s+['"]\.\/card['"]|from\s+['"]@xterm\/xterm['"]/)
+    const { commands } = terminalCommands()
+    const diagnoseCmd = commands.find((c) => c.id === 'agent.diagnoseTerminal')
+    expect(diagnoseCmd).toBeDefined()
+    expect(diagnoseCmd?.scope).toBe('card:terminal')
+    expect(diagnoseCmd?.palette).toBe(true)
+    const spy = vi.spyOn(card, 'diagnoseRecentError')
+    expect(diagnoseCmd?.run({ editor: null, card })).toBe(true)
+    expect(spy).toHaveBeenCalledTimes(1)
+
+    // 7. SSH terminal attaches SSH host metadata instead of local /tmp cwd.
+    const sshCard = new TerminalCard(
+      { platform, notify },
+      { path: null, sshTarget: { kind: 'alias', alias: 'prod-web' } },
+      { backend: fakeBackend.backend, createTerminal: factory },
+    )
+    const sshHost = document.createElement('div')
+    document.body.appendChild(sshHost)
+    sshCard.mount(sshHost)
+    await flushMicrotasks()
+    instances[1].bufferLines = ['nginx: [emerg] bind() to 0.0.0.0:80 failed']
+    expect(await sshCard.diagnoseRecentError()).toBe(true)
+    expect(getAntigravityState().composerDraft).toContain('SSH · prod-web')
+    expect(getAntigravityState().composerDraft).not.toContain('/tmp')
+
+    unmountTitle()
+    card.dispose()
+    sshCard.dispose()
+    resetAgentHandoffForTest()
+    resetCodexStoreForTest()
+    resetAntigravityStoreForTest()
   })
 })

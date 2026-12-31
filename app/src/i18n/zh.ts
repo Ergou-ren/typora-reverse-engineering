@@ -1206,6 +1206,9 @@ const zh = {
   'codex.redetectSub': '再次扫描本机 PATH 与版本管理器目录',
   'codex.detectAndConnect': '检测并连接',
   'codex.connecting': '正在检测并连接…',
+  'codex.autoConnectingTitle': '正在自动连接…',
+  'codex.autoConnectingDesc': '正在探测本机 Codex CLI 并接入当前工作区会话。',
+  'codex.autoConnecting': '正在自动连接 Codex…',
   'codex.detectSub': '自动探测 PATH 中的 codex',
   'codex.needWorkspace': '请先打开一个工作区文件夹',
   'codex.loginInTerminal': '在终端中登录 / 安装',
@@ -1305,6 +1308,11 @@ const zh = {
     '请先在本机安装并登录官方 agy CLI，随后点击重新检测即可零配置连接。',
   'antigravity.empty.connectAction': '检测并连接 agy acp',
   'antigravity.empty.connecting': '正在连接 agy acp…',
+  'antigravity.empty.autoConnectingTitle': '正在自动连接…',
+  'antigravity.empty.autoConnectingDesc': '正在探测本机 agy CLI 并以沙箱模式接入当前工作区。',
+  'antigravity.empty.autoConnecting': '正在自动连接 agy acp…',
+  'antigravity.empty.authRequiredDesc':
+    '本机 agy CLI 尚未登录，请先在内置终端运行 agy login 后重试连接。',
   'antigravity.empty.connectSub': '以 --stdio --sandbox 安全启动本地会话',
   'antigravity.empty.loginAction': '在内置终端登录 (agy login)',
   'antigravity.empty.loginSub': '打开终端并复制 agy login 命令，零凭据存储',
@@ -1367,7 +1375,6 @@ const zh = {
     '{agent} 尚未连接，已保留上下文与提示词到输入框，连接后即可发送',
   'agent.handoff.deferredStreaming': '{agent} 正在回复中，已保留到输入框供下一轮发送',
   'agent.handoff.sendFailed': '发送至 {agent} 失败，已将上下文与提示词保留在输入框中',
-
   // ---- Agent Reply Backflow & Workspace file:line Jump (Issue #341) ----
   'agentBackflow.jumpToFile': '打开并定位到 {target}',
   'agentBackflow.replaceSelection': '替换当前选区',
@@ -1391,6 +1398,61 @@ const zh = {
   'agentBackflow.toast.insertedAtCursor': '已插入到光标处（可按 ⌘Z 撤销）',
   'agentBackflow.toast.createdDoc': '已新建 Markdown 文档',
   'agentBackflow.toast.copied': '已复制到剪贴板',
+
+  // ---- File Tree & Card Titlebar Send-to-Agent Handoff (Issue #337) ----
+  'agent.handoff.noActiveFile': '当前没有可附带给 Agent 的文档或文件卡片',
+  'fileTree.menu.sendToAgent': '发给 Agent',
+  'fileTree.menu.agentAttachDir': '附加目录上下文',
+  'card.menu.ariaLabel': '卡片标题栏菜单',
+  'card.menu.sendToAgent': '发给 Agent',
+  'agent.menu.attachToComposer': '附加到输入框',
+  'agent.menu.summarizeFile': '总结文档要点',
+  'agent.menu.proofreadFile': '校对术语与死链',
+  'agent.menu.targetAntigravity': '指定：Antigravity',
+  'agent.menu.targetCodex': '指定：Codex',
+  'agent.prompt.summarizeFile': '请阅读附带文档，输出结构化的核心要点、关键结论与待确认事项摘要。',
+  'agent.prompt.proofreadFile':
+    '请校对附带文档中的技术术语一致性、失效链接或 Wikilink 死链，并列出具体位置与修改建议。',
+  'cmd.agent.attachActiveFile': 'Agent：附加当前文档到输入框',
+  'cmd.agent.summarizeActiveFile': 'Agent：总结当前文档要点',
+  'cmd.agent.proofreadActiveFile': 'Agent：校对当前文档术语与死链',
+
+  // ---- Git Commit Generation & Split Diff Agent Review (Issue #338) ----
+  'cmd.agent.generateCommitMessage': 'Agent：生成 Git 提交信息',
+  'cmd.agent.reviewActiveDiff': 'Agent：审查当前 Git Diff 变更',
+  'git.agent.generateCommitBtn': '生成提交信息',
+  'git.agent.generateCommitTooltip': '根据暂存区或工作区变更生成规范提交信息',
+  'git.agent.generateCommitEmptyTooltip': '当前没有可生成提交信息的暂存或工作区变更',
+  'git.agent.noChangesForCommit': '当前工作区没有可生成提交信息的更改',
+  'git.agent.commitPrompt':
+    '请根据以上 Git 变更摘要，输出一条简洁规范的 Conventional Commit 提交信息标题（例如 `feat(scope): summary`，首行控制在 72 字符以内，必要时附 2-3 条简短要点），请将提交信息放在代码块中方便一键回填，不要执行 git commit。',
+  'git.agent.fillCommitBtn': '填入 Git 提交框',
+  'git.agent.commitFilled': '已将提交信息填入 Git 提交框，确认后即可提交',
+  'git.menu.reviewWithAgent': '让 Agent 审查本次变更',
+  'git.diff.reviewWithAgent': '让 Agent 审查 Diff',
+  'git.diff.reviewWithAgentTooltip': '携带当前文件与变更 Diff 让首选 Agent 审查潜在回归与错别字',
+  'git.agent.reviewDiffPrompt':
+    '请审查 `{path}`（{scope}）的本次 Git Diff 变更：重点检查潜在回归、边界条件、错误处理以及文档错别字或表述歧义，并按严重程度给出简洁修改建议。',
+  'git.agent.noActiveDiffCard': '请先打开并聚焦一张 Git Diff 卡片',
+
+  // ---- Terminal / SSH Card Agent Error Diagnosis (Issue #339) ----
+  'cmd.agent.diagnoseTerminal': 'Agent：诊断终端最近报错',
+  'terminal.diagnoseRecentError': '诊断最近报错',
+  'terminal.diagnoseRecentErrorTip': '抓取当前选区或最近 40 行终端输出，交由首选 AI Agent 诊断报错',
+  'terminal.diagnoseEmpty': '终端暂无可诊断的输出内容',
+  'terminal.diagnoseEmptySelection': '请先在终端中选中报错或输出片段',
+  'terminal.menu.ariaLabel': '终端右键菜单',
+  'terminal.menu.copy': '复制',
+  'terminal.menu.paste': '粘贴',
+  'terminal.menu.insertMarkdown': '插入到 Markdown',
+  'terminal.menu.sendSelectionToAgent': '发给 Agent 排查',
+  'terminal.menu.diagnoseRecentError': '诊断最近报错',
+  'agent.prompt.diagnoseTerminal':
+    '请诊断上述终端最近输出中的报错原因，定位相关文件与根因，并给出可执行的修复方案。',
+  'agent.prompt.diagnoseTerminalSelection':
+    '请结合上述选中的终端输出与工作目录，排查报错原因并给出具体修复建议。',
+  'agent.prompt.diagnoseSshTerminal':
+    '请结合上述远端 SSH 终端输出，排查报错原因并给出可执行的修复建议。',
 
   // ---- MindMap & Mermaid Agent Handoff (Issue #340) ----
   'mermaid.hover.agentOptimize': '✦ Agent 优化图表',

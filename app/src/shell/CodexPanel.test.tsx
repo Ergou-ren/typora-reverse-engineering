@@ -14,9 +14,10 @@ import {
   seedBrowserMockCodex,
   seedBrowserMockGitRepo,
 } from '../platform/browser'
+import type { CodexConnectionInfo, Platform } from '../platform/types'
 import type { CardManager } from './cardManager'
 import { CodexPanel } from './CodexPanel'
-import { resetCodexStoreForTest } from './codexStore'
+import { getCodexState, resetCodexStoreForTest } from './codexStore'
 import { refreshGitStatus } from './gitStore'
 import { setUi } from './uiStore'
 
@@ -186,13 +187,10 @@ describe('CodexPanel UI — Scheme 1 Swiss Editorial + Empty State C (ADR 0024, 
     })
 
     root = createRoot(host)
-    act(() => {
-      root!.render(<CodexPanel manager={manager} platform={browserPlatform} />)
-    })
-
-    // Connect from Empty State C -> enters Scheme 1 connected stream.
+    // Auto-probe -> auto-connect enters Scheme 1 connected stream directly on mount (Issue #347).
     await act(async () => {
-      host.querySelector<HTMLButtonElement>('[data-testid="codex-connect-btn"]')!.click()
+      root!.render(<CodexPanel manager={manager} platform={browserPlatform} />)
+      await Promise.resolve()
       await Promise.resolve()
     })
     expect(host.querySelector('[data-testid="codex-panel-connected"]')).not.toBeNull()
@@ -331,13 +329,10 @@ describe('CodexPanel UI — Scheme 1 Swiss Editorial + Empty State C (ADR 0024, 
     const { manager } = makeFakeManager()
 
     root = createRoot(host)
-    act(() => {
-      root!.render(<CodexPanel manager={manager} platform={browserPlatform} />)
-    })
-
-    // Connect and start a streaming turn.
+    // Auto-connect on mount and start a streaming turn.
     await act(async () => {
-      host.querySelector<HTMLButtonElement>('[data-testid="codex-connect-btn"]')!.click()
+      root!.render(<CodexPanel manager={manager} platform={browserPlatform} />)
+      await Promise.resolve()
       await Promise.resolve()
     })
     const textarea = host.querySelector<HTMLTextAreaElement>(
@@ -424,12 +419,8 @@ describe('CodexPanel UI — Scheme 1 Swiss Editorial + Empty State C (ADR 0024, 
     const { manager } = makeFakeManager()
 
     root = createRoot(host)
-    act(() => {
-      root!.render(<CodexPanel manager={manager} platform={browserPlatform} />)
-    })
-
     await act(async () => {
-      host.querySelector<HTMLButtonElement>('[data-testid="codex-connect-btn"]')!.click()
+      root!.render(<CodexPanel manager={manager} platform={browserPlatform} />)
       await Promise.resolve()
       await Promise.resolve()
     })
@@ -465,5 +456,116 @@ describe('CodexPanel UI — Scheme 1 Swiss Editorial + Empty State C (ADR 0024, 
     expect(fallbackSelect.value).toBe('')
     expect(fallbackSelect.options).toHaveLength(1)
     expect(fallbackSelect.options[0].textContent).toContain('Codex')
+  })
+
+  it('displays gentle auto-connecting state, avoids error retry loops, and respects manual disconnect vs workspace switch (Issue #347)', async () => {
+    let resolveConnect!: () => void
+    const codexProbe = vi.fn(async () => ({
+      available: true,
+      binaryPath: '/opt/homebrew/bin/codex',
+      version: '0.181.0',
+      error: null,
+      availableInstallers: ['npm' as const],
+    }))
+    const codexConnect = vi.fn(
+      (workspaceRoot: string) =>
+        new Promise<CodexConnectionInfo>((resolve) => {
+          resolveConnect = () =>
+            resolve({
+              connected: true,
+              workspaceRoot,
+              binaryPath: '/opt/homebrew/bin/codex',
+              serverName: 'codex-app-server',
+              serverVersion: '0.181.0',
+            })
+        }),
+    )
+    const mockPlat: Platform = {
+      ...browserPlatform,
+      codexProbe,
+      codexConnect,
+      codexDisconnect: vi.fn(async () => {}),
+      codexThreadList: vi.fn(async () => []),
+      codexModelList: vi.fn(async () => []),
+    }
+    const { manager } = makeFakeManager()
+
+    root = createRoot(host)
+    await act(async () => {
+      root!.render(<CodexPanel manager={manager} platform={mockPlat} />)
+      await Promise.resolve()
+    })
+    expect(host.querySelector('[data-testid="codex-auto-connecting"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="codex-connect-btn"]')).toBeNull()
+
+    await act(async () => {
+      resolveConnect()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(host.querySelector('[data-testid="codex-panel-connected"]')).not.toBeNull()
+    expect(codexConnect).toHaveBeenCalledTimes(1)
+
+    // Manual disconnect sets manualDisconnect = true; unmount + remount stays in Empty State C.
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="codex-disconnect-btn"]')!.click()
+      await Promise.resolve()
+    })
+    expect(getCodexState().manualDisconnect).toBe(true)
+    expect(host.querySelector('[data-testid="codex-panel-empty"]')).not.toBeNull()
+
+    await act(async () => {
+      root!.unmount()
+      root = createRoot(host)
+      root.render(<CodexPanel manager={manager} platform={mockPlat} />)
+      await Promise.resolve()
+    })
+    expect(codexConnect).toHaveBeenCalledTimes(1)
+    expect(host.querySelector('[data-testid="codex-panel-empty"]')).not.toBeNull()
+
+    // Switching workspace resets flags and auto-connects the new workspace.
+    codexConnect.mockImplementation(async (workspaceRoot: string) => ({
+      connected: true,
+      workspaceRoot,
+      binaryPath: '/opt/homebrew/bin/codex',
+      serverName: 'codex-app-server',
+      serverVersion: '0.181.0',
+    }))
+    await act(async () => {
+      setUi({ workspaceRoot: '/ws-b' })
+      await Promise.resolve()
+    })
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(codexConnect).toHaveBeenCalledTimes(2)
+    expect(codexConnect).toHaveBeenLastCalledWith('/ws-b')
+    expect(host.querySelector('[data-testid="codex-panel-connected"]')).not.toBeNull()
+
+    // Connection failure attempts only once; unmount + remount does not loop.
+    resetCodexStoreForTest()
+    setUi({ workspaceRoot: '/ws-err' })
+    const errConnect = vi.fn(async () => {
+      throw new Error('Authentication required — run codex login')
+    })
+    const errPlat: Platform = { ...mockPlat, codexConnect: errConnect }
+    await act(async () => {
+      root!.unmount()
+      root = createRoot(host)
+      root.render(<CodexPanel manager={manager} platform={errPlat} />)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(errConnect).toHaveBeenCalledTimes(1)
+    expect(host.querySelector('.wb-codex-empty-error')?.textContent).toContain('codex login')
+
+    await act(async () => {
+      root!.unmount()
+      root = createRoot(host)
+      root.render(<CodexPanel manager={manager} platform={errPlat} />)
+      await Promise.resolve()
+    })
+    expect(errConnect).toHaveBeenCalledTimes(1)
   })
 })

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   browserPlatform,
   clearBrowserMockCodex,
@@ -6,7 +6,9 @@ import {
   getBrowserMockCodexCalls,
   seedBrowserMockCodex,
 } from '../platform/browser'
+import type { Platform } from '../platform/types'
 import {
+  autoConnectCodex,
   cancelCodexInstall,
   connectCodex,
   createCodexThread,
@@ -18,6 +20,7 @@ import {
   probeCodex,
   resetCodexStoreForTest,
   respondCodexApproval,
+  selectCodexThread,
   sendCodexTurn,
 } from './codexStore'
 
@@ -322,5 +325,170 @@ describe('codexStore (ADR 0024, Issue #324)', () => {
 
     await sendCodexTurn('/ws-m', 'Follow ~/.codex/config.toml', [], browserPlatform)
     expect(sentModels).toEqual(['gpt-5.3-codex', undefined])
+  })
+
+  it('auto-connects once per workspace, guards against error/missing CLI loops, respects manualDisconnect, and resets on workspace change (Issue #347)', async () => {
+    const codexProbe = vi.fn(async () => ({
+      available: true,
+      binaryPath: '/opt/homebrew/bin/codex',
+      version: '0.181.0',
+      error: null,
+      availableInstallers: ['npm' as const],
+    }))
+    const codexConnect = vi.fn(async (workspaceRoot: string) => ({
+      connected: true,
+      workspaceRoot,
+      binaryPath: '/opt/homebrew/bin/codex',
+      serverName: 'codex-app-server',
+      serverVersion: '0.181.0',
+    }))
+    const codexDisconnect = vi.fn(async () => {})
+    const mockPlat: Platform = {
+      ...browserPlatform,
+      codexProbe,
+      codexConnect,
+      codexDisconnect,
+      codexThreadList: vi.fn(async () => []),
+      codexModelList: vi.fn(async () => []),
+    }
+
+    // 1. Happy path: single probe -> single connect.
+    expect(await autoConnectCodex('/ws-1', mockPlat)).toBe(true)
+    expect(codexProbe).toHaveBeenCalledTimes(1)
+    expect(codexConnect).toHaveBeenCalledTimes(1)
+    expect(getCodexState().status).toBe('connected')
+    expect(getCodexState().autoConnectAttemptedRoot).toBe('/ws-1')
+    expect(getCodexState().autoConnecting).toBe(false)
+
+    // Manual disconnect sets manualDisconnect = true -> autoConnect refuses to reconnect.
+    await disconnectCodex(mockPlat)
+    expect(getCodexState().manualDisconnect).toBe(true)
+    expect(await autoConnectCodex('/ws-1', mockPlat)).toBe(false)
+    expect(codexConnect).toHaveBeenCalledTimes(1)
+
+    // Workspace change resets manualDisconnect & autoConnectAttemptedRoot -> new workspace auto-connects.
+    await onCodexWorkspaceChange('/ws-2', mockPlat)
+    expect(getCodexState().manualDisconnect).toBe(false)
+    expect(getCodexState().autoConnectAttemptedRoot).toBeNull()
+    expect(await autoConnectCodex('/ws-2', mockPlat)).toBe(true)
+    expect(codexConnect).toHaveBeenCalledTimes(2)
+    expect(codexConnect).toHaveBeenLastCalledWith('/ws-2')
+
+    // 2. Connect error (e.g. auth required) attempts at most once for same workspace root.
+    resetCodexStoreForTest()
+    const errConnect = vi.fn(async () => {
+      throw new Error('Authentication required: run codex login')
+    })
+    const errPlat: Platform = { ...mockPlat, codexConnect: errConnect }
+    expect(await autoConnectCodex('/ws-err', errPlat)).toBe(false)
+    expect(getCodexState().status).toBe('error')
+    expect(getCodexState().error).toContain('codex login')
+    expect(getCodexState().autoConnectAttemptedRoot).toBe('/ws-err')
+    // Second call on same root MUST NOT retry.
+    expect(await autoConnectCodex('/ws-err', errPlat)).toBe(false)
+    expect(errConnect).toHaveBeenCalledTimes(1)
+
+    // 3. CLI not installed -> never invokes codexConnect.
+    resetCodexStoreForTest()
+    const missingConnect = vi.fn(async () => ({
+      connected: true,
+      workspaceRoot: '/ws-missing',
+      binaryPath: '/opt/homebrew/bin/codex',
+      serverName: 'codex-app-server',
+      serverVersion: '0.181.0',
+    }))
+    const missingPlat: Platform = {
+      ...mockPlat,
+      codexProbe: vi.fn(async () => ({
+        available: false,
+        binaryPath: null,
+        version: null,
+        error: null,
+        availableInstallers: ['npm' as const],
+      })),
+      codexConnect: missingConnect,
+    }
+    expect(await autoConnectCodex('/ws-missing', missingPlat)).toBe(false)
+    expect(missingConnect).not.toHaveBeenCalled()
+    expect(getCodexState().status).toBe('disconnected')
+    expect(getCodexState().autoConnectAttemptedRoot).toBe('/ws-missing')
+  })
+
+  it('switches historical threads cleanly and recovers without getting stuck on thread not found (Issue #350)', async () => {
+    seedBrowserMockCodex({
+      available: true,
+      binaryPath: '/opt/homebrew/bin/codex',
+      version: '0.182.0',
+      threads: [
+        {
+          id: 'thr-valid',
+          title: 'Valid history',
+          createdAt: '2026-12-31T09:00:00Z',
+          updatedAt: null,
+          cwd: '/ws-h',
+        },
+        {
+          id: 'thr-deleted',
+          title: 'Deleted on disk',
+          createdAt: '2026-12-31T08:00:00Z',
+          updatedAt: null,
+          cwd: '/ws-h',
+        },
+      ],
+    })
+
+    expect(await connectCodex('/ws-h', browserPlatform)).toBe(true)
+    expect(getCodexState().activeThreadId).toBe('thr-valid')
+
+    // 1. Switch to second historical thread and simulate backend returning `thread not found`.
+    selectCodexThread('thr-deleted')
+    expect(getCodexState().activeThreadId).toBe('thr-deleted')
+
+    const failingPlat: Platform = {
+      ...browserPlatform,
+      codexTurnStart: vi.fn(async (threadId, input, contextFiles, model, approvalPolicy) => {
+        if (threadId === 'thr-deleted') {
+          throw new Error('thread not found: thr-deleted')
+        }
+        return browserPlatform.codexTurnStart(threadId, input, contextFiles, model, approvalPolicy)
+      }),
+    }
+
+    const okFirst = await sendCodexTurn(
+      '/ws-h',
+      'Resume old thread',
+      [{ path: 'docs/spec.md', startLine: 1, endLine: 5 }],
+      failingPlat,
+    )
+    expect(okFirst).toBe(false)
+
+    // Store must never remain stuck in streaming or pinned to the dead thread; draft/contexts preserved.
+    const afterErr = getCodexState()
+    expect(afterErr.activeTurnId).toBeNull()
+    expect(afterErr.activeThreadId).toBeNull()
+    expect(afterErr.threads.map((t) => t.id)).toEqual(['thr-valid'])
+    expect(afterErr.turnsByThread['thr-deleted']).toBeUndefined()
+    expect(afterErr.composerDraft).toBe('Resume old thread')
+    expect(afterErr.composerContexts).toEqual([{ path: 'docs/spec.md', startLine: 1, endLine: 5 }])
+    expect(afterErr.error).toContain('thread not found')
+
+    // 2. Sending again seamlessly opens a fresh thread and succeeds.
+    const okRetry = await sendCodexTurn(
+      '/ws-h',
+      afterErr.composerDraft,
+      afterErr.composerContexts,
+      failingPlat,
+    )
+    expect(okRetry).toBe(true)
+    const recovered = getCodexState()
+    expect(recovered.activeThreadId).toBeTruthy()
+    expect(recovered.activeThreadId).not.toBe('thr-deleted')
+    expect(recovered.error).toBeNull()
+
+    // 3. Switching back to a valid historical thread clears any residual error and sends cleanly.
+    selectCodexThread('thr-valid')
+    expect(getCodexState().activeThreadId).toBe('thr-valid')
+    expect(getCodexState().error).toBeNull()
+    expect(await sendCodexTurn('/ws-h', 'Continue valid history', [], failingPlat)).toBe(true)
   })
 })

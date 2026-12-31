@@ -405,11 +405,8 @@ describe('Dual-panel Backflow Integration — AntigravityPanel & CodexPanel (Iss
       await act(async () => {
         root!.render(<AntigravityPanel controller={controller} manager={manager} plat={plat} />)
       })
-      await act(async () => {
-        host.querySelector<HTMLButtonElement>('[data-testid="agy-connect-btn"]')!.click()
-      })
 
-      // Start a turn so assistant message streams.
+      // Start a turn so assistant message streams (panel auto-connected on mount, Issue #347).
       const textarea = host.querySelector<HTMLTextAreaElement>('[data-testid="agy-prompt-input"]')!
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
       act(() => {
@@ -587,14 +584,11 @@ describe('Dual-panel Backflow Integration — AntigravityPanel & CodexPanel (Iss
       root = createRoot(host)
       await act(async () => {
         root!.render(<CodexPanel manager={manager} platform={plat} />)
-      })
-
-      await act(async () => {
-        host.querySelector<HTMLButtonElement>('[data-testid="codex-connect-btn"]')!.click()
+        await Promise.resolve()
         await Promise.resolve()
       })
 
-      // Send a prompt so a turn starts.
+      // Send a prompt so a turn starts (panel auto-connected on mount, Issue #347).
       const textarea = host.querySelector<HTMLTextAreaElement>(
         '[data-testid="codex-composer-input"]',
       )!
