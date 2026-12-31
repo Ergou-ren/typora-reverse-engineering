@@ -8,7 +8,7 @@ import type { CardManager } from './cardManager'
 import { shelfSwitcherApi } from './shelf/switcherApi'
 import type { CardInstance } from './types'
 import { isMarkdownCard } from './markdownGuard'
-import { getUi, notify, setUi, type NotifyFn } from './uiStore'
+import { getUi, notify, setUi, toggleRightSidebar, type NotifyFn } from './uiStore'
 
 function registerSharedFindCommands(): void {
   registerCommand({
@@ -60,6 +60,7 @@ export interface ShellCommandHooks {
   openFolder?: () => void
   runBench?: () => void
   toggleSidebar?: () => void
+  toggleRightSidebar?: () => void
   toggleFocusMode?: () => void
   togglePalette?: () => void
   focusSearch?: () => void
@@ -282,6 +283,19 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
     scope: 'global',
     run: () => {
       hooks.toggleSidebar?.()
+      return true
+    },
+  })
+  registerCommand({
+    id: 'view.toggleRightSidebar',
+    title: 'Toggle Right Sidebar',
+    titleKey: 'cmd.view.toggleRightSidebar',
+    palette: true,
+    keywords: ['youce', 'cebianlan', 'right', 'sidebar', 'dock'],
+    scope: 'global',
+    run: () => {
+      if (hooks.toggleRightSidebar) hooks.toggleRightSidebar()
+      else toggleRightSidebar()
       return true
     },
   })
