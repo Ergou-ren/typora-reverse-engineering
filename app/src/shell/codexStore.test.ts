@@ -258,4 +258,69 @@ describe('codexStore (ADR 0024, Issue #324)', () => {
     expect(getBrowserMockCodexCalls().cancelInstallCount).toBe(1)
     expect(getCodexState().installing).toBe(false)
   })
+
+  it('fetches dynamic model/list on connect, selects isDefault model, and omits model on fallback', async () => {
+    const sentModels: Array<string | undefined> = []
+    seedBrowserMockCodex({
+      available: true,
+      binaryPath: '/opt/homebrew/bin/codex',
+      version: '0.181.0',
+      models: [
+        { id: 'o3', displayName: 'o3', description: null, isDefault: false },
+        {
+          id: 'gpt-5.3-codex',
+          displayName: 'GPT-5.3 Codex',
+          description: 'Default coding model',
+          isDefault: true,
+        },
+      ],
+      threads: [
+        {
+          id: 'thr-m',
+          title: 'Models test',
+          createdAt: '2026-12-31T10:00:00Z',
+          updatedAt: null,
+          cwd: '/ws-m',
+        },
+      ],
+      onTurnStart: ({ model }) => {
+        sentModels.push(model)
+      },
+    })
+
+    expect(await connectCodex('/ws-m', browserPlatform)).toBe(true)
+    expect(getCodexState().models.map((m) => m.id)).toEqual(['o3', 'gpt-5.3-codex'])
+    expect(getCodexState().model).toBe('gpt-5.3-codex')
+
+    await sendCodexTurn('/ws-m', 'Use default dynamic model', [], browserPlatform)
+    expect(sentModels).toEqual(['gpt-5.3-codex'])
+
+    // Fallback: when server returns empty model list, model stays empty so Codex config default applies.
+    await disconnectCodex(browserPlatform)
+    seedBrowserMockCodex({
+      available: true,
+      binaryPath: '/opt/homebrew/bin/codex',
+      version: '0.170.0',
+      models: [],
+      threads: [
+        {
+          id: 'thr-fallback',
+          title: 'Fallback',
+          createdAt: '2026-12-31T10:00:00Z',
+          updatedAt: null,
+          cwd: '/ws-m',
+        },
+      ],
+      onTurnStart: ({ model }) => {
+        sentModels.push(model)
+      },
+    })
+
+    expect(await connectCodex('/ws-m', browserPlatform)).toBe(true)
+    expect(getCodexState().models).toEqual([])
+    expect(getCodexState().model).toBe('')
+
+    await sendCodexTurn('/ws-m', 'Follow ~/.codex/config.toml', [], browserPlatform)
+    expect(sentModels).toEqual(['gpt-5.3-codex', undefined])
+  })
 })

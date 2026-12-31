@@ -29,7 +29,7 @@
 
 ### 2.3 双向 JSON-RPC 2.0 协议与前后端契约
 
-- Rust 侧暴露 10 条 Tauri 命令：`codex_probe`、`codex_install`、`codex_cancel_install`、`codex_connect`、`codex_disconnect`、`codex_thread_list`、`codex_thread_start`、`codex_turn_start`、`codex_turn_interrupt`、`codex_respond_approval`，并通过结构化事件 `codex-event` 推送流式助手文本增量、工具/思考状态、变更文件摘要、审批请求、回合完成、安装日志/结束与错误。
+- Rust 侧暴露 11 条 Tauri 命令：`codex_probe`、`codex_install`、`codex_cancel_install`、`codex_connect`、`codex_disconnect`、`codex_model_list`、`codex_thread_list`、`codex_thread_start`、`codex_turn_start`、`codex_turn_interrupt`、`codex_respond_approval`，并通过结构化事件 `codex-event` 推送流式助手文本增量、工具/思考状态、变更文件摘要、审批请求、回合完成、安装日志/结束与错误。模型选择器严格动态拉取 `model/list` 返回的当前账号可用模型（不硬编码静态模型表），旧版降级时留空沿用 `~/.codex/config.toml` 默认模型。
 - 所有 Codex 能力严格经 `app/src/platform/`（`types.ts`、`tauri.ts`、`browser.ts`）抽象，业务代码严禁直接导入 `@tauri-apps/*`；`browser.ts` 提供完整内存 Mock 以支撑前端 Vitest 单测与浏览器预览；Rust 侧通过内存管道 Mock Transport 对 JSON-RPC 帧编解码、请求-响应匹配、审批路由与授权边界做 100% 离线单测，CI 无需安装 `codex` CLI。
 
 ### 2.4 前端视觉与编辑器性能隔离

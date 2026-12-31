@@ -41,7 +41,6 @@ import { CodexMarkdown } from './codexMarkdown'
 import {
   CODEX_APPROVAL_POLICIES,
   CODEX_INSTALL_COMMANDS,
-  CODEX_MODELS,
   cancelCodexInstall,
   connectCodex,
   createCodexThread,
@@ -833,15 +832,20 @@ export function CodexPanel(props: {
             <div className="wb-codex-composer-controls">
               <select
                 className="wb-codex-select"
+                data-testid="codex-model-select"
                 aria-label={t('codex.modelLabel')}
                 value={codex.model}
                 onChange={(e) => setCodexModel(e.target.value)}
               >
-                {CODEX_MODELS.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
+                {codex.models.length > 0 ? (
+                  codex.models.map((m) => (
+                    <option key={m.id} value={m.id} title={m.description ?? undefined}>
+                      {m.displayName || m.id}
+                    </option>
+                  ))
+                ) : (
+                  <option value="">{t('codex.modelDefault')}</option>
+                )}
               </select>
               <select
                 className="wb-codex-select"

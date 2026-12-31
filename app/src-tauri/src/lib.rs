@@ -1296,6 +1296,7 @@ pub fn run() {
             codex::codex_cancel_install,
             codex::codex_connect,
             codex::codex_disconnect,
+            codex::codex_model_list,
             codex::codex_thread_list,
             codex::codex_thread_start,
             codex::codex_turn_start,

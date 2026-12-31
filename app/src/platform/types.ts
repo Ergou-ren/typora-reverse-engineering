@@ -364,6 +364,8 @@ export interface Platform {
   codexConnect(workspaceRoot: string): Promise<CodexConnectionInfo>
   /** Cleanly disconnects and reaps the active `codex app-server` child process (ADR 0024). */
   codexDisconnect(): Promise<void>
+  /** Lists available models reported by the connected `codex app-server` (`model/list`, ADR 0024). */
+  codexModelList(): Promise<CodexModelInfo[]>
   /** Lists Codex threads scoped to the granted workspace root (ADR 0024). */
   codexThreadList(workspaceRoot: string): Promise<CodexThreadSummary[]>
   /** Starts a new Codex thread scoped to the granted workspace root (ADR 0024). */
@@ -1003,6 +1005,13 @@ export interface CodexThreadSummary {
   createdAt: string | null
   updatedAt: string | null
   cwd: string | null
+}
+
+export interface CodexModelInfo {
+  id: string
+  displayName: string
+  description: string | null
+  isDefault: boolean
 }
 
 export interface CodexContextFile {

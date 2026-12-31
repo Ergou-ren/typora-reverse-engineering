@@ -10,6 +10,7 @@ import type {
   CodexEvent,
   CodexInstallMethod,
   CodexInstallStarted,
+  CodexModelInfo,
   CodexProbeResult,
   CodexThreadSummary,
   EpubBookMeta,
@@ -72,6 +73,7 @@ interface BrowserMockCodexState {
   availableInstallers: CodexInstallMethod[]
   connected: boolean
   workspaceRoot: string | null
+  models: CodexModelInfo[]
   threads: CodexThreadSummary[]
   nextThreadSeq: number
   nextTurnSeq: number
@@ -99,6 +101,7 @@ const browserMockCodex: BrowserMockCodexState = {
   availableInstallers: [],
   connected: false,
   workspaceRoot: null,
+  models: [],
   threads: [],
   nextThreadSeq: 1,
   nextTurnSeq: 1,
@@ -111,6 +114,9 @@ const browserMockCodex: BrowserMockCodexState = {
 /** Test helper: configures in-memory Codex mock state for `browserPlatform`. */
 export function seedBrowserMockCodex(patch: Partial<BrowserMockCodexState>): void {
   Object.assign(browserMockCodex, patch)
+  if (patch.models) {
+    browserMockCodex.models = patch.models.map((m) => ({ ...m }))
+  }
   if (patch.threads) {
     browserMockCodex.threads = patch.threads.map((t) => ({ ...t }))
   }
@@ -148,6 +154,7 @@ export function clearBrowserMockCodex(): void {
   browserMockCodex.availableInstallers = []
   browserMockCodex.connected = false
   browserMockCodex.workspaceRoot = null
+  browserMockCodex.models = []
   browserMockCodex.threads = []
   browserMockCodex.nextThreadSeq = 1
   browserMockCodex.nextTurnSeq = 1
@@ -1602,6 +1609,10 @@ export const browserPlatform: Platform = {
       serverVersion: null,
       reason: 'disconnected',
     })
+  },
+  codexModelList: async () => {
+    if (!browserMockCodex.connected) throw new Error('codex app-server is not connected')
+    return browserMockCodex.models.map((m) => ({ ...m }))
   },
   codexThreadList: async () => {
     if (!browserMockCodex.connected) throw new Error('codex app-server is not connected')

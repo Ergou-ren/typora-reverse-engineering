@@ -982,6 +982,19 @@ describe('tauriPlatform terminal PTY bridge (ADR 0010)', () => {
     await tauriPlatform.codexConnect('/ws')
     expect(harness.invokeMock).toHaveBeenLastCalledWith('codex_connect', { workspaceRoot: '/ws' })
 
+    harness.invokeMock.mockResolvedValueOnce([
+      {
+        id: 'gpt-5.3-codex',
+        displayName: 'GPT-5.3 Codex',
+        description: 'Default coding model',
+        isDefault: true,
+      },
+    ])
+    const models = await tauriPlatform.codexModelList()
+    expect(models).toHaveLength(1)
+    expect(models[0].id).toBe('gpt-5.3-codex')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('codex_model_list')
+
     harness.invokeMock.mockResolvedValueOnce([])
     await tauriPlatform.codexThreadList('/ws')
     expect(harness.invokeMock).toHaveBeenLastCalledWith('codex_thread_list', {

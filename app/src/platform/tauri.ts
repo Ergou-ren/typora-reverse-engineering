@@ -50,6 +50,7 @@ import type {
   CodexProbeResult,
   CodexInstallStarted,
   CodexConnectionInfo,
+  CodexModelInfo,
   CodexThreadSummary,
   CodexTurnStartResult,
   CodexEvent,
@@ -563,6 +564,7 @@ export const tauriPlatform: Platform = {
   codexCancelInstall: () => invoke<void>('codex_cancel_install'),
   codexConnect: (workspaceRoot) => invoke<CodexConnectionInfo>('codex_connect', { workspaceRoot }),
   codexDisconnect: () => invoke<void>('codex_disconnect'),
+  codexModelList: () => invoke<CodexModelInfo[]>('codex_model_list'),
   codexThreadList: (workspaceRoot) =>
     invoke<CodexThreadSummary[]>('codex_thread_list', { workspaceRoot }),
   codexThreadStart: (workspaceRoot) =>

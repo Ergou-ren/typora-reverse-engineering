@@ -1215,6 +1215,7 @@ const zh = {
   'codex.removeChip': '移除引用',
   'codex.placeholder': '向 Codex 提问或让它编辑当前工作区…',
   'codex.modelLabel': '选择模型',
+  'codex.modelDefault': '默认（跟随 Codex 配置）',
   'codex.policyLabel': '审批策略',
   'codex.policyOnRequest': '审批模式',
   'codex.policyUntrusted': '严格审批',

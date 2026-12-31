@@ -9,6 +9,7 @@ import type {
   CodexContextFile,
   CodexEvent,
   CodexInstallMethod,
+  CodexModelInfo,
   CodexProbeResult,
   CodexThreadSummary,
   Platform,
@@ -60,6 +61,7 @@ export interface CodexState {
   activeThreadId: string | null
   turnsByThread: Record<string, CodexTurnEntry[]>
   activeTurnId: string | null
+  models: CodexModelInfo[]
   model: string
   approvalPolicy: CodexApprovalPolicy
   pendingApprovalCount: number
@@ -71,7 +73,6 @@ export interface CodexState {
   installSucceeded: boolean
 }
 
-export const CODEX_MODELS = ['gpt-5-codex', 'gpt-5.4', 'o4-mini'] as const
 export const CODEX_APPROVAL_POLICIES: readonly CodexApprovalPolicy[] = [
   'on-request',
   'untrusted',
@@ -100,7 +101,8 @@ function initialState(): CodexState {
     activeThreadId: null,
     turnsByThread: {},
     activeTurnId: null,
-    model: 'gpt-5-codex',
+    models: [],
+    model: '',
     approvalPolicy: 'on-request',
     pendingApprovalCount: 0,
     installing: false,
@@ -588,11 +590,18 @@ export async function connectCodex(
       return false
     }
     const info = await p.codexConnect(workspaceRoot)
-    const threads = await p.codexThreadList(workspaceRoot).catch(() => [] as CodexThreadSummary[])
+    const [threads, models] = await Promise.all([
+      p.codexThreadList(workspaceRoot).catch(() => [] as CodexThreadSummary[]),
+      p.codexModelList().catch(() => [] as CodexModelInfo[]),
+    ])
     const activeThreadId =
       state.activeThreadId && threads.some((t) => t.id === state.activeThreadId)
         ? state.activeThreadId
         : (threads[0]?.id ?? null)
+    const selectedModel =
+      state.model && models.some((m) => m.id === state.model)
+        ? state.model
+        : (models.find((m) => m.isDefault)?.id ?? models[0]?.id ?? '')
 
     setState({
       ...state,
@@ -604,6 +613,8 @@ export async function connectCodex(
       error: null,
       threads,
       activeThreadId,
+      models,
+      model: selectedModel,
     })
     return true
   } catch (err) {
@@ -631,6 +642,8 @@ export async function disconnectCodex(p: Platform = defaultPlatform): Promise<vo
     status: 'disconnected',
     serverVersion: null,
     activeTurnId: null,
+    models: [],
+    model: '',
     error: null,
   })
 }
@@ -753,7 +766,7 @@ export async function sendCodexTurn(
       threadId,
       trimmed,
       contextFiles,
-      state.model,
+      state.model || undefined,
       state.approvalPolicy,
     )
     const turns = state.turnsByThread[threadId] ?? []

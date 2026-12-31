@@ -1241,6 +1241,7 @@ const en: typeof zh = {
   'codex.removeChip': 'Remove context',
   'codex.placeholder': 'Ask Codex or let it edit the current workspace…',
   'codex.modelLabel': 'Select model',
+  'codex.modelDefault': 'Default (Codex config)',
   'codex.policyLabel': 'Approval policy',
   'codex.policyOnRequest': 'On Request',
   'codex.policyUntrusted': 'Strict',

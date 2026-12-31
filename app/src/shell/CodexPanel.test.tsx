@@ -404,4 +404,66 @@ describe('CodexPanel UI — Scheme 1 Swiss Editorial + Empty State C (ADR 0024, 
     expect(host.querySelector('[data-testid="codex-stop-btn"]')).toBeNull()
     expect(host.querySelector('[data-testid="codex-send-btn"]')).not.toBeNull()
   })
+
+  it('renders dynamic server-provided models with isDefault selected and clean fallback when empty', async () => {
+    seedBrowserMockCodex({
+      available: true,
+      binaryPath: '/opt/homebrew/bin/codex',
+      version: '0.181.0',
+      models: [
+        { id: 'o4-mini', displayName: 'o4-mini', description: null, isDefault: false },
+        {
+          id: 'gpt-5.3-codex',
+          displayName: 'GPT-5.3 Codex',
+          description: 'Recommended coding model',
+          isDefault: true,
+        },
+      ],
+      threads: [],
+    })
+    const { manager } = makeFakeManager()
+
+    root = createRoot(host)
+    act(() => {
+      root!.render(<CodexPanel manager={manager} platform={browserPlatform} />)
+    })
+
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="codex-connect-btn"]')!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const select = host.querySelector<HTMLSelectElement>('[data-testid="codex-model-select"]')!
+    expect(select).not.toBeNull()
+    expect(select.value).toBe('gpt-5.3-codex')
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+      'o4-mini',
+      'GPT-5.3 Codex',
+    ])
+
+    // Disconnect and reconnect against a server returning no models -> shows default config option.
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="codex-disconnect-btn"]')!.click()
+      await Promise.resolve()
+    })
+    seedBrowserMockCodex({
+      available: true,
+      binaryPath: '/opt/homebrew/bin/codex',
+      version: '0.170.0',
+      models: [],
+      threads: [],
+    })
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="codex-connect-btn"]')!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    const fallbackSelect = host.querySelector<HTMLSelectElement>(
+      '[data-testid="codex-model-select"]',
+    )!
+    expect(fallbackSelect.value).toBe('')
+    expect(fallbackSelect.options).toHaveLength(1)
+    expect(fallbackSelect.options[0].textContent).toContain('Codex')
+  })
 })

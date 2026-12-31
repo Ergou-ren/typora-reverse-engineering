@@ -76,6 +76,15 @@ pub struct CodexThreadSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct CodexModelInfo {
+    pub id: String,
+    pub display_name: String,
+    pub description: Option<String>,
+    pub is_default: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct CodexContextFile {
     pub path: String,
     pub start_line: Option<u32>,
@@ -1927,6 +1936,16 @@ impl CodexManager {
         Ok(info)
     }
 
+    fn model_list(&self) -> Result<Vec<CodexModelInfo>, String> {
+        let session = self.current_session()?;
+        match session.call_method("model/list", json!({ "includeHidden": false }), RPC_TIMEOUT) {
+            Ok(val) => Ok(parse_model_list(&val)),
+            // Older codex versions may not expose `model/list`; degrade gracefully to empty list
+            // so the UI falls back to Codex's own ~/.codex/config.toml default model.
+            Err(_) => Ok(Vec::new()),
+        }
+    }
+
     fn thread_list(
         &self,
         grants: &Grants,
@@ -2053,6 +2072,69 @@ impl Drop for CodexManager {
     }
 }
 
+/// Parses `model/list` JSON-RPC results across codex app-server versions:
+/// accepts `result.data`, `result.models`, or a top-level array; filters out
+/// `hidden: true` entries; preserves order and deduplicates by model identifier.
+fn parse_model_list(val: &Value) -> Vec<CodexModelInfo> {
+    let arr = val
+        .get("data")
+        .or_else(|| val.get("models"))
+        .or_else(|| val.as_array().map(|_| val))
+        .and_then(|v| v.as_array());
+    let Some(items) = arr else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for item in items {
+        if let Some(raw_id) = item.as_str() {
+            let trimmed = raw_id.trim();
+            if !trimmed.is_empty() && seen.insert(trimmed.to_string()) {
+                out.push(CodexModelInfo {
+                    id: trimmed.to_string(),
+                    display_name: trimmed.to_string(),
+                    description: None,
+                    is_default: false,
+                });
+            }
+            continue;
+        }
+        if item.get("hidden").and_then(|v| v.as_bool()) == Some(true) {
+            continue;
+        }
+        let Some(id) = str_field(item, &["model", "id"])
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        if !seen.insert(id.to_string()) {
+            continue;
+        }
+        let display_name = str_field(item, &["displayName", "display_name", "name"])
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(id)
+            .to_string();
+        let description = str_field(item, &["description"])
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let is_default = item
+            .get("isDefault")
+            .or_else(|| item.get("is_default"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        out.push(CodexModelInfo {
+            id: id.to_string(),
+            display_name,
+            description,
+            is_default,
+        });
+    }
+    out
+}
+
 fn app_event_sink(app: AppHandle) -> EventSink {
     Arc::new(move |ev: CodexEvent| {
         let _ = app.emit(CODEX_EVENT_NAME, ev);
@@ -2114,6 +2196,16 @@ pub async fn codex_disconnect(manager: State<'_, Arc<CodexManager>>) -> Result<(
     })
     .await
     .map_err(|e| format!("codex disconnect task failed: {e}"))
+}
+
+#[tauri::command]
+pub async fn codex_model_list(
+    manager: State<'_, Arc<CodexManager>>,
+) -> Result<Vec<CodexModelInfo>, String> {
+    let mgr = Arc::clone(&*manager);
+    tauri::async_runtime::spawn_blocking(move || mgr.model_list())
+        .await
+        .map_err(|e| format!("codex model list task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -3024,5 +3116,160 @@ mod tests {
         assert!(saw_cancelled, "expected InstallFinished(cancelled=true)");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn model_list_parses_data_models_default_hidden_and_degrades_gracefully() {
+        // 1. Official `result.data` shape with `model`, `displayName`, `isDefault`, and `hidden`.
+        let parsed_data = parse_model_list(&json!({
+            "data": [
+                {
+                    "id": "gpt-5.3-codex",
+                    "model": "gpt-5.3-codex",
+                    "displayName": "GPT-5.3 Codex",
+                    "description": "Latest agentic coding model",
+                    "isDefault": true,
+                    "hidden": false
+                },
+                {
+                    "id": "internal-hidden",
+                    "model": "internal-hidden",
+                    "displayName": "Internal Hidden",
+                    "hidden": true
+                },
+                {
+                    "id": "gpt-5.4",
+                    "displayName": "GPT-5.4",
+                    "isDefault": false
+                },
+                {
+                    "id": "gpt-5.3-codex",
+                    "displayName": "Duplicate should be ignored"
+                }
+            ]
+        }));
+        assert_eq!(parsed_data.len(), 2);
+        assert_eq!(parsed_data[0].id, "gpt-5.3-codex");
+        assert_eq!(parsed_data[0].display_name, "GPT-5.3 Codex");
+        assert_eq!(
+            parsed_data[0].description.as_deref(),
+            Some("Latest agentic coding model")
+        );
+        assert!(parsed_data[0].is_default);
+        assert_eq!(parsed_data[1].id, "gpt-5.4");
+        assert!(!parsed_data[1].is_default);
+
+        // 2. Alternate `result.models` shape with snake_case `is_default` and `name`.
+        let parsed_models = parse_model_list(&json!({
+            "models": [
+                { "id": "o3", "name": "o3 Reasoning", "is_default": true }
+            ]
+        }));
+        assert_eq!(parsed_models.len(), 1);
+        assert_eq!(parsed_models[0].id, "o3");
+        assert_eq!(parsed_models[0].display_name, "o3 Reasoning");
+        assert!(parsed_models[0].is_default);
+
+        // 3. Live mock transport: verifies `model/list` RPC, graceful degradation on unsupported
+        // RPC error (-32601), and omitting `model` on `turn/start` when None/empty.
+        let ws = tmpdir("codex-models-ws");
+        let (c2s_w, c2s_r) = mem_pipe();
+        let (mut s2c_w, s2c_r) = mem_pipe();
+        let fail_models = Arc::new(AtomicBool::new(false));
+        let fail_models_srv = Arc::clone(&fail_models);
+        let saw_turn_without_model = Arc::new(AtomicBool::new(false));
+        let saw_turn_without_model_srv = Arc::clone(&saw_turn_without_model);
+
+        let srv = std::thread::spawn(move || {
+            let mut reader = BufReader::new(c2s_r);
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                let val: Value = serde_json::from_str(&line).unwrap();
+                line.clear();
+                let id = val.get("id").cloned();
+                if let Some(method) = val.get("method").and_then(|v| v.as_str()) {
+                    match method {
+                        "initialize" => {
+                            writeln!(
+                                s2c_w,
+                                "{}",
+                                json!({"jsonrpc":"2.0","id":id,"result":{"serverInfo":{"name":"mock","version":"0.181.0"}}})
+                            )
+                            .unwrap();
+                        }
+                        "model/list" => {
+                            if fail_models_srv.load(Ordering::SeqCst) {
+                                writeln!(
+                                    s2c_w,
+                                    "{}",
+                                    json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Method not found"}})
+                                )
+                                .unwrap();
+                            } else {
+                                writeln!(
+                                    s2c_w,
+                                    "{}",
+                                    json!({
+                                        "jsonrpc":"2.0",
+                                        "id":id,
+                                        "result": {
+                                            "data": [
+                                                { "id": "gpt-5.3-codex", "displayName": "GPT-5.3 Codex", "isDefault": true },
+                                                { "id": "hidden-m", "displayName": "Hidden", "hidden": true }
+                                            ]
+                                        }
+                                    })
+                                )
+                                .unwrap();
+                            }
+                        }
+                        "turn/start" => {
+                            if val["params"].get("model").is_none() {
+                                saw_turn_without_model_srv.store(true, Ordering::SeqCst);
+                            }
+                            writeln!(
+                                s2c_w,
+                                "{}",
+                                json!({"jsonrpc":"2.0","id":id,"result":{"turn":{"id":"turn-m1","status":"in_progress"}}})
+                            )
+                            .unwrap();
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        });
+
+        let session = CodexSession::start_with_transport(
+            ws.clone(),
+            "/mock/codex".into(),
+            Box::new(BufReader::new(s2c_r)),
+            Box::new(c2s_w),
+            None,
+            None,
+            Arc::new(|_| {}),
+        )
+        .unwrap();
+        let mgr = CodexManager::new();
+        mgr.install_session(session);
+
+        let models = mgr.model_list().unwrap();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, "gpt-5.3-codex");
+        assert!(models[0].is_default);
+
+        // When older CLI returns Method Not Found, model_list returns empty Vec without error.
+        fail_models.store(true, Ordering::SeqCst);
+        let fallback = mgr.model_list().unwrap();
+        assert!(fallback.is_empty());
+
+        // When model is empty/None, turn_start omits `model` so ~/.codex/config.toml default applies.
+        mgr.turn_start("thr-1", "hi", &[], Some(""), Some("on-request"))
+            .unwrap();
+        assert!(saw_turn_without_model.load(Ordering::SeqCst));
+
+        mgr.disconnect_all();
+        let _ = srv.join();
+        let _ = std::fs::remove_dir_all(&ws);
     }
 }

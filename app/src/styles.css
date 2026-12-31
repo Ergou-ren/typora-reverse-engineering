@@ -10959,7 +10959,7 @@ body.wb-resizing-row * {
 
 .wb-codex-select {
   height: 24px;
-  max-width: 102px;
+  max-width: 148px;
   padding: 0 4px;
   border: 0;
   border-radius: var(--radius-sm);
