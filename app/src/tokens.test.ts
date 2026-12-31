@@ -1588,6 +1588,11 @@ describe('theme tokens', () => {
       ['--git-diff-hunk-fg', '--git-diff-hunk-bg', 4.5],
       ['--ink', '--git-diff-add-word', 4.5, '--surface'],
       ['--ink', '--git-diff-del-word', 4.5, '--surface'],
+      // Codex Native Sidebar Panel — Scheme 1 Swiss Editorial + Empty State C (ADR 0024, Issue #324)
+      ['--codex-chip-fg', '--codex-chip-bg', 4.5],
+      ['--codex-approval-fg', '--codex-approval-bg', 4.5],
+      ['--codex-send-fg', '--codex-send-bg', 4.5, '--sb-card-bg'],
+      ['--sb-ink', '--codex-code-bg', 4.5],
     ]
 
     // Polarity-aware terminal ANSI 7/15 semantic contrast guards (Issue #171):
@@ -1674,5 +1679,13 @@ describe('theme tokens', () => {
         ).toBeGreaterThanOrEqual(min)
       }
     }
+
+    // Guard Codex primary buttons against dark solid primary fill (ADR 0024, Issue #324).
+    const codexSendRule = styles.match(/(?:^|\n)\.wb-codex-send-btn\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(codexSendRule).toContain('var(--codex-send-bg)')
+    expect(codexSendRule).not.toContain('var(--sb-c1)')
+    const codexApproveRule = styles.match(/(?:^|\n)\.wb-codex-btn-c1\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(codexApproveRule).toContain('var(--codex-send-bg)')
+    expect(codexApproveRule).not.toContain('var(--sb-c1)')
   })
 })

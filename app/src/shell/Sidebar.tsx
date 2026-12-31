@@ -50,6 +50,8 @@ import { GitPanel } from './GitPanel'
 import { getGitState, subscribeGit } from './gitStore'
 import { AntigravityPanel } from './AntigravityPanel'
 import { getAntigravityState, subscribeAntigravity } from './antigravityStore'
+import { CodexPanel } from './CodexPanel'
+import { getCodexState, subscribeCodex } from './codexStore'
 import { TasksWidget } from './TasksWidget'
 import { countRunningTerminals } from './sessionsModel'
 import {
@@ -72,6 +74,7 @@ import {
   RotateCw,
   Search,
   Settings,
+  Sparkles,
   Terminal,
 } from '../ui/Icon'
 
@@ -96,6 +99,8 @@ function panelLabel(panelId: RailPanelId): string {
       return t('sidebar.sessions')
     case 'git':
       return t('sidebar.git')
+    case 'codex':
+      return t('sidebar.codex')
     case 'antigravity':
       return t('sidebar.antigravity')
   }
@@ -182,6 +187,7 @@ export function Sidebar(props: SidebarProps) {
   const ui = useSyncExternalStore(subscribeUi, getUi)
   const git = useSyncExternalStore(subscribeGit, getGitState)
   const agy = useSyncExternalStore(subscribeAntigravity, getAntigravityState)
+  const codex = useSyncExternalStore(subscribeCodex, getCodexState)
   const updater = useSyncExternalStore(subscribeUpdater, getUpdaterState)
   const [runningTerminals, setRunningTerminals] = useState(() =>
     countRunningTerminals(props.manager),
@@ -868,12 +874,29 @@ export function Sidebar(props: SidebarProps) {
                 )}
               </>
             )}
+            {panelId === 'codex' && (
+              <>
+                <Icon icon={Sparkles} size={16} />
+                {codex.pendingApprovalCount > 0 && (
+                  <span
+                    className="wb-railbadge-count wb-railbadge-amber"
+                    data-testid="codex-rail-badge"
+                    data-count={codex.pendingApprovalCount}
+                    aria-label={t('sidebar.codexApprovals', {
+                      count: codex.pendingApprovalCount,
+                    })}
+                  >
+                    {codex.pendingApprovalCount}
+                  </span>
+                )}
+              </>
+            )}
             {panelId === 'antigravity' && (
               <>
                 <AntigravityBadgeIcon size={16} />
                 {agy.pendingPermissions.length > 0 && (
                   <span
-                    className="wb-railbadge-amber"
+                    className="wb-railbadge-agy-amber"
                     data-testid="antigravity-rail-badge"
                     data-count={agy.pendingPermissions.length}
                     aria-label={t('sidebar.antigravityPending', {
@@ -953,6 +976,10 @@ export function Sidebar(props: SidebarProps) {
         ) : activePanel === 'git' ? (
           <div className="wb-panelbody">
             <GitPanel controller={props.controller} manager={props.manager} />
+          </div>
+        ) : activePanel === 'codex' ? (
+          <div className="wb-panelbody">
+            <CodexPanel manager={props.manager} onNewTerminal={openNewTerminal} />
           </div>
         ) : activePanel === 'antigravity' ? (
           <div className="wb-panelbody">

@@ -553,6 +553,19 @@
   --git-diff-hunk-bg: #f4efe5;
   --git-diff-hunk-fg: #5e5447;
 
+  /* Codex Sidebar Panel — Scheme 1 Swiss Editorial + Empty State C (ADR 0024, Issue #324) — Warm Paper Light */
+  --codex-chip-bg: #f4ebe1;
+  --codex-chip-fg: #6b3b1e;
+  --codex-approval-bg: #fcf9f2;
+  --codex-approval-border: #cfa66e;
+  --codex-approval-fg: #80490c;
+  --codex-code-bg: #f3ede2;
+  --codex-dot-ok: #2e6b3e;
+  --codex-send-bg: rgba(139, 83, 47, 0.11);
+  --codex-send-hover-bg: rgba(139, 83, 47, 0.18);
+  --codex-send-border: rgba(139, 83, 47, 0.24);
+  --codex-send-fg: #6b3b1e;
+
   /* Antigravity CLI Panel — Plan B + Scheme 1 Swiss Editorial (ADR 0025, Issue #332) — Warm Paper Light */
   --agy-accent-bg: rgba(139, 83, 47, 0.11);
   --agy-accent-hover-bg: rgba(139, 83, 47, 0.18);
@@ -1024,6 +1037,19 @@
   --git-diff-del-word: rgba(235, 124, 110, 0.28);
   --git-diff-hunk-bg: #332d25;
   --git-diff-hunk-fg: #bfb4a2;
+
+  /* Codex Sidebar Panel — Scheme 1 Swiss Editorial + Empty State C (ADR 0024, Issue #324) — Warm Paper Dark */
+  --codex-chip-bg: #332b22;
+  --codex-chip-fg: #ecc097;
+  --codex-approval-bg: #29231b;
+  --codex-approval-border: #75572c;
+  --codex-approval-fg: #e8b870;
+  --codex-code-bg: #2b2721;
+  --codex-dot-ok: #8bc494;
+  --codex-send-bg: rgba(212, 149, 99, 0.15);
+  --codex-send-hover-bg: rgba(212, 149, 99, 0.24);
+  --codex-send-border: rgba(212, 149, 99, 0.3);
+  --codex-send-fg: #ecc097;
 
   /* Antigravity CLI Panel — Plan B + Scheme 1 Swiss Editorial (ADR 0025, Issue #332) — Warm Paper Dark */
   --agy-accent-bg: rgba(212, 149, 99, 0.16);
@@ -1500,6 +1526,19 @@
   --git-diff-hunk-bg: #f2f5f9;
   --git-diff-hunk-fg: #3b5875;
 
+  /* Codex Sidebar Panel — Scheme 1 Swiss Editorial + Empty State C (ADR 0024, Issue #324) — Pure White */
+  --codex-chip-bg: #edf2f7;
+  --codex-chip-fg: #2b4d6e;
+  --codex-approval-bg: #fffdf9;
+  --codex-approval-border: #d9b37c;
+  --codex-approval-fg: #8a5210;
+  --codex-code-bg: #f5f6f8;
+  --codex-dot-ok: #2b6e44;
+  --codex-send-bg: rgba(62, 99, 135, 0.1);
+  --codex-send-hover-bg: rgba(62, 99, 135, 0.17);
+  --codex-send-border: rgba(62, 99, 135, 0.22);
+  --codex-send-fg: #2b4d6e;
+
   /* Antigravity CLI Panel — Plan B + Scheme 1 Swiss Editorial (ADR 0025, Issue #332) — Pure White */
   --agy-accent-bg: rgba(62, 99, 135, 0.1);
   --agy-accent-hover-bg: rgba(62, 99, 135, 0.17);
@@ -1969,6 +2008,19 @@
   --git-diff-del-word: rgba(237, 142, 142, 0.26);
   --git-diff-hunk-bg: #191d26;
   --git-diff-hunk-fg: #9eb7d1;
+
+  /* Codex Sidebar Panel — Scheme 1 Swiss Editorial + Empty State C (ADR 0024, Issue #324) — True Black Dark */
+  --codex-chip-bg: #1d2838;
+  --codex-chip-fg: #a8c9eb;
+  --codex-approval-bg: #1e1a13;
+  --codex-approval-border: #6b5028;
+  --codex-approval-fg: #eab970;
+  --codex-code-bg: #181a20;
+  --codex-dot-ok: #7ec999;
+  --codex-send-bg: rgba(122, 163, 204, 0.16);
+  --codex-send-hover-bg: rgba(122, 163, 204, 0.24);
+  --codex-send-border: rgba(122, 163, 204, 0.3);
+  --codex-send-fg: #a8c9eb;
 
   /* Antigravity CLI Panel — Plan B + Scheme 1 Swiss Editorial (ADR 0025, Issue #332) — True Black Dark */
   --agy-accent-bg: rgba(122, 163, 204, 0.16);

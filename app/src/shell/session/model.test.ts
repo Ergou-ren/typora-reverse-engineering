@@ -195,7 +195,14 @@ describe('parseSession', () => {
 
   it('parses, normalizes, and captures sidebar.railOrder while keeping legacy sessions compatible (Issue #322)', () => {
     const legacy = parseSession(sessionJson())
-    expect(legacy?.sidebar.railOrder).toEqual(['home', 'search', 'sessions', 'git', 'antigravity'])
+    expect(legacy?.sidebar.railOrder).toEqual([
+      'home',
+      'search',
+      'sessions',
+      'git',
+      'codex',
+      'antigravity',
+    ])
 
     const custom = parseSession(
       sessionJson({
@@ -203,12 +210,39 @@ describe('parseSession', () => {
           open: true,
           panel: 'antigravity',
           homeTab: 'files',
-          railOrder: ['git', 'sessions', 'antigravity', 'home', 'search'],
+          railOrder: ['git', 'sessions', 'codex', 'antigravity', 'home', 'search'],
         },
       }),
     )
     expect(custom?.sidebar.panel).toBe('antigravity')
-    expect(custom?.sidebar.railOrder).toEqual(['git', 'sessions', 'antigravity', 'home', 'search'])
+    expect(custom?.sidebar.railOrder).toEqual([
+      'git',
+      'sessions',
+      'codex',
+      'antigravity',
+      'home',
+      'search',
+    ])
+
+    const customCodex = parseSession(
+      sessionJson({
+        sidebar: {
+          open: true,
+          panel: 'codex',
+          homeTab: 'files',
+          railOrder: ['git', 'sessions', 'home', 'search'],
+        },
+      }),
+    )
+    expect(customCodex?.sidebar.panel).toBe('codex')
+    expect(customCodex?.sidebar.railOrder).toEqual([
+      'git',
+      'sessions',
+      'home',
+      'search',
+      'codex',
+      'antigravity',
+    ])
 
     const dirty = parseSession(
       sessionJson({
@@ -220,11 +254,18 @@ describe('parseSession', () => {
         },
       }),
     )
-    expect(dirty?.sidebar.railOrder).toEqual(['sessions', 'home', 'search', 'git', 'antigravity'])
+    expect(dirty?.sidebar.railOrder).toEqual([
+      'sessions',
+      'home',
+      'search',
+      'git',
+      'codex',
+      'antigravity',
+    ])
 
     const prevOrder = getUi().sidebarRailOrder
     try {
-      setUi({ sidebarRailOrder: ['git', 'home', 'sessions', 'search', 'antigravity'] })
+      setUi({ sidebarRailOrder: ['git', 'home', 'sessions', 'search', 'codex', 'antigravity'] })
       const fakeManager = {
         cards: [],
         tree: null,
@@ -237,6 +278,7 @@ describe('parseSession', () => {
         'home',
         'sessions',
         'search',
+        'codex',
         'antigravity',
       ])
 
@@ -246,6 +288,7 @@ describe('parseSession', () => {
         'home',
         'sessions',
         'search',
+        'codex',
         'antigravity',
       ])
     } finally {
@@ -261,7 +304,7 @@ describe('parseSession', () => {
     expect(legacy?.sidebar.rightPanel).toBeNull()
     expect(legacy?.sidebar.rightWidth).toBe(256)
 
-    // Custom dual-sidebar session (legacy 4-panel left+right auto-appends antigravity to left)
+    // Custom dual-sidebar session (legacy 4-panel left+right auto-appends codex & antigravity to left)
     const dual = parseSession(
       sessionJson({
         sidebar: {
@@ -276,7 +319,7 @@ describe('parseSession', () => {
         },
       }),
     )
-    expect(dual?.sidebar.railOrder).toEqual(['home', 'search', 'antigravity'])
+    expect(dual?.sidebar.railOrder).toEqual(['home', 'search', 'codex', 'antigravity'])
     expect(dual?.sidebar.rightRailOrder).toEqual(['git', 'sessions'])
     expect(dual?.sidebar.rightOpen).toBe(true)
     expect(dual?.sidebar.rightPanel).toBe('sessions')
@@ -297,7 +340,13 @@ describe('parseSession', () => {
         },
       }),
     )
-    expect(sanitized?.sidebar.railOrder).toEqual(['home', 'search', 'sessions', 'antigravity'])
+    expect(sanitized?.sidebar.railOrder).toEqual([
+      'home',
+      'search',
+      'sessions',
+      'codex',
+      'antigravity',
+    ])
     expect(sanitized?.sidebar.rightRailOrder).toEqual(['git'])
     expect(sanitized?.sidebar.panel).toBe('home') // 'git' moved to right, fell back to left[0]
     expect(sanitized?.sidebar.rightPanel).toBe('git')
@@ -307,7 +356,7 @@ describe('parseSession', () => {
     const prevUi = getUi()
     try {
       setUi({
-        sidebarRailOrder: ['home', 'search', 'antigravity'],
+        sidebarRailOrder: ['home', 'search', 'codex', 'antigravity'],
         rightRailOrder: ['git', 'sessions'],
         rightSidebarOpen: true,
         rightSidebarPanel: 'git',
@@ -320,7 +369,7 @@ describe('parseSession', () => {
         focused: null,
       } as unknown as CardManager
       const captured = captureSession(fakeManager, { x: 0, y: 0, w: 1400, h: 900 })
-      expect(captured.sidebar.railOrder).toEqual(['home', 'search', 'antigravity'])
+      expect(captured.sidebar.railOrder).toEqual(['home', 'search', 'codex', 'antigravity'])
       expect(captured.sidebar.rightRailOrder).toEqual(['git', 'sessions'])
       expect(captured.sidebar.rightOpen).toBe(true)
       expect(captured.sidebar.rightPanel).toBe('git')

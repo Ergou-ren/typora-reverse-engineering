@@ -56,6 +56,13 @@ import type {
   AntigravityProbeResult,
   AntigravityPromptResult,
   AntigravitySessionSummary,
+  CodexProbeResult,
+  CodexInstallStarted,
+  CodexConnectionInfo,
+  CodexModelInfo,
+  CodexThreadSummary,
+  CodexTurnStartResult,
+  CodexEvent,
 } from './types'
 import { detectPlatformOS } from './os'
 
@@ -584,6 +591,29 @@ export const tauriPlatform: Platform = {
   antigravityRespondPermission: (requestId, decision: AntigravityPermissionDecision) =>
     invoke<void>('antigravity_respond_permission', { requestId, decision }),
   onAntigravityEvent: (cb) => subscribeEvent<AntigravityEvent>('antigravity-event', cb),
+  codexProbe: () => invoke<CodexProbeResult>('codex_probe'),
+  codexInstall: (method) => invoke<CodexInstallStarted>('codex_install', { method }),
+  codexCancelInstall: () => invoke<void>('codex_cancel_install'),
+  codexConnect: (workspaceRoot) => invoke<CodexConnectionInfo>('codex_connect', { workspaceRoot }),
+  codexDisconnect: () => invoke<void>('codex_disconnect'),
+  codexModelList: () => invoke<CodexModelInfo[]>('codex_model_list'),
+  codexThreadList: (workspaceRoot) =>
+    invoke<CodexThreadSummary[]>('codex_thread_list', { workspaceRoot }),
+  codexThreadStart: (workspaceRoot) =>
+    invoke<CodexThreadSummary>('codex_thread_start', { workspaceRoot }),
+  codexTurnStart: (threadId, input, contextFiles, model, approvalPolicy) =>
+    invoke<CodexTurnStartResult>('codex_turn_start', {
+      threadId,
+      input,
+      contextFiles,
+      model: model ?? null,
+      approvalPolicy: approvalPolicy ?? null,
+    }),
+  codexTurnInterrupt: (threadId, turnId) =>
+    invoke<void>('codex_turn_interrupt', { threadId, turnId: turnId ?? null }),
+  codexRespondApproval: (requestId, decision) =>
+    invoke<void>('codex_respond_approval', { requestId, decision }),
+  onCodexEvent: (cb) => subscribeEvent<CodexEvent>('codex-event', cb),
   onFsChanged: (cb) => {
     let active = true
     let unlisten: (() => void) | null = null

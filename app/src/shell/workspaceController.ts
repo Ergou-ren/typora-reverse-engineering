@@ -5,6 +5,7 @@ import { loadWorkspaceFiles, scheduleWorkspaceFilesRefresh } from './workspaceFi
 import { startWorkspaceIndexEvents, syncWorkspaceIndex } from './workspaceIndex'
 import { refreshGitStatus, scheduleGitRefresh } from './gitStore'
 import { onAntigravityWorkspaceChange } from './antigravityStore'
+import { onCodexWorkspaceChange } from './codexStore'
 import type { Platform } from '../platform/types'
 import type { CardManager } from './cardManager'
 import type { CardInstance } from './types'
@@ -95,6 +96,9 @@ export class WorkspaceController {
     this.tree.reset(dir)
     setUi({ workspaceRoot: dir, treeVersion: getUi().treeVersion + 1 })
     void onAntigravityWorkspaceChange(dir, this.deps.platform)
+    if (typeof this.deps.platform.codexDisconnect === 'function') {
+      void onCodexWorkspaceChange(dir, this.deps.platform)
+    }
     if (dir) {
       try {
         await this.deps.platform.watchWorkspace(dir)

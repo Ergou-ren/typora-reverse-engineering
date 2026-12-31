@@ -132,7 +132,7 @@ describe('AntigravityPanel (ADR 0025, Issue #332)', () => {
       workspaceRoot: '/ws',
       sidebarOpen: true,
       sidebarPanel: 'antigravity',
-      sidebarRailOrder: ['home', 'search', 'sessions', 'git', 'antigravity'],
+      sidebarRailOrder: ['home', 'search', 'sessions', 'git', 'codex', 'antigravity'],
       rightRailOrder: [],
     })
   })
