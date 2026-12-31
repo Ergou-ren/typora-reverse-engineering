@@ -942,6 +942,37 @@ describe('tauriPlatform terminal PTY bridge (ADR 0010)', () => {
     })
   })
 
+  it('invokes git_ignore_append and git_undo_last_commit with exact args (Issue #330)', async () => {
+    harness.reset()
+    harness.invokeMock.mockClear()
+
+    harness.invokeMock.mockResolvedValueOnce({ added: true, pattern: 'notes/drafts/' })
+    expect(await tauriPlatform.gitIgnoreAppend('/ws', 'notes/drafts/')).toEqual({
+      added: true,
+      pattern: 'notes/drafts/',
+    })
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('git_ignore_append', {
+      workspaceRoot: '/ws',
+      pattern: 'notes/drafts/',
+    })
+
+    harness.invokeMock.mockResolvedValueOnce({
+      undoneSha: 'abcdef1234567890',
+      undoneShortSha: 'abcdef1',
+      undoneMessage: 'feat: draft',
+      headShort: '1234567',
+    })
+    expect(await tauriPlatform.gitUndoLastCommit('/ws')).toEqual({
+      undoneSha: 'abcdef1234567890',
+      undoneShortSha: 'abcdef1',
+      undoneMessage: 'feat: draft',
+      headShort: '1234567',
+    })
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('git_undo_last_commit', {
+      workspaceRoot: '/ws',
+    })
+  })
+
   it('wires all 8 Antigravity ACP commands and antigravity-event subscription with exact args (ADR 0025, Issue #332)', async () => {
     harness.reset()
     harness.invokeMock.mockClear()
@@ -966,9 +997,12 @@ describe('tauriPlatform terminal PTY bridge (ADR 0010)', () => {
       sandboxEnabled: true,
       sessionId: 'sess-1',
       sessions: [],
+      availableModels: [{ id: 'gemini-3-pro', name: 'Gemini 3 Pro', description: null }],
+      currentModelId: 'gemini-3-pro',
     })
     const conn = await tauriPlatform.antigravityConnect('/ws')
     expect(conn.sessionId).toBe('sess-1')
+    expect(conn.currentModelId).toBe('gemini-3-pro')
     expect(harness.invokeMock).toHaveBeenLastCalledWith('antigravity_connect', {
       workspaceRoot: '/ws',
     })

@@ -8,6 +8,7 @@ import { platform } from '../platform'
 import type {
   AntigravityEvent,
   AntigravityFileRef,
+  AntigravityModelInfo,
   AntigravityPermissionDecision,
   AntigravityPermissionOption,
   AntigravityProbeResult,
@@ -68,6 +69,8 @@ export interface AntigravityStoreState {
   agentName: string | null
   agentVersion: string | null
   sandboxEnabled: boolean
+  availableModels: AntigravityModelInfo[]
+  currentModelId: string | null
   sessions: AntigravitySessionSummary[]
   activeSessionId: string | null
   messagesBySession: Record<string, AntigravityMessage[]>
@@ -88,6 +91,8 @@ function createInitialState(): AntigravityStoreState {
     agentName: null,
     agentVersion: null,
     sandboxEnabled: true,
+    availableModels: [],
+    currentModelId: null,
     sessions: [],
     activeSessionId: null,
     messagesBySession: {},
@@ -439,6 +444,8 @@ export async function connectAntigravity(
       agentName: res.agentName,
       agentVersion: res.agentVersion,
       sandboxEnabled: res.sandboxEnabled,
+      availableModels: res.availableModels ?? [],
+      currentModelId: res.currentModelId ?? null,
       sessions,
       activeSessionId: res.sessionId,
       busyAction: null,
@@ -503,6 +510,12 @@ export async function createAntigravitySession(
       ...state,
       sessions: deduped,
       activeSessionId: summary.sessionId,
+      availableModels:
+        summary.availableModels && summary.availableModels.length > 0
+          ? summary.availableModels
+          : state.availableModels,
+      currentModelId:
+        summary.currentModelId !== undefined ? summary.currentModelId : state.currentModelId,
       busyAction: null,
     }
     emit()

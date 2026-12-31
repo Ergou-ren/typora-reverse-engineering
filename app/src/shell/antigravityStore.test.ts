@@ -43,6 +43,8 @@ function createMockPlatform() {
     sessions: [
       { sessionId: 'sess-1', title: 'Initial Session', cwd: workspaceRoot, updatedAt: null },
     ],
+    availableModels: [{ id: 'gemini-3-pro', name: 'Gemini 3 Pro', description: null }],
+    currentModelId: 'gemini-3-pro',
   }))
   const antigravityDisconnect = vi.fn(async () => {})
   const antigravitySessionNew = vi.fn(async (workspaceRoot: string) => ({

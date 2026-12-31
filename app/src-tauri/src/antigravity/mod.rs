@@ -55,11 +55,23 @@ pub struct AntigravityProbeResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct AntigravityModelInfo {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct AntigravitySessionSummary {
     pub session_id: String,
     pub title: String,
     pub cwd: String,
     pub updated_at: Option<String>,
+    #[serde(default)]
+    pub available_models: Vec<AntigravityModelInfo>,
+    #[serde(default)]
+    pub current_model_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -73,6 +85,8 @@ pub struct AntigravityConnectResult {
     pub sandbox_enabled: bool,
     pub session_id: String,
     pub sessions: Vec<AntigravitySessionSummary>,
+    pub available_models: Vec<AntigravityModelInfo>,
+    pub current_model_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -314,6 +328,8 @@ impl AntigravityManager {
             sandbox_enabled: true,
             session_id: created_session.session_id,
             sessions,
+            available_models: created_session.available_models,
+            current_model_id: created_session.current_model_id,
         })
     }
 }
@@ -594,11 +610,15 @@ impl AntigravitySession {
             .map(|s| s.trim().to_string())
             .unwrap_or_else(|| default_session_title(&session_id));
 
+        let (available_models, current_model_id) = parse_session_models(&res);
+
         let summary = AntigravitySessionSummary {
             session_id: session_id.clone(),
             title,
             cwd: workspace_root.to_string_lossy().to_string(),
             updated_at: None,
+            available_models,
+            current_model_id,
         };
         self.upsert_known_session(summary.clone());
         Ok(summary)
@@ -1486,6 +1506,57 @@ pub(crate) fn probe_antigravity_cli() -> AntigravityProbeResult {
     }
 }
 
+fn parse_session_models(res: &Value) -> (Vec<AntigravityModelInfo>, Option<String>) {
+    let Some(models_obj) = res.get("models") else {
+        return (Vec::new(), None);
+    };
+    let current_model_id = models_obj
+        .get("currentModelId")
+        .or_else(|| models_obj.get("current_model_id"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| s.trim().to_string());
+
+    let raw_list = models_obj
+        .get("availableModels")
+        .or_else(|| models_obj.get("available_models"))
+        .and_then(Value::as_array);
+
+    let mut out = Vec::new();
+    if let Some(items) = raw_list {
+        for item in items {
+            let Some(id) = item
+                .get("modelId")
+                .or_else(|| item.get("model_id"))
+                .or_else(|| item.get("id"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            else {
+                continue;
+            };
+            let name = item
+                .get("name")
+                .or_else(|| item.get("displayName"))
+                .or_else(|| item.get("display_name"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(id)
+                .to_string();
+            let description = item
+                .get("description")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .map(ToString::to_string);
+            out.push(AntigravityModelInfo {
+                id: id.to_string(),
+                name,
+                description,
+            });
+        }
+    }
+    (out, current_model_id)
+}
+
 fn default_session_title(session_id: &str) -> String {
     let short: String = session_id.chars().take(8).collect();
     format!("Session {short}")
@@ -1532,6 +1603,8 @@ fn parse_session_list(value: &Value, workspace_root: &Path) -> Vec<AntigravitySe
             title,
             cwd,
             updated_at,
+            available_models: Vec::new(),
+            current_model_id: None,
         });
     }
     out
@@ -2016,7 +2089,17 @@ for line in sys.stdin:
         send({
             "jsonrpc": "2.0",
             "id": req_id,
-            "result": {"sessionId": "sess-mock-1", "title": "Mock Session"},
+            "result": {
+                "sessionId": "sess-mock-1",
+                "title": "Mock Session",
+                "models": {
+                    "currentModelId": "gemini-3-pro",
+                    "availableModels": [
+                        {"modelId": "gemini-3-pro", "name": "Gemini 3 Pro", "description": "Default"},
+                        {"modelId": "gemini-3-flash", "name": "Gemini 3 Flash"}
+                    ]
+                }
+            },
         })
     elif method == "session/list":
         send({
@@ -2115,6 +2198,9 @@ for line in sys.stdin:
         assert!(connected.sandbox_enabled);
         assert_eq!(connected.agent_name, "Mock Antigravity ACP");
         assert_eq!(connected.session_id, "sess-mock-1");
+        assert_eq!(connected.current_model_id.as_deref(), Some("gemini-3-pro"));
+        assert_eq!(connected.available_models.len(), 2);
+        assert_eq!(connected.available_models[0].name, "Gemini 3 Pro");
 
         // Trigger a prompt with a validated @file attachment.
         let session = manager.current_session().unwrap();

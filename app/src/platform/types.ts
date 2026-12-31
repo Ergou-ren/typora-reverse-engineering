@@ -354,6 +354,10 @@ export interface Platform {
   gitPush(workspaceRoot: string): Promise<GitSyncResult>
   /** Computes structured diff hunks for a repo-relative file (staged or working tree) (ADR 0023). */
   gitFileDiff(workspaceRoot: string, relPath: string, staged: boolean): Promise<GitFileDiffResult>
+  /** Appends a normalized repo-relative pattern to `<workspaceRoot>/.gitignore` idempotently (Issue #330). */
+  gitIgnoreAppend(workspaceRoot: string, pattern: string): Promise<GitIgnoreAppendResult>
+  /** Soft-resets HEAD to HEAD~1, preserving committed changes in the staging area (Issue #330). */
+  gitUndoLastCommit(workspaceRoot: string): Promise<GitUndoCommitResult>
   /** Probes local installation & login state of Antigravity CLI (`agy`) without shell invocation (ADR 0025). */
   antigravityProbe(): Promise<AntigravityProbeResult>
   /** Spawns `agy acp --stdio --sandbox` in a granted workspace and opens/creates an ACP session (ADR 0025). */
@@ -968,6 +972,24 @@ export interface GitSyncResult {
   headShort: string | null
 }
 
+export interface GitIgnoreAppendResult {
+  added: boolean
+  pattern: string
+}
+
+export interface GitUndoCommitResult {
+  undoneSha: string
+  undoneShortSha: string
+  undoneMessage: string
+  headShort: string
+}
+
+export interface AntigravityModelInfo {
+  id: string
+  name: string
+  description: string | null
+}
+
 export interface AntigravityProbeResult {
   available: boolean
   binaryPath: string | null
@@ -981,6 +1003,8 @@ export interface AntigravitySessionSummary {
   title: string
   cwd: string
   updatedAt: string | null
+  availableModels?: AntigravityModelInfo[]
+  currentModelId?: string | null
 }
 
 export interface AntigravityConnectResult {
@@ -992,6 +1016,8 @@ export interface AntigravityConnectResult {
   sandboxEnabled: boolean
   sessionId: string
   sessions: AntigravitySessionSummary[]
+  availableModels: AntigravityModelInfo[]
+  currentModelId: string | null
 }
 
 export interface AntigravityFileRef {

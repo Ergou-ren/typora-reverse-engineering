@@ -1291,6 +1291,8 @@ pub fn run() {
             git::git_pull,
             git::git_push,
             git::git_file_diff,
+            git::git_ignore_append,
+            git::git_undo_last_commit,
             antigravity::antigravity_probe,
             antigravity::antigravity_connect,
             antigravity::antigravity_disconnect,

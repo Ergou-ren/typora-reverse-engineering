@@ -43,6 +43,8 @@ function createHarness(opts: { available?: boolean } = {}) {
     sessions: [
       { sessionId: 'sess-1', title: 'Drafting ADR 0025', cwd: workspaceRoot, updatedAt: null },
     ],
+    availableModels: [{ id: 'gemini-3-pro', name: 'Gemini 3 Pro', description: null }],
+    currentModelId: 'gemini-3-pro',
   }))
   const antigravitySessionNew = vi.fn(async (workspaceRoot: string) => ({
     sessionId: 'sess-2',
@@ -194,6 +196,7 @@ describe('AntigravityPanel (ADR 0025, Issue #332)', () => {
       connectBtn!.click()
     })
     expect(h.antigravityConnect).toHaveBeenCalledWith('/ws')
+    expect(host.querySelector('[data-testid="agy-model-pill"]')?.textContent).toBe('Gemini 3 Pro')
     expect(host.querySelector('[data-testid="agy-sandbox-pill"]')).not.toBeNull()
 
     // Attach @ Current Doc -> should pick up relative path + CM6 selection lines L3-L8

@@ -324,6 +324,17 @@ export function AntigravityPanel({
         ? 'is-error'
         : 'is-idle'
 
+  const activeModelLabel = useMemo(() => {
+    if (agy.currentModelId) {
+      const found = agy.availableModels.find((m) => m.id === agy.currentModelId)
+      return found?.name || agy.currentModelId
+    }
+    if (agy.availableModels.length > 0) {
+      return agy.availableModels[0].name || agy.availableModels[0].id
+    }
+    return t('antigravity.modelDefault')
+  }, [agy.availableModels, agy.currentModelId])
+
   const sendShortcutLabel = plat.os === 'mac' ? '⌘↩' : 'Ctrl+↩'
 
   return (
@@ -754,8 +765,21 @@ export function AntigravityPanel({
                   </span>
                 )
               })}
-              <span className="wb-agy-sandbox-pill" data-testid="agy-sandbox-pill">
-                {t('antigravity.sandboxOn')}
+              <span className="wb-agy-meta-pills">
+                <span
+                  className="wb-agy-sandbox-pill"
+                  data-testid="agy-model-pill"
+                  title={
+                    agy.availableModels.length > 0
+                      ? agy.availableModels.map((m) => m.name).join(' · ')
+                      : activeModelLabel
+                  }
+                >
+                  {activeModelLabel}
+                </span>
+                <span className="wb-agy-sandbox-pill" data-testid="agy-sandbox-pill">
+                  {t('antigravity.sandboxOn')}
+                </span>
               </span>
             </div>
 
