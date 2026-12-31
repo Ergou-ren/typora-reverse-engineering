@@ -237,6 +237,13 @@ const en: typeof zh = {
   'shelf.swapHint': 'Click to swap with “{title}”',
   'shelf.clickToSwap': 'Click to swap ⇄',
   'shelf.releaseToSwap': 'Release ⌃ to switch',
+  'shelf.dragHandle': 'Drag to move shelf or snap to stage edges',
+  'shelf.dockedRight': 'Shelf (docked right)',
+  'shelf.dockedLeft': 'Shelf (docked left)',
+  'shelf.dockedTop': 'Shelf (docked top)',
+  'shelf.dockedBottom': 'Shelf (docked bottom)',
+  'shelf.floating': 'Shelf (floating)',
+  'shelf.snapPreview': 'Release to dock to this edge',
 
   // ---- search panel ----
   'search.placeholder': 'Search in workspace…',

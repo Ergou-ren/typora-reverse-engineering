@@ -1165,6 +1165,17 @@ export class CardManager {
     return this.close(card)
   }
 
+  /** Reorders a stashed card inside the shelf (Issue #326).
+   * Notifies subscribers (UI + debounced session persistence) only when the
+   * shelf order actually changes. */
+  reorderShelf(fromIdx: number, toIdx: number): boolean {
+    const next = shelfModel.reorder(this.shelf, fromIdx, toIdx)
+    if (next === this.shelf) return false
+    this.shelf = next
+    this.notify()
+    return true
+  }
+
   /** Save/Don't Save/Cancel for one card. */
   async promptIfDirty(card: CardInstance): Promise<boolean> {
     const dirty = isMarkdownCard(card) ? card.dirtyExact() : card.dirty()

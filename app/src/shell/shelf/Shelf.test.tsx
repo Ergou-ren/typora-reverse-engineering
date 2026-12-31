@@ -5,6 +5,9 @@ import { createRoot, type Root } from 'react-dom/client'
 import { Text } from '@codemirror/state'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 import { Shelf } from './Shelf'
+import { DEFAULT_SHELF_DOCK_STATE } from './shelfModel'
+import { shelfSwitcherApi } from './switcherApi'
+import { installDispatcher } from '../../commands/dispatcher'
 import { platform } from '../../platform'
 import { __setSettingsForTest } from '../../settings/store'
 import { getUi, setUi } from '../uiStore'
@@ -80,11 +83,30 @@ function makeManager(shelf: string[] = ['c1']) {
     focused: null,
     onChange: () => () => {},
     closeShelfCard: vi.fn(),
+    reorderShelf: vi.fn(() => true),
     cardId: () => 'stage',
     hostFor: () => null,
     captureSnapshot: vi.fn(async () => {}),
     swapIn: vi.fn(async () => {}),
-  } as unknown as CardManager & { swapIn: ReturnType<typeof vi.fn> }
+  } as unknown as CardManager & {
+    swapIn: ReturnType<typeof vi.fn>
+    reorderShelf: ReturnType<typeof vi.fn>
+  }
+}
+
+function makePointerEvent(
+  type: string,
+  opts: { clientX?: number; clientY?: number; pointerId?: number; button?: number } = {},
+): Event {
+  const ev = new MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX: opts.clientX ?? 0,
+    clientY: opts.clientY ?? 0,
+    button: opts.button ?? 0,
+  })
+  Object.defineProperty(ev, 'pointerId', { value: opts.pointerId ?? 1 })
+  return ev
 }
 
 describe('Shelf preference demos', () => {
@@ -104,7 +126,7 @@ describe('Shelf preference demos', () => {
   beforeEach(() => {
     __setSettingsForTest({})
     setLocale('en')
-    setUi({ toast: null })
+    setUi({ toast: null, focusMode: false, shelfDock: DEFAULT_SHELF_DOCK_STATE })
     handler = null
     vi.spyOn(platform, 'onAppEvent').mockImplementation((name, cb) => {
       if (name === 'prefs-preview') handler = cb
@@ -472,5 +494,693 @@ describe('Shelf preference demos', () => {
       await manager.swapIn(shelvedId)
     })
     expect(manager.restoredScrollTopLine(shelvedCard)).toBeNull()
+  })
+})
+
+describe('Shelf dual-gesture Pointer Events reorder, 4-edge docking & floating island (Issue #326)', () => {
+  let root: Root | null = null
+  let container: HTMLDivElement
+  let stage: HTMLDivElement
+
+  function makeLiveManager(initialShelf: string[]) {
+    const listeners = new Set<() => void>()
+    const cards: Record<string, unknown> = {}
+    for (const id of initialShelf) {
+      cards[id] = {
+        kind: 'markdown',
+        title: () => `${id}.md`,
+        path: () => `/ws/${id}.md`,
+        dirty: () => false,
+      }
+    }
+    const mgr = {
+      shelf: [...initialShelf],
+      byId: (id: string) => cards[id] ?? null,
+      snapshots: new Map<string, { url: string }>(),
+      focused: null,
+      onChange: (cb: () => void) => {
+        listeners.add(cb)
+        return () => listeners.delete(cb)
+      },
+      closeShelfCard: vi.fn(),
+      reorderShelf: vi.fn((fromIdx: number, toIdx: number) => {
+        if (fromIdx === toIdx || fromIdx < 0 || fromIdx >= mgr.shelf.length) return false
+        const next = [...mgr.shelf]
+        const [moved] = next.splice(fromIdx, 1)
+        next.splice(Math.max(0, Math.min(next.length, toIdx)), 0, moved)
+        mgr.shelf = next
+        for (const l of listeners) l()
+        return true
+      }),
+      cardId: () => 'stage',
+      hostFor: () => null,
+      captureSnapshot: vi.fn(async () => {}),
+      swapIn: vi.fn(async () => {}),
+    }
+    return mgr as unknown as CardManager & {
+      shelf: string[]
+      reorderShelf: ReturnType<typeof vi.fn>
+      swapIn: ReturnType<typeof vi.fn>
+    }
+  }
+
+  function mountWithStage(manager: CardManager, width = 1000, height = 600) {
+    stage = document.createElement('div')
+    Object.defineProperty(stage, 'clientWidth', { value: width, configurable: true })
+    Object.defineProperty(stage, 'clientHeight', { value: height, configurable: true })
+    stage.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        right: width,
+        bottom: height,
+        width,
+        height,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect
+    act(() => {
+      root = createRoot(container)
+      root.render(<Shelf manager={manager} stageRef={{ current: stage }} />)
+    })
+  }
+
+  beforeEach(() => {
+    __setSettingsForTest({ 'shelf.displayMode': 'float' })
+    setLocale('en')
+    setUi({ toast: null, focusMode: false, shelfDock: DEFAULT_SHELF_DOCK_STATE })
+    vi.spyOn(platform, 'onAppEvent').mockImplementation(() => () => {})
+    container = document.createElement('div')
+    document.body.appendChild(container)
+  })
+
+  afterEach(() => {
+    if (root) act(() => root!.unmount())
+    root = null
+    container.remove()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    resetLocaleForTests()
+    setUi({ focusMode: false, shelfDock: DEFAULT_SHELF_DOCK_STATE })
+  })
+
+  it('reorders spines when dragging >= 6px along main axis, hides preview, shows 2px insertion line, and suppresses synthetic click; < 6px still swaps', async () => {
+    const manager = makeLiveManager(['c1', 'c2', 'c3', 'c4'])
+    mountWithStage(manager)
+
+    // Hover slot 0 -> preview visible
+    const slots = container.querySelectorAll<HTMLElement>('.wb-shelfslot')
+    act(() => {
+      slots[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    expect(container.querySelector('.wb-shelfpreview')).not.toBeNull()
+
+    // Drag < 6px along Y + click -> still swaps card cleanly
+    act(() => {
+      slots[0].dispatchEvent(makePointerEvent('pointerdown', { clientX: 988, clientY: 260 }))
+      window.dispatchEvent(makePointerEvent('pointermove', { clientX: 988, clientY: 264 }))
+      window.dispatchEvent(makePointerEvent('pointerup', { clientX: 988, clientY: 264 }))
+    })
+    await act(async () => {
+      slots[0].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(manager.swapIn).toHaveBeenCalledTimes(1)
+    expect(manager.reorderShelf).not.toHaveBeenCalled()
+
+    // Drag >= 6px along Y (downward past slot 2) -> locks reorder, hides preview, shows insertion line
+    // Moving the pointer clears post-swap hover suppression before re-hovering
+    act(() => {
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 988, clientY: 260 }))
+    })
+    act(() => {
+      slots[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    expect(container.querySelector('.wb-shelfpreview')).not.toBeNull()
+
+    act(() => {
+      slots[0].dispatchEvent(makePointerEvent('pointerdown', { clientX: 988, clientY: 260 }))
+      window.dispatchEvent(makePointerEvent('pointermove', { clientX: 988, clientY: 315 }))
+    })
+    expect(container.querySelector('.wb-shelfpreview')).toBeNull()
+    expect(container.querySelector('.wb-shelf')?.getAttribute('data-dragging')).toBe('reorder')
+    const insertLine = container.querySelector<HTMLElement>('.wb-shelf-insert-line')
+    expect(insertLine).not.toBeNull()
+    expect(insertLine?.dataset.orientation).toBe('vertical')
+
+    // Pointerup commits reorder; trailing synthetic click is suppressed (no extra swapIn)
+    act(() => {
+      window.dispatchEvent(makePointerEvent('pointerup', { clientX: 988, clientY: 315 }))
+      slots[0].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(manager.reorderShelf).toHaveBeenCalledWith(0, 2)
+    expect(manager.shelf).toEqual(['c2', 'c3', 'c1', 'c4'])
+    expect(manager.swapIn).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('.wb-shelf-insert-line')).toBeNull()
+
+    // Horizontal reorder when docked on top edge (main axis is X >= 6px)
+    act(() => {
+      setUi({
+        shelfDock: { dock: 'top', edgeOffsetRatio: 0.5, floatingPos: { xRatio: 0.5, yRatio: 0.5 } },
+      })
+    })
+    const topSlots = container.querySelectorAll<HTMLElement>('.wb-shelfslot')
+    act(() => {
+      topSlots[0].dispatchEvent(makePointerEvent('pointerdown', { clientX: 460, clientY: 12 }))
+      window.dispatchEvent(makePointerEvent('pointermove', { clientX: 525, clientY: 12 }))
+    })
+    const hInsertLine = container.querySelector<HTMLElement>('.wb-shelf-insert-line')
+    expect(hInsertLine).not.toBeNull()
+    expect(hInsertLine?.dataset.orientation).toBe('horizontal')
+    act(() => {
+      window.dispatchEvent(makePointerEvent('pointerup', { clientX: 525, clientY: 12 }))
+    })
+    expect(manager.shelf[0]).not.toBe('c2')
+  })
+
+  it('lifts whole shelf on cross-axis drag >= 26px, previews & snaps to all 4 edges (<= 48px), and switches orientation', () => {
+    const manager = makeLiveManager(['c1', 'c2', 'c3', 'c4'])
+    mountWithStage(manager)
+
+    // 1. Detach from right edge (>= 26px left) and snap to LEFT edge (<= 48px)
+    const firstSlot = () => container.querySelectorAll<HTMLElement>('.wb-shelfslot')[0]
+    act(() => {
+      firstSlot().dispatchEvent(makePointerEvent('pointerdown', { clientX: 988, clientY: 280 }))
+      window.dispatchEvent(makePointerEvent('pointermove', { clientX: 30, clientY: 300 }))
+    })
+    const leftSnap = container.querySelector<HTMLElement>('.wb-shelf-snap-preview')
+    expect(leftSnap?.dataset.snapEdge).toBe('left')
+    act(() => {
+      window.dispatchEvent(makePointerEvent('pointerup', { clientX: 30, clientY: 300 }))
+      firstSlot().dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(getUi().shelfDock.dock).toBe('left')
+    expect(container.querySelector('.wb-shelf')?.getAttribute('data-dock')).toBe('left')
+    expect(container.querySelector('.wb-shelf')?.getAttribute('data-orientation')).toBe('vertical')
+    expect(manager.swapIn).not.toHaveBeenCalled()
+
+    // 2. Detach from left edge and snap to TOP edge -> switches to horizontal orientation
+    act(() => {
+      firstSlot().dispatchEvent(makePointerEvent('pointerdown', { clientX: 12, clientY: 300 }))
+      window.dispatchEvent(makePointerEvent('pointermove', { clientX: 500, clientY: 20 }))
+    })
+    expect(container.querySelector<HTMLElement>('.wb-shelf-snap-preview')?.dataset.snapEdge).toBe(
+      'top',
+    )
+    act(() => {
+      window.dispatchEvent(makePointerEvent('pointerup', { clientX: 500, clientY: 20 }))
+    })
+    expect(getUi().shelfDock.dock).toBe('top')
+    expect(container.querySelector('.wb-shelf')?.getAttribute('data-orientation')).toBe(
+      'horizontal',
+    )
+
+    // 3. Detach from top edge (cross-axis is Y >= 26px) and snap to BOTTOM edge
+    act(() => {
+      firstSlot().dispatchEvent(makePointerEvent('pointerdown', { clientX: 500, clientY: 12 }))
+      window.dispatchEvent(makePointerEvent('pointermove', { clientX: 500, clientY: 580 }))
+    })
+    expect(container.querySelector<HTMLElement>('.wb-shelf-snap-preview')?.dataset.snapEdge).toBe(
+      'bottom',
+    )
+    act(() => {
+      window.dispatchEvent(makePointerEvent('pointerup', { clientX: 500, clientY: 580 }))
+    })
+    expect(getUi().shelfDock.dock).toBe('bottom')
+    expect(container.querySelector('.wb-shelf')?.getAttribute('data-orientation')).toBe(
+      'horizontal',
+    )
+
+    // 4. Detach from bottom edge and snap back to RIGHT edge
+    act(() => {
+      firstSlot().dispatchEvent(makePointerEvent('pointerdown', { clientX: 500, clientY: 588 }))
+      window.dispatchEvent(makePointerEvent('pointermove', { clientX: 980, clientY: 300 }))
+    })
+    expect(container.querySelector<HTMLElement>('.wb-shelf-snap-preview')?.dataset.snapEdge).toBe(
+      'right',
+    )
+    act(() => {
+      window.dispatchEvent(makePointerEvent('pointerup', { clientX: 980, clientY: 300 }))
+    })
+    expect(getUi().shelfDock.dock).toBe('right')
+    expect(container.querySelector('.wb-shelf')?.getAttribute('data-orientation')).toBe('vertical')
+  })
+
+  it('parks in-place as compact floating island when released > 48px from all edges, and relocates via the 3-dot grip handle', () => {
+    const manager = makeLiveManager(['c1', 'c2', 'c3', 'c4'])
+    mountWithStage(manager)
+
+    const slot0 = container.querySelectorAll<HTMLElement>('.wb-shelfslot')[0]
+    act(() => {
+      slot0.dispatchEvent(makePointerEvent('pointerdown', { clientX: 988, clientY: 280 }))
+      window.dispatchEvent(makePointerEvent('pointermove', { clientX: 460, clientY: 260 }))
+    })
+    // In center area (> 48px from all edges) -> no edge snap preview
+    expect(container.querySelector('.wb-shelf-snap-preview')).toBeNull()
+
+    act(() => {
+      window.dispatchEvent(makePointerEvent('pointerup', { clientX: 460, clientY: 260 }))
+    })
+    expect(getUi().shelfDock.dock).toBe('floating')
+    const shelfEl = container.querySelector<HTMLElement>('.wb-shelf')!
+    expect(shelfEl.dataset.dock).toBe('floating')
+    const handle = container.querySelector<HTMLElement>('.wb-shelf-handle')!
+    expect(handle).not.toBeNull()
+    expect(handle.querySelectorAll('.wb-shelf-handle-dot')).toHaveLength(3)
+
+    // Drag the 3-dot handle to relocate the floating island to another center spot
+    const prevXRatio = getUi().shelfDock.floatingPos.xRatio
+    act(() => {
+      handle.dispatchEvent(makePointerEvent('pointerdown', { clientX: 460, clientY: 240 }))
+      window.dispatchEvent(makePointerEvent('pointermove', { clientX: 240, clientY: 320 }))
+      window.dispatchEvent(makePointerEvent('pointerup', { clientX: 240, clientY: 320 }))
+    })
+    expect(getUi().shelfDock.dock).toBe('floating')
+    expect(getUi().shelfDock.floatingPos.xRatio).toBeLessThan(prevXRatio)
+  })
+
+  it('cancels drag losslessly on Escape via ADR 0002 registerKeyInterceptor and suppresses trailing synthetic click', () => {
+    const uninstall = installDispatcher({
+      getTable: () => [],
+      getActiveScopes: () => ['global'],
+      getContext: () => ({ editor: null, card: null }),
+    })
+    try {
+      const manager = makeLiveManager(['c1', 'c2', 'c3', 'c4'])
+      mountWithStage(manager)
+
+      const slots = container.querySelectorAll<HTMLElement>('.wb-shelfslot')
+      // Start a whole-shelf drag toward left edge
+      act(() => {
+        slots[0].dispatchEvent(makePointerEvent('pointerdown', { clientX: 988, clientY: 280 }))
+        window.dispatchEvent(makePointerEvent('pointermove', { clientX: 25, clientY: 280 }))
+      })
+      expect(container.querySelector('.wb-shelf-snap-preview')).not.toBeNull()
+
+      // Press Escape -> ADR 0002 interceptor cancels drag and restores original dock
+      const escEv = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })
+      act(() => {
+        window.dispatchEvent(escEv)
+      })
+      expect(escEv.defaultPrevented).toBe(true)
+      expect(container.querySelector('.wb-shelf-snap-preview')).toBeNull()
+      expect(container.querySelector('.wb-shelf')?.getAttribute('data-dragging')).toBeNull()
+      expect(getUi().shelfDock.dock).toBe('right')
+
+      // Trailing synthetic click is suppressed
+      act(() => {
+        slots[0].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      })
+      expect(manager.swapIn).not.toHaveBeenCalled()
+      expect(manager.reorderShelf).not.toHaveBeenCalled()
+    } finally {
+      uninstall()
+    }
+  })
+
+  it('opens Pure White preview card inward for all 5 dock modes', () => {
+    const manager = makeLiveManager(['c1', 'c2'])
+    mountWithStage(manager)
+
+    const cases: readonly {
+      dockState: typeof DEFAULT_SHELF_DOCK_STATE
+      expectedPlacement: 'left' | 'right' | 'bottom' | 'top'
+    }[] = [
+      {
+        dockState: {
+          dock: 'right',
+          edgeOffsetRatio: 0.5,
+          floatingPos: { xRatio: 0.5, yRatio: 0.5 },
+        },
+        expectedPlacement: 'left',
+      },
+      {
+        dockState: {
+          dock: 'left',
+          edgeOffsetRatio: 0.5,
+          floatingPos: { xRatio: 0.5, yRatio: 0.5 },
+        },
+        expectedPlacement: 'right',
+      },
+      {
+        dockState: { dock: 'top', edgeOffsetRatio: 0.5, floatingPos: { xRatio: 0.5, yRatio: 0.5 } },
+        expectedPlacement: 'bottom',
+      },
+      {
+        dockState: {
+          dock: 'bottom',
+          edgeOffsetRatio: 0.5,
+          floatingPos: { xRatio: 0.5, yRatio: 0.5 },
+        },
+        expectedPlacement: 'top',
+      },
+      {
+        dockState: {
+          dock: 'floating',
+          edgeOffsetRatio: 0.5,
+          floatingPos: { xRatio: 0.2, yRatio: 0.5 },
+        },
+        expectedPlacement: 'right',
+      },
+      {
+        dockState: {
+          dock: 'floating',
+          edgeOffsetRatio: 0.5,
+          floatingPos: { xRatio: 0.8, yRatio: 0.5 },
+        },
+        expectedPlacement: 'left',
+      },
+    ]
+
+    for (const c of cases) {
+      act(() => {
+        setUi({ shelfDock: c.dockState })
+      })
+      const slot = container.querySelector<HTMLElement>('.wb-shelfslot')!
+      act(() => {
+        slot.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      })
+      const preview = container.querySelector<HTMLElement>('.wb-shelfpreview')!
+      expect(preview).not.toBeNull()
+      expect(preview.dataset.placement).toBe(c.expectedPlacement)
+    }
+  })
+
+  it('stays compatible with autoHide (4-edge reveal & floating stays visible), floatAvoid, focusMode & ⌃Tab switcher', () => {
+    vi.useFakeTimers()
+    __setSettingsForTest({ 'shelf.displayMode': 'autoHide' })
+    setUi({
+      shelfDock: { dock: 'left', edgeOffsetRatio: 0.5, floatingPos: { xRatio: 0.5, yRatio: 0.5 } },
+    })
+    const manager = makeLiveManager(['c1', 'c2'])
+    mountWithStage(manager)
+
+    // After startup peek retracts, left-docked edge strip is shown
+    act(() => vi.advanceTimersByTime(2000))
+    const edge = container.querySelector<HTMLElement>('.wb-shelfedge')
+    expect(edge?.dataset.dock).toBe('left')
+
+    // Moving mouse within 14px of left edge reveals shelf
+    act(() => {
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 8, clientY: 300 }))
+    })
+    expect(container.querySelector('.wb-shelf')?.classList.contains('revealed')).toBe(true)
+
+    // Floating mode has no edge to hide against -> stays revealed even in autoHide
+    act(() => {
+      setUi({
+        shelfDock: {
+          dock: 'floating',
+          edgeOffsetRatio: 0.5,
+          floatingPos: { xRatio: 0.5, yRatio: 0.5 },
+        },
+      })
+      vi.advanceTimersByTime(2000)
+    })
+    expect(container.querySelector('.wb-shelfedge')).toBeNull()
+    expect(container.querySelector('.wb-shelf')?.classList.contains('revealed')).toBe(true)
+
+    // floatAvoid dodges on stage mousedown and restores near docked edge (<= 24px)
+    act(() => {
+      __setSettingsForTest({ 'shelf.displayMode': 'floatAvoid' })
+      setUi({
+        shelfDock: { dock: 'top', edgeOffsetRatio: 0.5, floatingPos: { xRatio: 0.5, yRatio: 0.5 } },
+      })
+    })
+    act(() => {
+      stage.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    })
+    expect(container.querySelector('.wb-shelf')?.classList.contains('dodged')).toBe(true)
+    act(() => {
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 500, clientY: 16 }))
+    })
+    expect(container.querySelector('.wb-shelf')?.classList.contains('dodged')).toBe(false)
+
+    // ⌃Tab switcher highlights cards cleanly when docked on top
+    act(() => {
+      shelfSwitcherApi.next(false)
+    })
+    expect(shelfSwitcherApi.isActive()).toBe(true)
+    expect(container.querySelectorAll('.wb-shelfthumb')[0].classList.contains('selected')).toBe(
+      true,
+    )
+
+    // focusMode hides shelf and cancels switcher
+    act(() => {
+      setUi({ focusMode: true })
+    })
+    expect(container.querySelector('.wb-shelf')).toBeNull()
+    expect(shelfSwitcherApi.isActive()).toBe(false)
+  })
+
+  it('shrinks and clamps preview card width when right sidebar narrows stage to 380px so it never overlaps the right-edge spine stack', () => {
+    const manager = makeLiveManager(['c1', 'c2', 'c3', 'c4'])
+    // Simulate dual sidebars open narrowing `.wb-stage-inner` to 380px
+    mountWithStage(manager, 380, 600)
+
+    const slot0 = container.querySelectorAll<HTMLElement>('.wb-shelfslot')[0]
+    act(() => {
+      slot0.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    const preview = container.querySelector<HTMLElement>('.wb-shelfpreview')!
+    expect(preview).not.toBeNull()
+    expect(preview.dataset.placement).toBe('left')
+    const left = parseFloat(preview.style.left)
+    const width = parseFloat(preview.style.width)
+    expect(left).toBeGreaterThanOrEqual(12)
+    expect(width).toBeLessThan(344)
+    expect(width).toBe(317)
+    // Right edge of preview stays strictly left of the 41px expanded spine (380 - 41 = 339) with 10px gap
+    expect(left + width).toBeLessThanOrEqual(380 - 41 - 10)
+
+    // Dynamically expanding stage width (closing right sidebar) updates preview back to full 344px via sidebar layout sync
+    stage.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        right: 900,
+        bottom: 600,
+        width: 900,
+        height: 600,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect
+    act(() => {
+      setUi({ rightSidebarOpen: false, rightSidebarWidth: 256, sidebarWidth: 240 })
+    })
+    const widePreview = container.querySelector<HTMLElement>('.wb-shelfpreview')!
+    expect(parseFloat(widePreview.style.width)).toBe(344)
+    expect(parseFloat(widePreview.style.left) + 344).toBeLessThanOrEqual(900 - 41 - 10)
+  })
+
+  it('reveals the pure-paper 3-dot drag handle on hover across all 5 dock states, hides when unhovered, clears preview on handle hover, and drags immediately from handle', () => {
+    vi.useFakeTimers()
+    const manager = makeLiveManager(['c1', 'c2', 'c3', 'c4'])
+    mountWithStage(manager, 1000, 600)
+
+    const shelfEl = () => container.querySelector<HTMLElement>('.wb-shelf')!
+    const handleEl = () => container.querySelector<HTMLElement>('.wb-shelf-handle')!
+
+    // 1. Unhovered right-docked shelf: handle is hidden
+    expect(handleEl().dataset.visible).toBe('false')
+    expect(handleEl().classList.contains('visible')).toBe(false)
+    expect(handleEl().dataset.dock).toBe('right')
+    const initialRightTop = parseFloat(shelfEl().style.top)
+
+    // 2. Hovering right-docked shelf & spine 0/1 reveals handle and preview card with 0px top jump
+    act(() => {
+      shelfEl().dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      container
+        .querySelectorAll<HTMLElement>('.wb-shelfslot')[0]
+        .dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    expect(handleEl().dataset.visible).toBe('true')
+    expect(handleEl().classList.contains('visible')).toBe(true)
+    expect(container.querySelector('.wb-shelfpreview')).not.toBeNull()
+    expect(parseFloat(shelfEl().style.top)).toBe(initialRightTop)
+
+    act(() => {
+      container
+        .querySelectorAll<HTMLElement>('.wb-shelfslot')[1]
+        .dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    expect(parseFloat(shelfEl().style.top)).toBe(initialRightTop)
+
+    // Moving pointer onto the handle clears the expanded preview card while keeping top stationary (0px jump)
+    act(() => {
+      handleEl().dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    expect(container.querySelector('.wb-shelfpreview')).toBeNull()
+    expect(handleEl().dataset.visible).toBe('true')
+    expect(parseFloat(shelfEl().style.top)).toBe(initialRightTop)
+
+    // Dragging the handle on right-docked shelf immediately enters `dock` mode (without 26px cross-axis threshold!)
+    act(() => {
+      handleEl().dispatchEvent(makePointerEvent('pointerdown', { clientX: 988, clientY: 245 }))
+      window.dispatchEvent(makePointerEvent('pointermove', { clientX: 980, clientY: 245 }))
+    })
+    expect(shelfEl().dataset.dragging).toBe('dock')
+    // Move to top edge and release -> docks to top
+    act(() => {
+      window.dispatchEvent(makePointerEvent('pointermove', { clientX: 500, clientY: 20 }))
+      window.dispatchEvent(makePointerEvent('pointerup', { clientX: 500, clientY: 20 }))
+    })
+    expect(getUi().shelfDock.dock).toBe('top')
+    expect(handleEl().dataset.dock).toBe('top')
+    expect(handleEl().dataset.orientation).toBe('horizontal')
+
+    // Leaving shelf hides the handle after the 180ms leave grace
+    act(() => {
+      shelfEl().dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+      vi.advanceTimersByTime(200)
+    })
+    expect(handleEl().dataset.visible).toBe('false')
+
+    // 3. Hovering top-docked shelf reveals horizontal handle with 0px left jump and dragging it parks in center floating
+    const initialTopLeft = parseFloat(shelfEl().style.left)
+    act(() => {
+      shelfEl().dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      container
+        .querySelectorAll<HTMLElement>('.wb-shelfslot')[0]
+        .dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    expect(handleEl().dataset.visible).toBe('true')
+    expect(parseFloat(shelfEl().style.left)).toBe(initialTopLeft)
+    act(() => {
+      handleEl().dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    expect(parseFloat(shelfEl().style.left)).toBe(initialTopLeft)
+    act(() => {
+      handleEl().dispatchEvent(makePointerEvent('pointerdown', { clientX: 445, clientY: 12 }))
+      window.dispatchEvent(makePointerEvent('pointermove', { clientX: 445, clientY: 18 }))
+    })
+    expect(shelfEl().dataset.dragging).toBe('dock')
+    act(() => {
+      window.dispatchEvent(makePointerEvent('pointermove', { clientX: 460, clientY: 280 }))
+      window.dispatchEvent(makePointerEvent('pointerup', { clientX: 460, clientY: 280 }))
+    })
+    expect(getUi().shelfDock.dock).toBe('floating')
+  })
+
+  it('keeps preview card alive when moving pointer from spine into preview and opens document on preview click across docked & floating states', async () => {
+    vi.useFakeTimers()
+    const manager = makeLiveManager(['c1', 'c2', 'c3'])
+    mountWithStage(manager, 1000, 600)
+
+    const shelfEl = () => container.querySelector<HTMLElement>('.wb-shelf')!
+    const handleEl = () => container.querySelector<HTMLElement>('.wb-shelf-handle')!
+
+    // 1. Right-docked: hover spine 1 -> preview opens -> leave shelf & enter preview -> stays open past grace timer
+    const slots = container.querySelectorAll<HTMLElement>('.wb-shelfslot')
+    act(() => {
+      shelfEl().dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      slots[1].dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    const preview = container.querySelector<HTMLElement>('.wb-shelfpreview')!
+    expect(preview).not.toBeNull()
+    expect(preview.getAttribute('role')).toBe('button')
+    expect(preview.getAttribute('aria-label')).toBe(t('shelf.swapHint', { title: 'c2.md' }))
+    expect(preview.dataset.interactive).toBe('true')
+
+    act(() => {
+      shelfEl().dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+      vi.advanceTimersByTime(80)
+      preview.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      vi.advanceTimersByTime(250)
+    })
+    expect(container.querySelector('.wb-shelfpreview')).not.toBeNull()
+    expect(handleEl().dataset.visible).toBe('true')
+
+    // Clicking preview swaps in c2, closes preview, and clears shelfHovered
+    await act(async () => {
+      preview.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(manager.swapIn).toHaveBeenCalledTimes(1)
+    expect(manager.swapIn).toHaveBeenCalledWith('c2')
+    expect(container.querySelector('.wb-shelfpreview')).toBeNull()
+    expect(handleEl().dataset.visible).toBe('false')
+
+    // 2. Floating dock state: clicking a spine opens document AND clicking preview card opens document
+    act(() => {
+      setUi({
+        shelfDock: {
+          dock: 'floating',
+          edgeOffsetRatio: 0.5,
+          floatingPos: { xRatio: 0.5, yRatio: 0.5 },
+        },
+      })
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 500, clientY: 300 }))
+    })
+    expect(shelfEl().dataset.dock).toBe('floating')
+
+    // 2a. Clicking a spine directly in floating mode opens c1
+    const floatSlots = container.querySelectorAll<HTMLElement>('.wb-shelfslot')
+    act(() => {
+      floatSlots[0].dispatchEvent(makePointerEvent('pointerdown', { clientX: 500, clientY: 260 }))
+      window.dispatchEvent(makePointerEvent('pointerup', { clientX: 500, clientY: 260 }))
+    })
+    await act(async () => {
+      floatSlots[0].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(manager.swapIn).toHaveBeenCalledTimes(2)
+    expect(manager.swapIn).toHaveBeenLastCalledWith('c1')
+
+    // 2b. Hovering spine 2 in floating mode -> moving onto preview -> clicking preview opens c3
+    act(() => {
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 500, clientY: 300 }))
+    })
+    act(() => {
+      shelfEl().dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      floatSlots[2].dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    const floatPreview = container.querySelector<HTMLElement>('.wb-shelfpreview')!
+    expect(floatPreview).not.toBeNull()
+    expect(floatPreview.dataset.dock).toBe('floating')
+
+    act(() => {
+      shelfEl().dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+      vi.advanceTimersByTime(100)
+      floatPreview.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      vi.advanceTimersByTime(250)
+    })
+    expect(container.querySelector('.wb-shelfpreview')).not.toBeNull()
+
+    await act(async () => {
+      floatPreview.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(manager.swapIn).toHaveBeenCalledTimes(3)
+    expect(manager.swapIn).toHaveBeenLastCalledWith('c3')
+    expect(container.querySelector('.wb-shelfpreview')).toBeNull()
+
+    // 3. Leaving preview completely collapses it after the 180ms grace timer
+    act(() => {
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 500, clientY: 300 }))
+    })
+    act(() => {
+      shelfEl().dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      floatSlots[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    const previewToLeave = container.querySelector<HTMLElement>('.wb-shelfpreview')!
+    act(() => {
+      shelfEl().dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+      previewToLeave.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      previewToLeave.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+      vi.advanceTimersByTime(200)
+    })
+    expect(container.querySelector('.wb-shelfpreview')).toBeNull()
+
+    // 4. During ⌃Tab keyboard switcher, preview is marked non-interactive and ignores clicks
+    act(() => {
+      shelfSwitcherApi.next(false)
+    })
+    const switcherPreview = container.querySelector<HTMLElement>('.wb-shelfpreview')!
+    expect(switcherPreview).not.toBeNull()
+    expect(switcherPreview.dataset.interactive).toBe('false')
+    expect(switcherPreview.getAttribute('role')).toBeNull()
+    await act(async () => {
+      switcherPreview.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(manager.swapIn).toHaveBeenCalledTimes(3)
   })
 })

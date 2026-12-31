@@ -386,6 +386,12 @@
   --shelf-close-hover-bg: #e3dbcb;
   --shelf-preview-shadow: 0 12px 32px rgba(60, 45, 25, 0.14), 0 2px 6px rgba(60, 45, 25, 0.07);
   --shelf-fallback-bg: #f8f4ec;
+  --shelf-float-shadow: 0 4px 14px rgba(60, 45, 25, 0.12), 0 1px 3px rgba(60, 45, 25, 0.07);
+  --shelf-snap-bg: rgba(139, 83, 47, 0.09);
+  --shelf-snap-border: rgba(139, 83, 47, 0.45);
+  --shelf-insert-line: #8b532f;
+  --shelf-handle-dot: #9e9384;
+  --shelf-handle-dot-hover: #744120;
 
   /* Preferences, Command Palette & Welcome surfaces (Issue #286) — Warm Paper Light */
   --prefs-switch-off-bg: #d3cbbc;
@@ -871,6 +877,12 @@
   --shelf-close-hover-bg: #363028;
   --shelf-preview-shadow: 0 14px 36px rgba(0, 0, 0, 0.58), 0 2px 8px rgba(0, 0, 0, 0.36);
   --shelf-fallback-bg: #26211b;
+  --shelf-float-shadow: 0 6px 18px rgba(0, 0, 0, 0.48), 0 1px 4px rgba(0, 0, 0, 0.32);
+  --shelf-snap-bg: rgba(212, 149, 99, 0.14);
+  --shelf-snap-border: rgba(212, 149, 99, 0.5);
+  --shelf-insert-line: #d49563;
+  --shelf-handle-dot: #8a806f;
+  --shelf-handle-dot-hover: #e4aa7b;
 
   /* Preferences, Command Palette & Welcome surfaces (Issue #286) — Warm Paper Dark */
   --prefs-switch-off-bg: #423b32;
@@ -1359,6 +1371,12 @@
   --shelf-close-hover-bg: #e5e5ec;
   --shelf-preview-shadow: 0 12px 32px rgba(24, 24, 27, 0.12), 0 2px 6px rgba(24, 24, 27, 0.06);
   --shelf-fallback-bg: #f9f9fb;
+  --shelf-float-shadow: 0 4px 14px rgba(24, 24, 27, 0.1), 0 1px 3px rgba(24, 24, 27, 0.06);
+  --shelf-snap-bg: rgba(62, 99, 135, 0.08);
+  --shelf-snap-border: rgba(62, 99, 135, 0.42);
+  --shelf-insert-line: #3e6387;
+  --shelf-handle-dot: #a1a1aa;
+  --shelf-handle-dot-hover: #3e6387;
 
   /* Preferences, Command Palette & Welcome surfaces (Issue #286) — Pure White (anchor palette) */
   --prefs-switch-off-bg: #d5d5df;
@@ -1842,6 +1860,12 @@
   --shelf-close-hover-bg: #323240;
   --shelf-preview-shadow: 0 14px 36px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.4);
   --shelf-fallback-bg: #18181f;
+  --shelf-float-shadow: 0 6px 20px rgba(0, 0, 0, 0.54), 0 1px 4px rgba(0, 0, 0, 0.36);
+  --shelf-snap-bg: rgba(122, 163, 204, 0.14);
+  --shelf-snap-border: rgba(122, 163, 204, 0.48);
+  --shelf-insert-line: #7aa3cc;
+  --shelf-handle-dot: #7c7c8c;
+  --shelf-handle-dot-hover: #9bc0e6;
 
   /* Preferences, Command Palette & Welcome surfaces (Issue #286) — True Black Dark */
   --prefs-switch-off-bg: #383844;

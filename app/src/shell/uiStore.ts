@@ -11,6 +11,13 @@ import {
   type RailPanelId,
   type SidebarSide,
 } from './iconRailOrder'
+import {
+  normalizeShelfDockState,
+  readStoredShelfDockState,
+  shelfDockStatesEqual,
+  writeStoredShelfDockState,
+  type ShelfDockState,
+} from './shelf/shelfModel'
 import type { SshSavedHost } from '../platform/types'
 
 export type NoticeKind = 'changed' | 'deleted'
@@ -77,6 +84,8 @@ export interface UiState {
   rightSidebarPanel: RailPanelId | null
   /** Expanded right sidebar width in px (Issue #325); preserved across collapses. */
   rightSidebarWidth: number
+  /** Shelf docking position & floating coordinates (Issue #326); persisted via session.json + localStorage. */
+  shelfDock: ShelfDockState
   /** Bumped to focus the search input (search.focus). */
   searchFocusVersion: number
   workspaceRoot: string | null
@@ -124,6 +133,7 @@ let state: UiState = {
   rightSidebarOpen: false,
   rightSidebarPanel: initialDualRailOrder.right[0] ?? null,
   rightSidebarWidth: SIDEBAR_DEFAULT_WIDTH,
+  shelfDock: readStoredShelfDockState(),
   searchFocusVersion: 0,
   workspaceRoot: null,
   treeVersion: 0,
@@ -447,6 +457,17 @@ export function setUi(patch: Partial<UiState>): void {
           rightSidebarWidth: clamped.rightWidth,
         }
       }
+    }
+  }
+  if (patch.shelfDock !== undefined) {
+    const normalized = normalizeShelfDockState(patch.shelfDock)
+    if (shelfDockStatesEqual(state.shelfDock, normalized)) {
+      const rest = { ...patch }
+      delete rest.shelfDock
+      patch = rest
+    } else {
+      patch = { ...patch, shelfDock: normalized }
+      writeStoredShelfDockState(normalized)
     }
   }
   let changed = false

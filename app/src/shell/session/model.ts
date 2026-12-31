@@ -4,6 +4,7 @@
 import type { StageNode } from '../stage/splitTree'
 import { clampSidebarWidth, SIDEBAR_DEFAULT_WIDTH } from '../sidebarResize'
 import { isRailPanelId, normalizeDualRailOrder, type RailPanelId } from '../iconRailOrder'
+import { normalizeShelfDockState, type ShelfDockState } from '../shelf/shelfModel'
 import { normalizeSplitLayout, type SplitLayout } from '../../modules/markdown/splitSync'
 
 export interface SessionCardState {
@@ -49,6 +50,8 @@ export interface Session {
   }
   stage: StageNode | null
   shelf: string[]
+  /** Optional shelf dock state (4 edges or floating island, Issue #326); defaults to `'right'`. */
+  shelfDock?: ShelfDockState
   focused: string | null
   cards: Record<string, SessionCardState>
   window?: SessionWindow
@@ -151,6 +154,7 @@ export function parseSession(text: string): Session | null {
     shelf: Array.isArray(s.shelf)
       ? (s.shelf as unknown[]).filter((x): x is string => typeof x === 'string')
       : [],
+    shelfDock: normalizeShelfDockState(s.shelfDock),
     focused: typeof s.focused === 'string' ? s.focused : null,
     cards,
     window: validateWindow(s.window),

@@ -456,6 +456,12 @@ describe('theme tokens', () => {
       '--shelf-close-hover-bg',
       '--shelf-preview-shadow',
       '--shelf-fallback-bg',
+      '--shelf-float-shadow',
+      '--shelf-snap-bg',
+      '--shelf-snap-border',
+      '--shelf-insert-line',
+      '--shelf-handle-dot',
+      '--shelf-handle-dot-hover',
       '--prefs-switch-off-bg',
       '--prefs-switch-thumb',
       '--prefs-kbd-bg',
@@ -923,6 +929,18 @@ describe('theme tokens', () => {
 
     const previewBar = styles.match(/\.wb-shelfpreview-head::before\s*\{([^}]+)\}/)?.[1] ?? ''
     expect(previewBar).toContain('var(--sb-c1)')
+
+    // Issue #326: 4-edge docking, floating compact island, snap preview & reorder insertion line
+    expect(styles).toContain(".wb-shelf[data-dock='left']")
+    expect(styles).toContain(".wb-shelf[data-dock='top']")
+    expect(styles).toContain(".wb-shelf[data-dock='bottom']")
+    expect(styles).toContain(".wb-shelf[data-dock='floating']")
+    expect(styles).toContain('.wb-shelf-handle')
+    expect(styles).toContain('.wb-shelf-snap-preview')
+    expect(styles).toContain('.wb-shelf-insert-line')
+    expect(styles).toContain('var(--shelf-snap-bg)')
+    expect(styles).toContain('var(--shelf-insert-line)')
+    expect(styles).toContain('var(--shelf-float-shadow)')
   })
 
   it('pure palette uses Swiss sans-serif --doc-font while warm keeps serif, and dark code card stays scoped to .wb-codeblock (Issue #280)', () => {

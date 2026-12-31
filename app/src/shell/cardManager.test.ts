@@ -1817,4 +1817,51 @@ describe('shell excerpt and link services (ADR 0004 §2.3, ADR 0009 §2.5)', () 
       for (const c of [...m.cards]) c.dispose()
     }
   })
+
+  it('reorderShelf updates shelf order, notifies subscribers for persistence, and ignores no-op/out-of-bounds indices (Issue #326)', async () => {
+    const plat = fakePlatform()
+    plat.files.set('/docs/c.md', 'ccc')
+    plat.files.set('/docs/d.md', 'ddd')
+    const m = new CardManager({ platform: plat, notify: () => {} })
+    const a = (await m.open('/docs/a.md'))!
+    const b = (await m.open('/docs/b.md'))!
+    const c = (await m.open('/docs/c.md'))!
+    const d = (await m.open('/docs/d.md'))!
+    await m.collapse(a)
+    await m.collapse(b)
+    await m.collapse(c)
+    const idA = m.cardId(a)
+    const idB = m.cardId(b)
+    const idC = m.cardId(c)
+    expect(m.shelf).toEqual([idC, idB, idA])
+
+    let notifications = 0
+    const unsub = m.onChange(() => {
+      notifications++
+    })
+
+    // Valid reorder moves front item (idC) to end
+    expect(m.reorderShelf(0, 2)).toBe(true)
+    expect(m.shelf).toEqual([idB, idA, idC])
+    expect(notifications).toBe(1)
+
+    // Captured session reflects the new shelf order
+    const captured = captureSession(m, { x: 0, y: 0, w: 1200, h: 800 })
+    expect(captured.shelf).toEqual([idB, idA, idC])
+
+    // Out-of-bounds target clamps cleanly
+    expect(m.reorderShelf(2, -10)).toBe(true)
+    expect(m.shelf).toEqual([idC, idB, idA])
+    expect(notifications).toBe(2)
+
+    // No-op & invalid indices do not notify
+    expect(m.reorderShelf(1, 1)).toBe(false)
+    expect(m.reorderShelf(-1, 2)).toBe(false)
+    expect(m.reorderShelf(9, 0)).toBe(false)
+    expect(m.reorderShelf(Number.NaN, 1)).toBe(false)
+    expect(notifications).toBe(2)
+
+    unsub()
+    for (const card of [a, b, c, d]) card.dispose()
+  })
 })
