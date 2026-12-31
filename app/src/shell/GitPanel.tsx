@@ -126,10 +126,16 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>({})
   const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null)
   const [contextMenu, setContextMenu] = useState<{
+    seq: number
     x: number
     y: number
     target: GitContextTarget
   } | null>(null)
+  const contextMenuSeqRef = useRef(0)
+  const openMenuAt = (x: number, y: number, target: GitContextTarget) => {
+    contextMenuSeqRef.current += 1
+    setContextMenu({ seq: contextMenuSeqRef.current, x, y, target })
+  }
   const composingRef = useRef(false)
   const branchComposingRef = useRef(false)
   const popoverRef = useRef<HTMLDivElement | null>(null)
@@ -681,11 +687,7 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
         onContextMenu={(e) => {
           e.preventDefault()
           e.stopPropagation()
-          setContextMenu({
-            x: e.clientX,
-            y: e.clientY,
-            target: { kind: 'file', file, staged },
-          })
+          openMenuAt(e.clientX, e.clientY, { kind: 'file', file, staged })
         }}
       >
         <GitFileIcon name={name} />
@@ -768,15 +770,11 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
             onContextMenu={(e) => {
               e.preventDefault()
               e.stopPropagation()
-              setContextMenu({
-                x: e.clientX,
-                y: e.clientY,
-                target: {
-                  kind: 'folder',
-                  node,
-                  staged,
-                  files: collectFolderFiles(node),
-                },
+              openMenuAt(e.clientX, e.clientY, {
+                kind: 'folder',
+                node,
+                staged,
+                files: collectFolderFiles(node),
               })
             }}
           >
@@ -1089,16 +1087,12 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
               onContextMenu={(e) => {
                 e.preventDefault()
                 e.stopPropagation()
-                setContextMenu({
-                  x: e.clientX,
-                  y: e.clientY,
-                  target: {
-                    kind: 'section',
-                    staged: true,
-                    viewMode: git.viewMode,
-                    hasFolders: collectAllFolderPaths(stagedTree).length > 0,
-                    trackedCount: status.staged.length,
-                  },
+                openMenuAt(e.clientX, e.clientY, {
+                  kind: 'section',
+                  staged: true,
+                  viewMode: git.viewMode,
+                  hasFolders: collectAllFolderPaths(stagedTree).length > 0,
+                  trackedCount: status.staged.length,
                 })
               }}
             >
@@ -1135,16 +1129,12 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
               onContextMenu={(e) => {
                 e.preventDefault()
                 e.stopPropagation()
-                setContextMenu({
-                  x: e.clientX,
-                  y: e.clientY,
-                  target: {
-                    kind: 'section',
-                    staged: false,
-                    viewMode: git.viewMode,
-                    hasFolders: collectAllFolderPaths(workingTree).length > 0,
-                    trackedCount: status?.unstaged.length ?? 0,
-                  },
+                openMenuAt(e.clientX, e.clientY, {
+                  kind: 'section',
+                  staged: false,
+                  viewMode: git.viewMode,
+                  hasFolders: collectAllFolderPaths(workingTree).length > 0,
+                  trackedCount: status?.unstaged.length ?? 0,
                 })
               }}
             >
@@ -1216,15 +1206,11 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
                   onContextMenu={(e) => {
                     e.preventDefault()
                     e.stopPropagation()
-                    setContextMenu({
-                      x: e.clientX,
-                      y: e.clientY,
-                      target: {
-                        kind: 'commit',
-                        commit: c,
-                        index: idx,
-                        canUndo: idx === 0 && !status.detached,
-                      },
+                    openMenuAt(e.clientX, e.clientY, {
+                      kind: 'commit',
+                      commit: c,
+                      index: idx,
+                      canUndo: idx === 0 && !status.detached,
                     })
                   }}
                 >
@@ -1242,6 +1228,7 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
 
       {contextMenu && (
         <GitContextMenu
+          key={contextMenu.seq}
           x={contextMenu.x}
           y={contextMenu.y}
           os={plat.os}

@@ -435,11 +435,6 @@ export function GitContextMenu({
     [entries],
   )
 
-  useEffect(() => {
-    activeIndexRef.current = 0
-    setActiveIndex(0)
-  }, [target, x, y])
-
   // Focus menu on mount & refine position from measured bounding rect (flip + clamp).
   useEffect(() => {
     menuRef.current?.focus({ preventScroll: true })
