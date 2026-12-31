@@ -8,6 +8,12 @@ export const MINDMAP_MAX_NODES = 10_000
 export const MINDMAP_HISTORY_LIMIT = 100
 export const MINDMAP_MIN_ZOOM = 0.25
 export const MINDMAP_MAX_ZOOM = 2.5
+export const MINDMAP_FALLBACK_VIEWPORT_WIDTH = 800
+export const MINDMAP_FALLBACK_VIEWPORT_HEIGHT = 560
+export const MINDMAP_MIN_MEASURED_SIZE = 40
+
+const WHEEL_ZOOM_MAX_ABS_DELTA = 18
+const WHEEL_ZOOM_SENSITIVITY = 0.008
 
 export type MindMapLayoutMode = 'right' | 'balanced'
 
@@ -52,9 +58,63 @@ export interface MindMapHistory {
   limit: number
 }
 
-function clampZoom(zoom: number): number {
+export function clampMindMapZoom(zoom: number): number {
   if (!Number.isFinite(zoom)) return 1
   return Math.min(MINDMAP_MAX_ZOOM, Math.max(MINDMAP_MIN_ZOOM, zoom))
+}
+
+/**
+ * Zooms a viewport strictly around the viewport's geometric center
+ * `(viewportWidth / 2, viewportHeight / 2)` using exact floating-point math
+ * (zero per-step `Math.round`), keeping the world coordinate at viewport center
+ * invariant and preventing cumulative drift across repeated zoom-in/out steps.
+ */
+export function zoomViewportAroundCenter(
+  viewport: MindMapViewport,
+  targetZoom: number,
+  viewportWidth: number,
+  viewportHeight: number,
+): MindMapViewport {
+  const safeZoom =
+    Number.isFinite(viewport.zoom) && viewport.zoom > 0 ? clampMindMapZoom(viewport.zoom) : 1
+  const nextZoom = clampMindMapZoom(targetZoom)
+  if (nextZoom === safeZoom) {
+    return {
+      x: viewport.x,
+      y: viewport.y,
+      zoom: safeZoom,
+    }
+  }
+  const cx = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth / 2 : 0
+  const cy = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight / 2 : 0
+  const ratio = nextZoom / safeZoom
+  return {
+    x: cx - (cx - viewport.x) * ratio,
+    y: cy - (cy - viewport.y) * ratio,
+    zoom: nextZoom,
+  }
+}
+
+/**
+ * Computes the next target zoom for trackpad pinch (`ctrlKey`) or
+ * `Cmd/Ctrl + wheel` gestures using smooth exponential scaling so tiny
+ * fractional `deltaY` ticks never explode while discrete mouse wheel notches
+ * remain bounded at ~1.15× per step.
+ */
+export function computeWheelZoomTarget(currentZoom: number, deltaY: number, deltaMode = 0): number {
+  const safeZoom = clampMindMapZoom(currentZoom)
+  if (!Number.isFinite(deltaY) || deltaY === 0) return safeZoom
+  const pixelDelta = deltaMode === 1 ? deltaY * 16 : deltaMode === 2 ? deltaY * 240 : deltaY
+  const clampedDelta = Math.max(
+    -WHEEL_ZOOM_MAX_ABS_DELTA,
+    Math.min(WHEEL_ZOOM_MAX_ABS_DELTA, pixelDelta),
+  )
+  const factor = Math.exp(-clampedDelta * WHEEL_ZOOM_SENSITIVITY)
+  return clampMindMapZoom(safeZoom * factor)
+}
+
+function clampZoom(zoom: number): number {
+  return clampMindMapZoom(zoom)
 }
 
 export function cloneNode(node: MindMapNode): MindMapNode {

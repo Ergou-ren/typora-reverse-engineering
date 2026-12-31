@@ -549,3 +549,252 @@ describe('MindMapCard Scheme 3 visual hierarchy, full-path highlight & quick "+"
     })
   })
 })
+
+describe('MindMapCard viewport-center zoom anchoring, smooth pinch & deferred fit (Issue #319)', () => {
+  function mockRect(
+    el: HTMLElement,
+    rect: { left: number; top: number; width: number; height: number },
+  ): void {
+    vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({
+      ...rect,
+      right: rect.left + rect.width,
+      bottom: rect.top + rect.height,
+      x: rect.left,
+      y: rect.top,
+      toJSON: () => ({}),
+    } as DOMRect)
+  }
+
+  it('anchors ctrlKey/metaKey wheel zoom and zoom buttons strictly at viewport center regardless of cursor corner and preserves < 0.5px round-trip precision', () => {
+    const { ctx } = makeCtx()
+    let doc = createDefaultMindMapDocument('Center Anchor', 'balanced')
+    doc = addChild(doc, 'root', 'Left Branch', 'l1').doc
+    doc = addChild(doc, 'root', 'Right Branch', 'r1').doc
+    doc = {
+      ...doc,
+      viewport: { x: 420.25, y: 275.75, zoom: 1 },
+    }
+    const card = new MindMapCard(ctx, { path: '/ws/zoom-center.mindmap' }, { initialDoc: doc })
+    mountFocusedCard(card)
+
+    const rootEl = document.querySelector<HTMLElement>('.wb-mindmap-root')!
+    const viewport = document.querySelector<HTMLElement>('[data-testid="mindmap-viewport"]')!
+    // Deliberately give rootEl and viewport different rects to confirm viewport is measured directly
+    mockRect(rootEl, { left: 0, top: 0, width: 1200, height: 800 })
+    const vpWidth = 920
+    const vpHeight = 620
+    mockRect(viewport, { left: 240, top: 64, width: vpWidth, height: vpHeight })
+
+    const worldCenter = () => {
+      const vp = card.getViewport()
+      return {
+        wx: (vpWidth / 2 - vp.x) / vp.zoom,
+        wy: (vpHeight / 2 - vp.y) / vp.zoom,
+      }
+    }
+    const initialVp = card.getViewport()
+    const initialCenter = worldCenter()
+
+    // 1. Trackpad pinch (ctrlKey) with cursor at TOP-LEFT corner (left, top)
+    const pinchTopLeft = new WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      deltaY: -1.5,
+      clientX: 240,
+      clientY: 64,
+    })
+    act(() => {
+      viewport.dispatchEvent(pinchTopLeft)
+    })
+    expect(pinchTopLeft.defaultPrevented).toBe(true)
+    const afterPinch1 = card.getViewport()
+    // Smooth tiny pinch delta must NOT explode by 1.1x
+    expect(afterPinch1.zoom).toBeGreaterThan(1)
+    expect(afterPinch1.zoom).toBeLessThan(1.03)
+    expect(worldCenter().wx).toBeCloseTo(initialCenter.wx, 6)
+    expect(worldCenter().wy).toBeCloseTo(initialCenter.wy, 6)
+
+    // 2. Trackpad pinch (ctrlKey) with cursor at BOTTOM-RIGHT corner (left+width, top+height)
+    const pinchBottomRight = new WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      deltaY: -2,
+      clientX: 240 + vpWidth,
+      clientY: 64 + vpHeight,
+    })
+    act(() => {
+      viewport.dispatchEvent(pinchBottomRight)
+    })
+    expect(pinchBottomRight.defaultPrevented).toBe(true)
+    expect(card.getViewport().zoom).toBeGreaterThan(afterPinch1.zoom)
+    expect(card.getViewport().zoom).toBeLessThan(1.06)
+    expect(worldCenter().wx).toBeCloseTo(initialCenter.wx, 6)
+    expect(worldCenter().wy).toBeCloseTo(initialCenter.wy, 6)
+
+    // 3. Cmd + wheel (metaKey) with cursor near top-right corner
+    const metaWheelIn = new WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      metaKey: true,
+      deltaY: -100,
+      clientX: 1150,
+      clientY: 70,
+    })
+    act(() => {
+      viewport.dispatchEvent(metaWheelIn)
+    })
+    expect(metaWheelIn.defaultPrevented).toBe(true)
+    expect(worldCenter().wx).toBeCloseTo(initialCenter.wx, 6)
+    expect(worldCenter().wy).toBeCloseTo(initialCenter.wy, 6)
+
+    // Undo the 3 wheel zoom steps with matching positive deltas -> zero cumulative drift
+    act(() => {
+      viewport.dispatchEvent(
+        new WheelEvent('wheel', {
+          bubbles: true,
+          cancelable: true,
+          metaKey: true,
+          deltaY: 100,
+          clientX: 240,
+          clientY: 64,
+        }),
+      )
+      viewport.dispatchEvent(
+        new WheelEvent('wheel', {
+          bubbles: true,
+          cancelable: true,
+          ctrlKey: true,
+          deltaY: 2,
+          clientX: 240,
+          clientY: 64,
+        }),
+      )
+      viewport.dispatchEvent(
+        new WheelEvent('wheel', {
+          bubbles: true,
+          cancelable: true,
+          ctrlKey: true,
+          deltaY: 1.5,
+          clientX: 240,
+          clientY: 64,
+        }),
+      )
+    })
+    expect(card.getViewport().zoom).toBeCloseTo(initialVp.zoom, 6)
+    expect(Math.abs(card.getViewport().x - initialVp.x)).toBeLessThan(0.5)
+    expect(Math.abs(card.getViewport().y - initialVp.y)).toBeLessThan(0.5)
+
+    // 4. Repeated zoom-in then zoom-out via toolbar buttons keeps viewport center invariant (< 0.5px drift)
+    const zoomInBtn = document.querySelector<HTMLButtonElement>('[data-action="zoom-in"]')!
+    const zoomOutBtn = document.querySelector<HTMLButtonElement>('[data-action="zoom-out"]')!
+    for (let i = 0; i < 6; i++) {
+      act(() => {
+        zoomInBtn.click()
+      })
+      expect(worldCenter().wx).toBeCloseTo(initialCenter.wx, 6)
+      expect(worldCenter().wy).toBeCloseTo(initialCenter.wy, 6)
+    }
+    for (let i = 0; i < 6; i++) {
+      act(() => {
+        zoomOutBtn.click()
+      })
+      expect(worldCenter().wx).toBeCloseTo(initialCenter.wx, 6)
+      expect(worldCenter().wy).toBeCloseTo(initialCenter.wy, 6)
+    }
+    expect(card.getViewport().zoom).toBeCloseTo(initialVp.zoom, 6)
+    expect(Math.abs(card.getViewport().x - initialVp.x)).toBeLessThan(0.5)
+    expect(Math.abs(card.getViewport().y - initialVp.y)).toBeLessThan(0.5)
+
+    // 5. Regular non-zoom wheel pans smoothly and prevents default native scroll
+    const beforePan = card.getViewport()
+    const panWheel = new WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      deltaX: 24,
+      deltaY: -18,
+    })
+    act(() => {
+      viewport.dispatchEvent(panWheel)
+    })
+    expect(panWheel.defaultPrevented).toBe(true)
+    expect(card.getViewport().x).toBeCloseTo(beforePan.x - 24, 6)
+    expect(card.getViewport().y).toBeCloseTo(beforePan.y + 18, 6)
+
+    act(() => {
+      card.dispose()
+    })
+  })
+
+  it('re-fits initial viewport once real non-zero dimensions arrive via ResizeObserver, unless user already interacted', () => {
+    let resizeCallbacks: ResizeObserverCallback[] = []
+    const originalRO = globalThis.ResizeObserver
+    class MockResizeObserver {
+      private readonly cb: ResizeObserverCallback
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb
+        resizeCallbacks.push(cb)
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {
+        resizeCallbacks = resizeCallbacks.filter((fn) => fn !== this.cb)
+      }
+    }
+    ;(globalThis as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver =
+      MockResizeObserver as unknown as typeof ResizeObserver
+
+    try {
+      const { ctx } = makeCtx()
+      let doc = createDefaultMindMapDocument('Deferred Fit', 'right')
+      doc = addChild(doc, 'root', 'Branch A', 'a').doc
+
+      // Case 1: mounts at 0x0, then receives real 1100x700 viewport dimensions -> re-centers once
+      const card1 = new MindMapCard(ctx, { path: '/ws/deferred.mindmap' }, { initialDoc: doc })
+      mountFocusedCard(card1)
+      const vp1 = document.querySelector<HTMLElement>('[data-testid="mindmap-viewport"]')!
+      const beforeFit = card1.getViewport()
+      mockRect(vp1, { left: 0, top: 0, width: 1100, height: 700 })
+      act(() => {
+        for (const cb of [...resizeCallbacks]) {
+          cb([], {} as ResizeObserver)
+        }
+      })
+      const afterFit = card1.getViewport()
+      expect(afterFit.x).not.toBe(beforeFit.x)
+      const bounds = card1.getLayout().bounds
+      const boundsCenterX = bounds.minX + bounds.width / 2
+      const boundsCenterY = bounds.minY + bounds.height / 2
+      expect(afterFit.x + boundsCenterX * afterFit.zoom).toBeCloseTo(1100 / 2, 4)
+      expect(afterFit.y + boundsCenterY * afterFit.zoom).toBeCloseTo(700 / 2, 4)
+
+      act(() => {
+        card1.dispose()
+      })
+
+      // Case 2: user manually zooms before ResizeObserver fires -> deferred fit is cancelled
+      resizeCallbacks = []
+      const card2 = new MindMapCard(ctx, { path: '/ws/manual.mindmap' }, { initialDoc: doc })
+      mountFocusedCard(card2)
+      const vp2 = document.querySelector<HTMLElement>('[data-testid="mindmap-viewport"]')!
+      act(() => {
+        card2.zoomIn()
+      })
+      const manualVp = card2.getViewport()
+      mockRect(vp2, { left: 0, top: 0, width: 1100, height: 700 })
+      act(() => {
+        for (const cb of [...resizeCallbacks]) {
+          cb([], {} as ResizeObserver)
+        }
+      })
+      expect(card2.getViewport()).toEqual(manualVp)
+
+      act(() => {
+        card2.dispose()
+      })
+    } finally {
+      ;(globalThis as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver = originalRO
+    }
+  })
+})

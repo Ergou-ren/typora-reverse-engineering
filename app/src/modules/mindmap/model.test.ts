@@ -8,6 +8,7 @@ import {
   addSibling,
   canRedo,
   canUndo,
+  computeWheelZoomTarget,
   countNodes,
   createDefaultMindMapDocument,
   createHistory,
@@ -16,6 +17,8 @@ import {
   expandAncestors,
   findNode,
   MINDMAP_MAX_DEPTH,
+  MINDMAP_MAX_ZOOM,
+  MINDMAP_MIN_ZOOM,
   parseMindMapDocument,
   pushHistory,
   redoHistory,
@@ -25,7 +28,9 @@ import {
   toggleCollapse,
   undoHistory,
   updateText,
+  zoomViewportAroundCenter,
   type MindMapDocument,
+  type MindMapViewport,
 } from './model'
 
 describe('mindmap schema v1 parsing & serialization', () => {
@@ -266,5 +271,67 @@ describe('mindmap immutable tree operations & cycle guards', () => {
       const val = m[1].trim()
       expect(val.startsWith('var(--radius')).toBe(true)
     }
+  })
+
+  it('zoomViewportAroundCenter keeps viewport center world point invariant with zero rounding drift (Issue #319)', () => {
+    const width = 960
+    const height = 640
+    const initial: MindMapViewport = { x: 317.35, y: 243.8, zoom: 1 }
+    const worldCenter = (vp: MindMapViewport) => ({
+      wx: (width / 2 - vp.x) / vp.zoom,
+      wy: (height / 2 - vp.y) / vp.zoom,
+    })
+    const initialCenter = worldCenter(initial)
+
+    let vp = initial
+    for (let i = 0; i < 6; i++) {
+      vp = zoomViewportAroundCenter(vp, vp.zoom * 1.15, width, height)
+      const c = worldCenter(vp)
+      expect(c.wx).toBeCloseTo(initialCenter.wx, 8)
+      expect(c.wy).toBeCloseTo(initialCenter.wy, 8)
+    }
+
+    // Equal zoom-out steps return to original coordinates with < 0.5px drift
+    for (let i = 0; i < 6; i++) {
+      vp = zoomViewportAroundCenter(vp, vp.zoom / 1.15, width, height)
+    }
+    expect(vp.zoom).toBeCloseTo(initial.zoom, 8)
+    expect(Math.abs(vp.x - initial.x)).toBeLessThan(0.5)
+    expect(Math.abs(vp.y - initial.y)).toBeLessThan(0.5)
+
+    // Clamping at max/min bounds keeps coordinates stable when already clamped
+    const atMax = zoomViewportAroundCenter(vp, 99, width, height)
+    expect(atMax.zoom).toBe(MINDMAP_MAX_ZOOM)
+    const afterMax = zoomViewportAroundCenter(atMax, 99, width, height)
+    expect(afterMax).toEqual(atMax)
+
+    const atMin = zoomViewportAroundCenter(vp, 0.01, width, height)
+    expect(atMin.zoom).toBe(MINDMAP_MIN_ZOOM)
+    const afterMin = zoomViewportAroundCenter(atMin, 0.01, width, height)
+    expect(afterMin).toEqual(atMin)
+  })
+
+  it('computeWheelZoomTarget scales tiny trackpad pinch deltas smoothly without 1.1x jumps (Issue #319)', () => {
+    const tinyTick1 = computeWheelZoomTarget(1, -1)
+    const tinyTick15 = computeWheelZoomTarget(1, -1.5)
+    const tinyTick2 = computeWheelZoomTarget(1, -2)
+
+    expect(tinyTick1).toBeGreaterThan(1)
+    expect(tinyTick1).toBeLessThan(1.02)
+    expect(tinyTick15).toBeGreaterThan(tinyTick1)
+    expect(tinyTick15).toBeLessThan(1.03)
+    expect(tinyTick2).toBeGreaterThan(tinyTick15)
+    expect(tinyTick2).toBeLessThan(1.04)
+
+    // Discrete wheel notch (-100) stays bounded around ~1.15x and round-trips symmetrically
+    const notchIn = computeWheelZoomTarget(1, -100, 0)
+    expect(notchIn).toBeGreaterThan(1.1)
+    expect(notchIn).toBeLessThan(1.2)
+    const notchBack = computeWheelZoomTarget(notchIn, 100, 0)
+    expect(notchBack).toBeCloseTo(1, 10)
+
+    // Zero / NaN deltaY is a no-op
+    expect(computeWheelZoomTarget(1.2, 0)).toBe(1.2)
+    expect(computeWheelZoomTarget(1.2, Number.NaN)).toBe(1.2)
   })
 })

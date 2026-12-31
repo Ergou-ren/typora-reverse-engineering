@@ -1,12 +1,15 @@
 // Interactive SVG + DOM mind map canvas component (ADR 0021 3A, Issue #208).
 // Pure Pointer Events drag-to-reparent (zero HTML5 `draggable`), zero
 // window keydown listeners (all canvas commands flow through ADR 0002).
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from '../../i18n'
 import type { LayoutNode, LayoutResult } from './layout'
 import {
-  MINDMAP_MAX_ZOOM,
-  MINDMAP_MIN_ZOOM,
+  MINDMAP_FALLBACK_VIEWPORT_HEIGHT,
+  MINDMAP_FALLBACK_VIEWPORT_WIDTH,
+  MINDMAP_MIN_MEASURED_SIZE,
+  computeWheelZoomTarget,
+  zoomViewportAroundCenter,
   type MindMapLayoutMode,
   type MindMapViewport,
 } from './model'
@@ -60,10 +63,6 @@ interface PanState {
 }
 
 const DRAG_THRESHOLD_PX = 6
-
-function clampZoom(z: number): number {
-  return Math.min(MINDMAP_MAX_ZOOM, Math.max(MINDMAP_MIN_ZOOM, z))
-}
 
 function findNodeAtWorldPoint(
   nodes: readonly LayoutNode[],
@@ -156,6 +155,52 @@ export function MindMapCanvasView(props: MindMapCanvasViewProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const [panState, setPanState] = useState<PanState | null>(null)
   const [dragState, setDragState] = useState<DragState | null>(null)
+  const wheelStateRef = useRef({
+    viewport: props.viewport,
+    onViewportChange: props.onViewportChange,
+  })
+
+  useLayoutEffect(() => {
+    wheelStateRef.current = {
+      viewport: props.viewport,
+      onViewportChange: props.onViewportChange,
+    }
+  }, [props.viewport, props.onViewportChange])
+
+  useEffect(() => {
+    const el = viewportRef.current
+    if (!el) return
+
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const { viewport, onViewportChange } = wheelStateRef.current
+      if (e.ctrlKey || e.metaKey) {
+        if (!Number.isFinite(e.deltaY) || e.deltaY === 0) return
+        const rect = el.getBoundingClientRect()
+        const width =
+          rect.width > MINDMAP_MIN_MEASURED_SIZE ? rect.width : MINDMAP_FALLBACK_VIEWPORT_WIDTH
+        const height =
+          rect.height > MINDMAP_MIN_MEASURED_SIZE ? rect.height : MINDMAP_FALLBACK_VIEWPORT_HEIGHT
+        const targetZoom = computeWheelZoomTarget(viewport.zoom, e.deltaY, e.deltaMode)
+        const next = zoomViewportAroundCenter(viewport, targetZoom, width, height)
+        wheelStateRef.current.viewport = next
+        onViewportChange(next)
+        return
+      }
+      const next: MindMapViewport = {
+        x: viewport.x - e.deltaX,
+        y: viewport.y - e.deltaY,
+        zoom: viewport.zoom,
+      }
+      wheelStateRef.current.viewport = next
+      onViewportChange(next)
+    }
+
+    el.addEventListener('wheel', handleWheel, { passive: false })
+    return () => {
+      el.removeEventListener('wheel', handleWheel)
+    }
+  }, [])
 
   const clientToWorld = (clientX: number, clientY: number): { x: number; y: number } => {
     const rect = viewportRef.current?.getBoundingClientRect() ?? { left: 0, top: 0 }
@@ -238,29 +283,6 @@ export function MindMapCanvasView(props: MindMapCanvasViewProps) {
     }
   }
 
-  const handleViewportWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    e.preventDefault()
-    const rect = viewportRef.current?.getBoundingClientRect() ?? { left: 0, top: 0 }
-    if (e.ctrlKey || e.metaKey) {
-      const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1
-      const nextZoom = clampZoom(props.viewport.zoom * factor)
-      const ratio = nextZoom / props.viewport.zoom
-      const cx = e.clientX - rect.left
-      const cy = e.clientY - rect.top
-      props.onViewportChange({
-        x: cx - (cx - props.viewport.x) * ratio,
-        y: cy - (cy - props.viewport.y) * ratio,
-        zoom: nextZoom,
-      })
-      return
-    }
-    props.onViewportChange({
-      x: props.viewport.x - e.deltaX,
-      y: props.viewport.y - e.deltaY,
-      zoom: props.viewport.zoom,
-    })
-  }
-
   const handleNodePointerDown = (e: React.PointerEvent<HTMLDivElement>, node: LayoutNode) => {
     if (e.button !== 0) return
     const target = e.target as HTMLElement | null
@@ -325,7 +347,6 @@ export function MindMapCanvasView(props: MindMapCanvasViewProps) {
       onPointerMove={handleViewportPointerMove}
       onPointerUp={() => finishPointerInteraction(true)}
       onPointerCancel={() => finishPointerInteraction(false)}
-      onWheel={handleViewportWheel}
     >
       <div
         className="wb-mindmap-world"
