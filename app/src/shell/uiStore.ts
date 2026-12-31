@@ -1,6 +1,13 @@
 // Shell UI state (sidebar, workspace, notices, notifications, in-app dialog)
 // — external store so React re-renders only on meaningful changes.
 import { SIDEBAR_DEFAULT_WIDTH } from './sidebarResize'
+import {
+  normalizeRailOrder,
+  railOrdersEqual,
+  readStoredRailOrder,
+  writeStoredRailOrder,
+  type RailPanelId,
+} from './iconRailOrder'
 import type { SshSavedHost } from '../platform/types'
 
 export type NoticeKind = 'changed' | 'deleted'
@@ -56,7 +63,9 @@ export interface UiState {
   /** Whether the sidebar mini-calendar widget is collapsed. */
   calendarWidgetCollapsed: boolean
   homeTab: 'files' | 'outline' | 'annotations' | 'backlinks'
-  sidebarPanel: 'home' | 'search' | 'sessions' | 'git'
+  sidebarPanel: RailPanelId
+  /** User-ordered left icon rail panels (Issue #322); persisted via session.json + localStorage. */
+  sidebarRailOrder: RailPanelId[]
   /** Bumped to focus the search input (search.focus). */
   searchFocusVersion: number
   workspaceRoot: string | null
@@ -95,6 +104,7 @@ let state: UiState = {
   calendarWidgetCollapsed: false,
   homeTab: 'files',
   sidebarPanel: 'home',
+  sidebarRailOrder: readStoredRailOrder(),
   searchFocusVersion: 0,
   workspaceRoot: null,
   treeVersion: 0,
@@ -323,6 +333,17 @@ export function setUi(patch: Partial<UiState>): void {
         ...patch,
         cardNotices: { ...state.cardNotices, [patch.notice.cardId]: patch.notice.kind },
       }
+    }
+  }
+  if (patch.sidebarRailOrder !== undefined) {
+    const normalized = normalizeRailOrder(patch.sidebarRailOrder)
+    if (railOrdersEqual(state.sidebarRailOrder, normalized)) {
+      const rest = { ...patch }
+      delete rest.sidebarRailOrder
+      patch = rest
+    } else {
+      patch = { ...patch, sidebarRailOrder: normalized }
+      writeStoredRailOrder(normalized)
     }
   }
   let changed = false

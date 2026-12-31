@@ -192,6 +192,53 @@ describe('parseSession', () => {
       setUi({ sidebarWidth: prev })
     }
   })
+
+  it('parses, normalizes, and captures sidebar.railOrder while keeping legacy sessions compatible (Issue #322)', () => {
+    const legacy = parseSession(sessionJson())
+    expect(legacy?.sidebar.railOrder).toEqual(['home', 'search', 'sessions', 'git'])
+
+    const custom = parseSession(
+      sessionJson({
+        sidebar: {
+          open: true,
+          panel: 'git',
+          homeTab: 'files',
+          railOrder: ['git', 'sessions', 'home', 'search'],
+        },
+      }),
+    )
+    expect(custom?.sidebar.railOrder).toEqual(['git', 'sessions', 'home', 'search'])
+
+    const dirty = parseSession(
+      sessionJson({
+        sidebar: {
+          open: true,
+          panel: 'home',
+          homeTab: 'files',
+          railOrder: ['sessions', 'bogus', 'sessions'],
+        },
+      }),
+    )
+    expect(dirty?.sidebar.railOrder).toEqual(['sessions', 'home', 'search', 'git'])
+
+    const prevOrder = getUi().sidebarRailOrder
+    try {
+      setUi({ sidebarRailOrder: ['git', 'home', 'sessions', 'search'] })
+      const fakeManager = {
+        cards: [],
+        tree: null,
+        shelf: [],
+        focused: null,
+      } as unknown as CardManager
+      const captured = captureSession(fakeManager, { x: 0, y: 0, w: 1200, h: 800 })
+      expect(captured.sidebar.railOrder).toEqual(['git', 'home', 'sessions', 'search'])
+
+      const roundTripped = parseSession(JSON.stringify(captured))
+      expect(roundTripped?.sidebar.railOrder).toEqual(['git', 'home', 'sessions', 'search'])
+    } finally {
+      setUi({ sidebarRailOrder: prevOrder })
+    }
+  })
 })
 
 describe('treeRefs', () => {

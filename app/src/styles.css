@@ -2182,6 +2182,58 @@ th.wb-table-cell {
   background: var(--sb-c1);
 }
 
+.wb-railbtn.wb-rail-drag-source {
+  opacity: 0.35;
+}
+
+.wb-railbtn.wb-rail-drop-before::after,
+.wb-railbtn.wb-rail-drop-after::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  height: 2px;
+  border-radius: var(--radius-xs);
+  background: var(--sb-c1);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.wb-railbtn.wb-rail-drop-before::after {
+  top: -4px;
+}
+
+.wb-railbtn.wb-rail-drop-after::after {
+  bottom: -4px;
+}
+
+.wb-rail-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--sb-c1);
+  border-radius: var(--radius-card);
+  background: var(--sb-card-bg);
+  color: var(--sb-ink-strong);
+  box-shadow: var(--shadow-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  pointer-events: none;
+  z-index: 900;
+  opacity: 0.96;
+  will-change: transform;
+}
+
+body.wb-rail-dragging,
+body.wb-rail-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
 .wb-sidebar {
   width: var(--sidebar-w, 256px);
   flex: none;

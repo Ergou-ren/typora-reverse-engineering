@@ -2,6 +2,7 @@ import { tn } from '../../i18n'
 import type { Platform } from '../../platform/types'
 import type { CardManager } from '../cardManager'
 import { clampSidebarWidth, SIDEBAR_DEFAULT_WIDTH } from '../sidebarResize'
+import { normalizeRailOrder } from '../iconRailOrder'
 import { notify, setUi } from '../uiStore'
 import type { WorkspaceController } from '../workspaceController'
 import { parseSession } from './model'
@@ -34,6 +35,9 @@ export async function restoreWorkbenchSession(
     ),
     sidebarPanel: session.sidebar.panel,
     homeTab: session.sidebar.homeTab,
+    ...(session.sidebar.railOrder
+      ? { sidebarRailOrder: normalizeRailOrder(session.sidebar.railOrder) }
+      : {}),
   })
   if (session.workspaceRoot) void controller.setRoot(session.workspaceRoot)
   const missing = await manager.restoreSession(session)
