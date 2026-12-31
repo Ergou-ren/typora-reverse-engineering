@@ -1231,6 +1231,9 @@ const en: typeof zh = {
   'codex.redetectSub': 'Rescan PATH and local version manager directories',
   'codex.detectAndConnect': 'Detect & Connect',
   'codex.connecting': 'Detecting & connecting…',
+  'codex.autoConnectingTitle': 'Connecting automatically…',
+  'codex.autoConnectingDesc': 'Detecting local Codex CLI and connecting to this workspace.',
+  'codex.autoConnecting': 'Connecting to Codex automatically…',
   'codex.detectSub': 'Auto-detects codex in PATH',
   'codex.needWorkspace': 'Open a workspace folder first',
   'codex.loginInTerminal': 'Login / Install in Terminal',
@@ -1332,6 +1335,12 @@ const en: typeof zh = {
     'Install and sign in to the official agy CLI locally, then click Re-detect to connect.',
   'antigravity.empty.connectAction': 'Detect & Connect agy acp',
   'antigravity.empty.connecting': 'Connecting to agy acp…',
+  'antigravity.empty.autoConnectingTitle': 'Connecting automatically…',
+  'antigravity.empty.autoConnectingDesc':
+    'Detecting local agy CLI and connecting to this workspace with sandbox enabled.',
+  'antigravity.empty.autoConnecting': 'Connecting to agy acp automatically…',
+  'antigravity.empty.authRequiredDesc':
+    'Local agy CLI is not signed in yet. Run agy login in the built-in terminal, then retry.',
   'antigravity.empty.connectSub': 'Launch securely with --stdio --sandbox',
   'antigravity.empty.loginAction': 'Sign in via Terminal (agy login)',
   'antigravity.empty.loginSub':
@@ -1402,6 +1411,50 @@ const en: typeof zh = {
     '{agent} is currently responding — kept context & prompt in composer for the next turn',
   'agent.handoff.sendFailed':
     'Could not dispatch to {agent} — preserved context & prompt in the composer',
+  // ---- Agent Reply Backflow & Workspace file:line Jump (Issue #341) ----
+  'agentBackflow.jumpToFile': 'Open and jump to {target}',
+  'agentBackflow.replaceSelection': 'Replace Selection',
+  'agentBackflow.replaceSelectionTip':
+    'Replace the active selection in the focused Markdown card (undoable with ⌘Z)',
+  'agentBackflow.insertAtCursor': 'Insert at Cursor',
+  'agentBackflow.insertAtCursorTip':
+    'Insert at the caret in the focused Markdown card (undoable with ⌘Z)',
+  'agentBackflow.newDocument': 'New Doc',
+  'agentBackflow.newDocumentTip': 'Create a new untitled Markdown document with this content',
+  'agentBackflow.copy': 'Copy',
+  'agentBackflow.copied': 'Copied',
+  'agentBackflow.disabledNoMarkdown': 'Focus a Markdown document on stage first',
+  'agentBackflow.disabledNoSelection': 'Select text in the focused Markdown document first',
+  'agentBackflow.toast.noWorkspace': 'Open a local workspace folder before jumping to files',
+  'agentBackflow.toast.unsafePath': 'Blocked unsafe or outside-workspace file reference',
+  'agentBackflow.toast.openFailed': 'Could not open workspace file “{path}”',
+  'agentBackflow.toast.noMarkdownCard': 'No Markdown document is focused on stage',
+  'agentBackflow.toast.noSelection': 'Select text in the focused Markdown card before replacing',
+  'agentBackflow.toast.replacedSelection': 'Replaced current selection (⌘Z to undo)',
+  'agentBackflow.toast.insertedAtCursor': 'Inserted at cursor (⌘Z to undo)',
+  'agentBackflow.toast.createdDoc': 'Created new Markdown document',
+  'agentBackflow.toast.copied': 'Copied to clipboard',
+
+  // ---- File Tree & Card Titlebar Send-to-Agent Handoff (Issue #337) ----
+  'agent.handoff.noActiveFile': 'No active document or file card available to attach',
+  'fileTree.menu.sendToAgent': 'Send to Agent',
+  'fileTree.menu.agentAttachDir': 'Attach Folder Context',
+  'card.menu.ariaLabel': 'Card Titlebar Menu',
+  'card.menu.sendToAgent': 'Send to Agent',
+  'agent.menu.attachToComposer': 'Attach to Composer',
+  'agent.menu.summarizeFile': 'Summarize Key Points',
+  'agent.menu.proofreadFile': 'Proofread Terms & Links',
+  'agent.menu.targetAntigravity': 'Target: Antigravity',
+  'agent.menu.targetCodex': 'Target: Codex',
+  'agent.prompt.summarizeFile':
+    'Summarize the key points, main conclusions, and open questions from the attached document.',
+  'agent.prompt.proofreadFile':
+    'Proofread the attached document for terminology consistency, broken links, and Wikilink issues, listing exact locations and suggested fixes.',
+  'cmd.agent.attachActiveFile': 'Agent: Attach Active File to Composer',
+  'cmd.agent.summarizeActiveFile': 'Agent: Summarize Active Document',
+  'cmd.agent.proofreadActiveFile': 'Agent: Proofread Terms & Broken Links',
+
+  // ---- Git Commit Generation & Split Diff Agent Review (Issue #338) ----
   'cmd.agent.generateCommitMessage': 'Agent: Generate Git Commit Message',
   'cmd.agent.reviewActiveDiff': 'Agent: Review Active Git Diff',
   'git.agent.generateCommitBtn': 'Generate Commit',

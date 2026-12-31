@@ -3,6 +3,8 @@
 // or paper outline tokens across all 4 themes.
 
 import {
+  memo,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -40,9 +42,12 @@ import { extractCommitMessageCandidate } from './gitAgentHandoff'
 import { fillGitCommitMessage, getGitState, subscribeGit } from './gitStore'
 import { getUi, notifyWarning, subscribeUi } from './uiStore'
 import { CodexMarkdown } from './codexMarkdown'
+import type { AgentBackflowHandlers } from './agentMarkdown'
+import { useAgentBackflowHandlers } from './useAgentBackflow'
 import {
   CODEX_APPROVAL_POLICIES,
   CODEX_INSTALL_COMMANDS,
+  autoConnectCodex,
   cancelCodexInstall,
   connectCodex,
   createCodexThread,
@@ -51,6 +56,7 @@ import {
   getCodexState,
   installCodexCli,
   interruptCodexTurn,
+  onCodexWorkspaceChange,
   probeCodex,
   respondCodexApproval,
   selectCodexThread,
@@ -193,9 +199,11 @@ function ApprovalCard(props: { approval: CodexApprovalEntry; platform: Platform 
   )
 }
 
-function TurnView(props: {
+const TurnView = memo(function TurnView(props: {
   turn: CodexTurnEntry
   onOpenChangedFile: (file: CodexChangedFile) => void
+  onOpenExternalUrl: (url: string) => void
+  backflow: AgentBackflowHandlers
   platform: Platform
   isGitRepo: boolean
   commitDraftRequestActive: boolean
@@ -264,7 +272,12 @@ function TurnView(props: {
 
       {turn.assistantText && (
         <div className="wb-codex-assistant-body" data-testid="codex-assistant-body">
-          <CodexMarkdown text={turn.assistantText} />
+          <CodexMarkdown
+            text={turn.assistantText}
+            streaming={turn.status === 'streaming'}
+            onOpenExternalUrl={props.onOpenExternalUrl}
+            backflow={props.backflow}
+          />
         </div>
       )}
 
@@ -322,7 +335,7 @@ function TurnView(props: {
       )}
     </div>
   )
-}
+})
 
 export function CodexPanel(props: {
   manager: CardManager
@@ -357,13 +370,49 @@ export function CodexPanel(props: {
     ensureCodexEventsSubscribed(plat)
   }, [plat])
 
+  const root = ui.workspaceRoot
+  const needsWorkspaceSync =
+    (codex.workspaceRoot !== null && codex.workspaceRoot !== root) ||
+    (codex.autoConnectAttemptedRoot !== null && codex.autoConnectAttemptedRoot !== root)
+
   useEffect(() => {
-    // Auto-probe once on first mount when idle so Empty State C immediately knows
-    // whether codex CLI is installed and which safe package managers (npm/brew) exist.
-    if (codex.status === 'idle' && codex.probe === null) {
+    // Keep workspace boundary synchronized even if uiStore.workspaceRoot changes directly.
+    if (needsWorkspaceSync) {
+      void onCodexWorkspaceChange(root, plat)
+    }
+  }, [needsWorkspaceSync, root, plat])
+
+  useEffect(() => {
+    // Auto-probe & auto-connect once per workspace root when mounted and eligible (Issue #347).
+    if (needsWorkspaceSync) return
+    if (root) {
+      if (
+        codex.status !== 'connected' &&
+        codex.status !== 'probing' &&
+        codex.status !== 'connecting' &&
+        !codex.installing &&
+        !codex.autoConnecting &&
+        !codex.manualDisconnect &&
+        codex.autoConnectAttemptedRoot !== root
+      ) {
+        void autoConnectCodex(root, plat)
+        return
+      }
+    }
+    if (codex.status === 'idle' && codex.probe === null && !codex.autoConnecting) {
       void probeCodex(plat)
     }
-  }, [codex.status, codex.probe, plat])
+  }, [
+    needsWorkspaceSync,
+    root,
+    codex.status,
+    codex.installing,
+    codex.autoConnecting,
+    codex.manualDisconnect,
+    codex.autoConnectAttemptedRoot,
+    codex.probe,
+    plat,
+  ])
 
   useEffect(() => {
     return () => {
@@ -504,30 +553,43 @@ export function CodexPanel(props: {
     }
   }
 
-  const handleOpenChangedFile = (file: CodexChangedFile) => {
-    const root = ui.workspaceRoot
-    if (!root) return
-    const relPath = toWorkspaceRelPath(file.path, root)
-    const git = getGitState()
-    if (git.status?.isRepo && git.workspaceRoot === root) {
-      void props.manager.openKind('git-diff', {
-        path: null,
-        gitDiffTarget: {
-          workspaceRoot: root,
-          relPath,
-          staged: false,
-        },
-      })
-    } else {
-      const sep = root.endsWith('/') ? '' : '/'
-      const fullPath = file.path.startsWith('/') ? file.path : `${root}${sep}${relPath}`
-      void props.manager.open(fullPath)
-    }
-  }
+  const handleOpenChangedFile = useCallback(
+    (file: CodexChangedFile) => {
+      const root = ui.workspaceRoot
+      if (!root) return
+      const relPath = toWorkspaceRelPath(file.path, root)
+      const git = getGitState()
+      if (git.status?.isRepo && git.workspaceRoot === root) {
+        void props.manager.openKind('git-diff', {
+          path: null,
+          gitDiffTarget: {
+            workspaceRoot: root,
+            relPath,
+            staged: false,
+          },
+        })
+      } else {
+        const sep = root.endsWith('/') ? '' : '/'
+        const fullPath = file.path.startsWith('/') ? file.path : `${root}${sep}${relPath}`
+        void props.manager.open(fullPath)
+      }
+    },
+    [props.manager, ui.workspaceRoot],
+  )
+
+  const handleOpenExternalUrl = useCallback(
+    (url: string) => {
+      void plat.openExternalUrl(url).catch(() => {})
+    },
+    [plat],
+  )
+
+  const backflowHandlers = useAgentBackflowHandlers(props.manager, ui.workspaceRoot, plat)
 
   // Empty State C — matches Git Empty State C & Sessions Scheme 6 quiet action rows.
   if (codex.status !== 'connected') {
-    const busy = codex.status === 'connecting'
+    const isAutoConnecting = codex.autoConnecting
+    const busy = codex.status === 'connecting' || isAutoConnecting
     const cliMissing = codex.probe !== null && !codex.probe.available
     const availableInstallers = codex.probe?.availableInstallers ?? []
     const effectiveMethod: CodexInstallMethod = availableInstallers.includes(selectedInstaller)
@@ -545,190 +607,218 @@ export function CodexPanel(props: {
         </div>
         <div className="wb-codex-empty-body">
           <div className="wb-codex-empty-title">
-            {cliMissing ? t('codex.notInstalledTitle') : t('codex.emptyTitle')}
+            {isAutoConnecting
+              ? t('codex.autoConnectingTitle')
+              : cliMissing
+                ? t('codex.notInstalledTitle')
+                : t('codex.emptyTitle')}
           </div>
           <p className="wb-codex-empty-desc">
-            {cliMissing ? t('codex.notInstalledDesc') : t('codex.emptyDesc')}
+            {isAutoConnecting
+              ? t('codex.autoConnectingDesc')
+              : cliMissing
+                ? t('codex.notInstalledDesc')
+                : t('codex.emptyDesc')}
           </p>
 
-          {cliMissing && (
-            <div className="wb-codex-install-card" data-testid="codex-install-card">
-              {availableInstallers.length > 1 && (
-                <div
-                  className="wb-codex-method-pills"
-                  role="group"
-                  aria-label={t('codex.installMethodLabel')}
-                >
-                  {availableInstallers.map((method) => (
-                    <button
-                      key={method}
-                      type="button"
-                      className={`wb-codex-method-pill${
-                        effectiveMethod === method ? ' is-active' : ''
-                      }`}
-                      data-testid={`codex-method-${method}`}
-                      disabled={codex.installing}
-                      onClick={() => setSelectedInstaller(method)}
+          {isAutoConnecting ? (
+            <div
+              className="wb-codex-autoconnect-card"
+              role="status"
+              aria-live="polite"
+              data-testid="codex-auto-connecting"
+            >
+              <span className="wb-codex-autoconnect-dot" aria-hidden="true" />
+              <span className="wb-codex-autoconnect-text">{t('codex.autoConnecting')}</span>
+            </div>
+          ) : (
+            <>
+              {cliMissing && (
+                <div className="wb-codex-install-card" data-testid="codex-install-card">
+                  {availableInstallers.length > 1 && (
+                    <div
+                      className="wb-codex-method-pills"
+                      role="group"
+                      aria-label={t('codex.installMethodLabel')}
                     >
-                      {method === 'brew' ? t('codex.methodBrew') : t('codex.methodNpm')}
-                    </button>
-                  ))}
-                </div>
-              )}
+                      {availableInstallers.map((method) => (
+                        <button
+                          key={method}
+                          type="button"
+                          className={`wb-codex-method-pill${
+                            effectiveMethod === method ? ' is-active' : ''
+                          }`}
+                          data-testid={`codex-method-${method}`}
+                          disabled={codex.installing}
+                          onClick={() => setSelectedInstaller(method)}
+                        >
+                          {method === 'brew' ? t('codex.methodBrew') : t('codex.methodNpm')}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
-              <div className="wb-codex-cmd-preview">
-                <code className="wb-codex-cmd-text" data-testid="codex-install-cmd">
-                  {installCmd}
-                </code>
-                <button
-                  type="button"
-                  className="wb-codex-cmd-copy-btn"
-                  data-testid="codex-copy-cmd-btn"
-                  title={copiedCmd ? t('codex.copiedInstallCmd') : t('codex.copyInstallCmd')}
-                  aria-label={copiedCmd ? t('codex.copiedInstallCmd') : t('codex.copyInstallCmd')}
-                  onClick={() => void handleCopyInstallCmd(installCmd)}
-                >
-                  <Icon icon={copiedCmd ? Check : Copy} size={12} />
-                  <span>{copiedCmd ? t('codex.copiedInstallCmd') : t('codex.copyInstallCmd')}</span>
-                </button>
-              </div>
-
-              {availableInstallers.length > 0 ? (
-                <div className="wb-codex-install-actions">
-                  {codex.installing ? (
+                  <div className="wb-codex-cmd-preview">
+                    <code className="wb-codex-cmd-text" data-testid="codex-install-cmd">
+                      {installCmd}
+                    </code>
                     <button
                       type="button"
-                      className="wb-codex-btn-outline wb-codex-install-btn"
-                      data-testid="codex-cancel-install-btn"
-                      onClick={() => void handleCancelInstall()}
+                      className="wb-codex-cmd-copy-btn"
+                      data-testid="codex-copy-cmd-btn"
+                      title={copiedCmd ? t('codex.copiedInstallCmd') : t('codex.copyInstallCmd')}
+                      aria-label={
+                        copiedCmd ? t('codex.copiedInstallCmd') : t('codex.copyInstallCmd')
+                      }
+                      onClick={() => void handleCopyInstallCmd(installCmd)}
                     >
-                      <Icon icon={X} size={13} />
-                      <span>{t('codex.cancelInstall')}</span>
+                      <Icon icon={copiedCmd ? Check : Copy} size={12} />
+                      <span>
+                        {copiedCmd ? t('codex.copiedInstallCmd') : t('codex.copyInstallCmd')}
+                      </span>
                     </button>
+                  </div>
+
+                  {availableInstallers.length > 0 ? (
+                    <div className="wb-codex-install-actions">
+                      {codex.installing ? (
+                        <button
+                          type="button"
+                          className="wb-codex-btn-outline wb-codex-install-btn"
+                          data-testid="codex-cancel-install-btn"
+                          onClick={() => void handleCancelInstall()}
+                        >
+                          <Icon icon={X} size={13} />
+                          <span>{t('codex.cancelInstall')}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="wb-codex-btn-c1 wb-codex-install-btn"
+                          data-testid="codex-auto-install-btn"
+                          disabled={busy}
+                          onClick={() => void handleAutoInstall(effectiveMethod)}
+                        >
+                          <Icon icon={Download} size={13} />
+                          <span>{t('codex.autoInstallBtn')}</span>
+                        </button>
+                      )}
+                    </div>
                   ) : (
+                    <p className="wb-codex-install-hint" data-testid="codex-no-pkg-mgr-hint">
+                      {t('codex.noPackageManagerHint')}
+                    </p>
+                  )}
+
+                  {(codex.installing || codex.installLogs.length > 0) && (
+                    <div className="wb-codex-install-log-wrap">
+                      {codex.installing && (
+                        <div className="wb-codex-install-progress-label">
+                          {t('codex.installing')}
+                        </div>
+                      )}
+                      <pre className="wb-codex-install-log" data-testid="codex-install-log">
+                        <code>{codex.installLogs.join('\n')}</code>
+                        <div ref={installLogEndRef} />
+                      </pre>
+                    </div>
+                  )}
+
+                  {codex.installError && (
+                    <div className="wb-codex-empty-error" role="alert">
+                      {codex.installError}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {!cliMissing && codex.installSucceeded && (
+                <div className="wb-codex-install-ok-note" data-testid="codex-install-success-note">
+                  {t('codex.installSuccessNote')}
+                </div>
+              )}
+
+              {!cliMissing && codex.error && (
+                <div className="wb-codex-empty-error" role="alert">
+                  {codex.error}
+                </div>
+              )}
+
+              <div className="wb-codex-empty-actions">
+                {cliMissing ? (
+                  <>
                     <button
                       type="button"
-                      className="wb-codex-btn-c1 wb-codex-install-btn"
-                      data-testid="codex-auto-install-btn"
-                      disabled={busy}
-                      onClick={() => void handleAutoInstall(effectiveMethod)}
+                      className="wb-codex-action-row"
+                      data-testid="codex-terminal-login-btn"
+                      onClick={handleOpenTerminalLogin}
                     >
-                      <Icon icon={Download} size={13} />
-                      <span>{t('codex.autoInstallBtn')}</span>
+                      <span className="wb-codex-action-icon">
+                        <Icon icon={Terminal} size={14} />
+                      </span>
+                      <span className="wb-codex-action-text">
+                        <span className="wb-codex-action-label">{t('codex.loginInTerminal')}</span>
+                        <span className="wb-codex-action-sub">{t('codex.loginInTerminalSub')}</span>
+                      </span>
                     </button>
-                  )}
-                </div>
-              ) : (
-                <p className="wb-codex-install-hint" data-testid="codex-no-pkg-mgr-hint">
-                  {t('codex.noPackageManagerHint')}
-                </p>
-              )}
-
-              {(codex.installing || codex.installLogs.length > 0) && (
-                <div className="wb-codex-install-log-wrap">
-                  {codex.installing && (
-                    <div className="wb-codex-install-progress-label">{t('codex.installing')}</div>
-                  )}
-                  <pre className="wb-codex-install-log" data-testid="codex-install-log">
-                    <code>{codex.installLogs.join('\n')}</code>
-                    <div ref={installLogEndRef} />
-                  </pre>
-                </div>
-              )}
-
-              {codex.installError && (
-                <div className="wb-codex-empty-error" role="alert">
-                  {codex.installError}
-                </div>
-              )}
-            </div>
+                    <button
+                      type="button"
+                      className="wb-codex-action-row"
+                      data-testid="codex-connect-btn"
+                      disabled={busy || codex.installing}
+                      onClick={() => void handleRedetect()}
+                    >
+                      <span className="wb-codex-action-icon">
+                        <Icon icon={RotateCw} size={14} />
+                      </span>
+                      <span className="wb-codex-action-text">
+                        <span className="wb-codex-action-label">
+                          {busy ? t('codex.connecting') : t('codex.redetect')}
+                        </span>
+                        <span className="wb-codex-action-sub">{t('codex.redetectSub')}</span>
+                      </span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="wb-codex-action-row"
+                      data-testid="codex-connect-btn"
+                      disabled={busy}
+                      onClick={() => void handleConnect()}
+                    >
+                      <span className="wb-codex-action-icon">
+                        <Icon icon={busy ? RotateCw : ArrowRight} size={14} />
+                      </span>
+                      <span className="wb-codex-action-text">
+                        <span className="wb-codex-action-label">
+                          {busy ? t('codex.connecting') : t('codex.detectAndConnect')}
+                        </span>
+                        <span className="wb-codex-action-sub">
+                          {ui.workspaceRoot ? t('codex.detectSub') : t('codex.needWorkspace')}
+                        </span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="wb-codex-action-row"
+                      data-testid="codex-terminal-login-btn"
+                      onClick={handleOpenTerminalLogin}
+                    >
+                      <span className="wb-codex-action-icon">
+                        <Icon icon={Terminal} size={14} />
+                      </span>
+                      <span className="wb-codex-action-text">
+                        <span className="wb-codex-action-label">{t('codex.loginInTerminal')}</span>
+                        <span className="wb-codex-action-sub">{t('codex.loginInTerminalSub')}</span>
+                      </span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </>
           )}
-
-          {!cliMissing && codex.installSucceeded && (
-            <div className="wb-codex-install-ok-note" data-testid="codex-install-success-note">
-              {t('codex.installSuccessNote')}
-            </div>
-          )}
-
-          {!cliMissing && codex.error && (
-            <div className="wb-codex-empty-error" role="alert">
-              {codex.error}
-            </div>
-          )}
-
-          <div className="wb-codex-empty-actions">
-            {cliMissing ? (
-              <>
-                <button
-                  type="button"
-                  className="wb-codex-action-row"
-                  data-testid="codex-terminal-login-btn"
-                  onClick={handleOpenTerminalLogin}
-                >
-                  <span className="wb-codex-action-icon">
-                    <Icon icon={Terminal} size={14} />
-                  </span>
-                  <span className="wb-codex-action-text">
-                    <span className="wb-codex-action-label">{t('codex.loginInTerminal')}</span>
-                    <span className="wb-codex-action-sub">{t('codex.loginInTerminalSub')}</span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="wb-codex-action-row"
-                  data-testid="codex-connect-btn"
-                  disabled={busy || codex.installing}
-                  onClick={() => void handleRedetect()}
-                >
-                  <span className="wb-codex-action-icon">
-                    <Icon icon={RotateCw} size={14} />
-                  </span>
-                  <span className="wb-codex-action-text">
-                    <span className="wb-codex-action-label">
-                      {busy ? t('codex.connecting') : t('codex.redetect')}
-                    </span>
-                    <span className="wb-codex-action-sub">{t('codex.redetectSub')}</span>
-                  </span>
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="wb-codex-action-row"
-                  data-testid="codex-connect-btn"
-                  disabled={busy}
-                  onClick={() => void handleConnect()}
-                >
-                  <span className="wb-codex-action-icon">
-                    <Icon icon={busy ? RotateCw : ArrowRight} size={14} />
-                  </span>
-                  <span className="wb-codex-action-text">
-                    <span className="wb-codex-action-label">
-                      {busy ? t('codex.connecting') : t('codex.detectAndConnect')}
-                    </span>
-                    <span className="wb-codex-action-sub">
-                      {ui.workspaceRoot ? t('codex.detectSub') : t('codex.needWorkspace')}
-                    </span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="wb-codex-action-row"
-                  data-testid="codex-terminal-login-btn"
-                  onClick={handleOpenTerminalLogin}
-                >
-                  <span className="wb-codex-action-icon">
-                    <Icon icon={Terminal} size={14} />
-                  </span>
-                  <span className="wb-codex-action-text">
-                    <span className="wb-codex-action-label">{t('codex.loginInTerminal')}</span>
-                    <span className="wb-codex-action-sub">{t('codex.loginInTerminalSub')}</span>
-                  </span>
-                </button>
-              </>
-            )}
-          </div>
         </div>
       </div>
     )
@@ -816,6 +906,8 @@ export function CodexPanel(props: {
               key={turn.id}
               turn={turn}
               onOpenChangedFile={handleOpenChangedFile}
+              onOpenExternalUrl={handleOpenExternalUrl}
+              backflow={backflowHandlers}
               platform={plat}
               isGitRepo={isGitRepo}
               commitDraftRequestActive={commitDraftRequestActive}

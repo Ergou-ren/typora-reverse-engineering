@@ -4,10 +4,17 @@ import type { Platform } from '../platform/types'
 import { __setSettingsForTest } from '../settings/store'
 import {
   connectAntigravity,
+  disconnectAntigravity,
   getAntigravityState,
   resetAntigravityStoreForTest,
 } from './antigravityStore'
-import { connectCodex, getCodexState, resetCodexStoreForTest, sendCodexTurn } from './codexStore'
+import {
+  connectCodex,
+  disconnectCodex,
+  getCodexState,
+  resetCodexStoreForTest,
+  sendCodexTurn,
+} from './codexStore'
 import {
   formatAttachmentLocationLabel,
   getLastActiveAgent,
@@ -265,5 +272,110 @@ describe('agentHandoff unified bus (Issue #336)', () => {
 
     // Sanity check unused import avoided
     expect(typeof sendCodexTurn).toBe('function')
+  })
+
+  it('auto-connects disconnected target Agents on handoff while preserving composer draft & attachments, and honors manualDisconnect (Issue #347)', async () => {
+    // 1. Disconnected Codex with CLI available -> sendToAgent auto-connects & preserves draft + context.
+    seedBrowserMockCodex({
+      available: true,
+      binaryPath: '/opt/homebrew/bin/codex',
+      version: '0.181.0',
+      threads: [
+        {
+          id: 'thr-auto',
+          title: 'Auto Handoff',
+          createdAt: '2026-12-31T10:00:00Z',
+          updatedAt: null,
+          cwd: '/ws',
+        },
+      ],
+    })
+    const codexRes = await sendToAgent(
+      {
+        target: 'codex',
+        contexts: [
+          {
+            kind: 'selection',
+            absPath: '/ws/docs/guide.md',
+            startLine: 5,
+            endLine: 12,
+            excerpt: 'Keep edits concise.',
+          },
+        ],
+        prompt: 'Tighten wording',
+        autoSend: false,
+      },
+      browserPlatform,
+    )
+    expect(codexRes).toEqual({ target: 'codex', sent: false })
+    expect(getCodexState().status).toBe('connected')
+    expect(getCodexState().composerDraft).toBe('Tighten wording')
+    expect(getCodexState().composerContexts).toEqual([
+      {
+        path: 'docs/guide.md',
+        startLine: 5,
+        endLine: 12,
+        excerpt: 'Keep edits concise.',
+      },
+    ])
+
+    // Manual disconnect -> subsequent handoff preserves draft/context WITHOUT forcing reconnect.
+    await disconnectCodex(browserPlatform)
+    expect(getCodexState().manualDisconnect).toBe(true)
+    await sendToAgent(
+      {
+        target: 'codex',
+        contexts: [{ kind: 'selection', relPath: 'docs/other.md', startLine: 1, endLine: 3 }],
+        prompt: 'Keep manual disconnect',
+        autoSend: false,
+      },
+      browserPlatform,
+    )
+    expect(getCodexState().status).toBe('disconnected')
+    expect(getCodexState().composerDraft).toContain('Keep manual disconnect')
+    expect(getCodexState().composerContexts).toHaveLength(2)
+
+    // 2. Disconnected Antigravity with CLI available & authenticated -> sendToAgent auto-connects & preserves draft + fileRefs.
+    const agyAutoPlat: Platform = {
+      ...mockPlat,
+      antigravityProbe: vi.fn(async () => ({
+        available: true,
+        binaryPath: '/Users/dev/.local/bin/agy',
+        version: '1.6.1',
+        authenticated: true,
+        installHint: 'npm install -g @google/antigravity-cli',
+      })),
+    }
+    const agyRes = await sendToAgent(
+      {
+        target: 'antigravity',
+        contexts: [{ kind: 'selection', relPath: 'README.md', startLine: 10, endLine: 18 }],
+        prompt: 'Review architecture notes',
+        autoSend: false,
+      },
+      agyAutoPlat,
+    )
+    expect(agyRes).toEqual({ target: 'antigravity', sent: false })
+    expect(getAntigravityState().connectionStatus).toBe('connected')
+    expect(getAntigravityState().composerDraft).toBe('Review architecture notes')
+    expect(getAntigravityState().composerAttachments).toEqual([
+      { relPath: 'README.md', startLine: 10, endLine: 18 },
+    ])
+
+    // Manual disconnect -> handoff preserves draft without reconnecting.
+    await disconnectAntigravity(agyAutoPlat)
+    expect(getAntigravityState().manualDisconnect).toBe(true)
+    await sendToAgent(
+      {
+        target: 'antigravity',
+        contexts: [{ kind: 'selection', relPath: 'docs/plan.md', startLine: 2, endLine: 4 }],
+        prompt: 'Stay disconnected',
+        autoSend: false,
+      },
+      agyAutoPlat,
+    )
+    expect(getAntigravityState().connectionStatus).toBe('disconnected')
+    expect(getAntigravityState().composerDraft).toContain('Stay disconnected')
+    expect(getAntigravityState().composerAttachments).toHaveLength(2)
   })
 })

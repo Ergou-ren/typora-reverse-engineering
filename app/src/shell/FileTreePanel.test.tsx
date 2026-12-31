@@ -14,6 +14,7 @@ import { createTreeModel } from './fileTree'
 import { clearTreeClipboard } from './fileTreeActions'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { getUi, requestRevealInFileTree, setUi } from './uiStore'
+import * as agentHandoff from './agentHandoff'
 import { platform } from '../platform'
 import type { FsDirEntry } from '../platform/types'
 import type { WorkspaceController } from './workspaceController'
@@ -607,5 +608,221 @@ describe('FileTreePanel Scheme 1 cascading context menu & inline create/rename (
     expect(revealedRow).not.toBeNull()
     expect(revealedRow!.classList.contains('is-revealed')).toBe(true)
     expect(revealedRow!.dataset.treeRevealed).toBe('true')
+  })
+
+  it('supports Scheme 1 "Send to Agent ▸" cascading submenu on file & folder rows with keyboard nav and sendToAgent payloads (Issue #337)', async () => {
+    const sendSpy = vi
+      .spyOn(agentHandoff, 'sendToAgent')
+      .mockResolvedValue({ target: 'antigravity', sent: false })
+    const controller = await makeController('/ws')
+    const manager = makeManager()
+
+    await act(async () => {
+      root.render(<FileTreePanel controller={controller} manager={manager} />)
+    })
+
+    const fileRow = host.querySelector<HTMLElement>('[data-tree-path="/ws/docs/guide.md"]')!
+    const folderRow = host.querySelector<HTMLElement>('[data-tree-path="/ws/docs"]')!
+
+    const openFileAgentSubmenu = () => {
+      act(() => {
+        fileRow.dispatchEvent(
+          new MouseEvent('contextmenu', {
+            bubbles: true,
+            cancelable: true,
+            clientX: 120,
+            clientY: 140,
+          }),
+        )
+      })
+      const trigger = document.body.querySelector<HTMLButtonElement>(
+        '[data-menu-action="send-agent-submenu"]',
+      )!
+      expect(trigger).not.toBeNull()
+      act(() => {
+        trigger.click()
+      })
+      const submenu = document.body.querySelector<HTMLElement>(
+        '[data-testid="filetree-context-submenu"]',
+      )!
+      expect(submenu).not.toBeNull()
+      expect(submenu.dataset.submenuKind).toBe('send-agent')
+      return submenu
+    }
+
+    // 1. File row: Attach to Composer
+    const sub1 = openFileAgentSubmenu()
+    expect(
+      Array.from(sub1.querySelectorAll<HTMLElement>('[data-menu-action]')).map(
+        (el) => el.dataset.menuAction,
+      ),
+    ).toEqual([
+      'agent-attach',
+      'agent-summarize',
+      'agent-proofread',
+      'agent-target-antigravity',
+      'agent-target-codex',
+    ])
+    await act(async () => {
+      sub1.querySelector<HTMLButtonElement>('[data-menu-action="agent-attach"]')!.click()
+      await Promise.resolve()
+    })
+    expect(sendSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        target: undefined,
+        autoSend: false,
+        contexts: [
+          expect.objectContaining({
+            kind: 'file',
+            relPath: 'docs/guide.md',
+            absPath: '/ws/docs/guide.md',
+            label: 'guide.md',
+          }),
+        ],
+      }),
+      platform,
+    )
+
+    // 2. File row: Summarize Key Points (autoSend: true)
+    const sub2 = openFileAgentSubmenu()
+    await act(async () => {
+      sub2.querySelector<HTMLButtonElement>('[data-menu-action="agent-summarize"]')!.click()
+      await Promise.resolve()
+    })
+    expect(sendSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        autoSend: true,
+        prompt: t('agent.prompt.summarizeFile'),
+        contexts: [expect.objectContaining({ kind: 'file', relPath: 'docs/guide.md' })],
+      }),
+      platform,
+    )
+
+    // 3. File row: Proofread Terms & Links (autoSend: true)
+    const sub3 = openFileAgentSubmenu()
+    await act(async () => {
+      sub3.querySelector<HTMLButtonElement>('[data-menu-action="agent-proofread"]')!.click()
+      await Promise.resolve()
+    })
+    expect(sendSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        autoSend: true,
+        prompt: t('agent.prompt.proofreadFile'),
+        contexts: [expect.objectContaining({ kind: 'file', relPath: 'docs/guide.md' })],
+      }),
+      platform,
+    )
+
+    // 4. File row: Explicit Target Codex & Antigravity
+    const sub4 = openFileAgentSubmenu()
+    await act(async () => {
+      sub4.querySelector<HTMLButtonElement>('[data-menu-action="agent-target-codex"]')!.click()
+      await Promise.resolve()
+    })
+    expect(sendSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        target: 'codex',
+        autoSend: false,
+        contexts: [expect.objectContaining({ kind: 'file', relPath: 'docs/guide.md' })],
+      }),
+      platform,
+    )
+
+    // 5. Folder row: Keyboard navigation (ArrowDown -> ArrowRight -> ArrowLeft -> ArrowRight -> Enter)
+    //    attaches directory context with kind: 'directory'.
+    act(() => {
+      folderRow.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 100,
+          clientY: 110,
+        }),
+      )
+    })
+    const layer = document.body.querySelector<HTMLDivElement>(
+      '[data-testid="filetree-context-menu-layer"]',
+    )!
+    // Primary items for folder: 0=new, 1=open-terminal, 2=send-agent
+    act(() => {
+      layer.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    })
+    act(() => {
+      layer.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    })
+    act(() => {
+      layer.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    })
+    const dirSub = document.body.querySelector<HTMLElement>(
+      '[data-testid="filetree-context-submenu"]',
+    )!
+    expect(dirSub).not.toBeNull()
+    expect(dirSub.dataset.submenuKind).toBe('send-agent')
+    expect(
+      Array.from(dirSub.querySelectorAll<HTMLElement>('[data-menu-action]')).map(
+        (el) => el.dataset.menuAction,
+      ),
+    ).toEqual(['agent-attach-dir', 'agent-target-antigravity', 'agent-target-codex'])
+
+    // ArrowLeft collapses submenu back to primary menu; ArrowRight re-opens; Enter runs Attach Folder Context.
+    act(() => {
+      layer.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+    })
+    expect(document.body.querySelector('[data-testid="filetree-context-submenu"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="filetree-context-menu"]')).not.toBeNull()
+
+    act(() => {
+      layer.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    })
+    await act(async () => {
+      layer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      await Promise.resolve()
+    })
+    expect(sendSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        target: undefined,
+        autoSend: false,
+        contexts: [
+          expect.objectContaining({
+            kind: 'directory',
+            relPath: 'docs',
+            absPath: '/ws/docs',
+            label: 'docs',
+          }),
+        ],
+      }),
+      platform,
+    )
+
+    // 6. Folder row: Explicit Target Antigravity
+    act(() => {
+      folderRow.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 100,
+          clientY: 110,
+        }),
+      )
+    })
+    act(() => {
+      document.body
+        .querySelector<HTMLButtonElement>('[data-menu-action="send-agent-submenu"]')!
+        .click()
+    })
+    await act(async () => {
+      document.body
+        .querySelector<HTMLButtonElement>('[data-menu-action="agent-target-antigravity"]')!
+        .click()
+      await Promise.resolve()
+    })
+    expect(sendSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        target: 'antigravity',
+        autoSend: false,
+        contexts: [expect.objectContaining({ kind: 'directory', relPath: 'docs' })],
+      }),
+      platform,
+    )
   })
 })
