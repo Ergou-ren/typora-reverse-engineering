@@ -476,7 +476,9 @@ export async function disconnectAntigravity(plat: Platform = platform): Promise<
   state = { ...state, busyAction: 'disconnect' }
   emit()
   try {
-    await plat.antigravityDisconnect()
+    if (typeof plat.antigravityDisconnect === 'function') {
+      await plat.antigravityDisconnect()
+    }
   } finally {
     teardownEventSubscription()
     state = {
@@ -489,6 +491,51 @@ export async function disconnectAntigravity(plat: Platform = platform): Promise<
       busyAction: null,
     }
     emit()
+  }
+}
+
+/**
+ * Tears down any active Antigravity ACP subprocess and resets workspace-bound
+ * sessions/messages/permissions whenever the workspace root changes or closes
+ * (`nextRoot === null`), even while `AntigravityPanel` is unmounted.
+ */
+export async function onAntigravityWorkspaceChange(
+  nextRoot: string | null,
+  plat: Platform = platform,
+): Promise<void> {
+  if (state.workspaceRoot === nextRoot) return
+  const hadLiveConnection =
+    state.connectionStatus === 'connected' ||
+    state.connectionStatus === 'connecting' ||
+    state.workspaceRoot !== null
+
+  teardownEventSubscription()
+  state = {
+    ...state,
+    workspaceRoot: nextRoot,
+    connectionStatus: 'disconnected',
+    connectionError: null,
+    authRequired: false,
+    agentName: null,
+    agentVersion: null,
+    availableModels: [],
+    currentModelId: null,
+    sessions: [],
+    activeSessionId: null,
+    messagesBySession: {},
+    activeTurnId: null,
+    activeTurnSessionId: null,
+    pendingPermissions: [],
+    busyAction: null,
+  }
+  emit()
+
+  if (hadLiveConnection && typeof plat.antigravityDisconnect === 'function') {
+    try {
+      await plat.antigravityDisconnect()
+    } catch {
+      /* best-effort subprocess cleanup on workspace switch/close */
+    }
   }
 }
 

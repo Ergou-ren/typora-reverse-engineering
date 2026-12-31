@@ -4,6 +4,7 @@ import { t } from '../i18n'
 import { loadWorkspaceFiles, scheduleWorkspaceFilesRefresh } from './workspaceFiles'
 import { startWorkspaceIndexEvents, syncWorkspaceIndex } from './workspaceIndex'
 import { refreshGitStatus, scheduleGitRefresh } from './gitStore'
+import { onAntigravityWorkspaceChange } from './antigravityStore'
 import type { Platform } from '../platform/types'
 import type { CardManager } from './cardManager'
 import type { CardInstance } from './types'
@@ -93,6 +94,7 @@ export class WorkspaceController {
     }
     this.tree.reset(dir)
     setUi({ workspaceRoot: dir, treeVersion: getUi().treeVersion + 1 })
+    void onAntigravityWorkspaceChange(dir, this.deps.platform)
     if (dir) {
       try {
         await this.deps.platform.watchWorkspace(dir)

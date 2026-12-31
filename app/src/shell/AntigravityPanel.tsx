@@ -31,6 +31,7 @@ import {
   disconnectAntigravity,
   ensureAntigravityEventsSubscribed,
   getAntigravityState,
+  onAntigravityWorkspaceChange,
   probeAntigravity,
   respondAntigravityPermission,
   selectAntigravitySession,
@@ -144,17 +145,12 @@ export function AntigravityPanel({
     }
   }, [agy.probe, agy.probing, plat])
 
-  // Cleanly disconnect if user switches to a different workspace while connected.
+  // Keep workspace boundary synchronized even if uiStore.workspaceRoot changes directly.
   useEffect(() => {
-    if (
-      agy.connectionStatus === 'connected' &&
-      agy.workspaceRoot &&
-      root &&
-      agy.workspaceRoot !== root
-    ) {
-      void disconnectAntigravity(plat)
+    if (agy.workspaceRoot !== null && agy.workspaceRoot !== root) {
+      void onAntigravityWorkspaceChange(root, plat)
     }
-  }, [agy.connectionStatus, agy.workspaceRoot, root, plat])
+  }, [agy.workspaceRoot, root, plat])
 
   useEffect(() => {
     return () => {

@@ -12,6 +12,7 @@ import {
   createAntigravitySession,
   disconnectAntigravity,
   getAntigravityState,
+  onAntigravityWorkspaceChange,
   probeAntigravity,
   resetAntigravityStoreForTest,
   respondAntigravityPermission,
@@ -249,5 +250,52 @@ describe('antigravityStore (ADR 0025, Issue #332)', () => {
     expect(mocks.antigravityPromptCancel).toHaveBeenCalledWith('sess-1')
     expect(getAntigravityState().activeTurnId).toBeNull()
     expect(getAntigravityState().pendingPermissions).toHaveLength(0)
+  })
+
+  it('disconnects old subprocess and resets state on workspace switch and workspace close (null)', async () => {
+    const { plat, emit, mocks } = createMockPlatform()
+    await connectAntigravity('/ws-a', plat)
+    await sendAntigravityPrompt('/ws-a', 'Hello A', [], plat)
+    emit({
+      type: 'permissionRequest',
+      requestId: 'perm-a',
+      sessionId: 'sess-1',
+      turnId: 'turn-1',
+      toolCallId: 'tc-a',
+      title: 'Edit in ws-a',
+      kind: 'edit',
+      detail: null,
+      locations: ['a.md'],
+      options: [],
+    })
+    expect(getAntigravityState().connectionStatus).toBe('connected')
+    expect(getAntigravityState().pendingPermissions).toHaveLength(1)
+
+    // Switch to another workspace (even with panel unmounted)
+    await onAntigravityWorkspaceChange('/ws-b', plat)
+    expect(mocks.antigravityDisconnect).toHaveBeenCalledTimes(1)
+    let st = getAntigravityState()
+    expect(st.workspaceRoot).toBe('/ws-b')
+    expect(st.connectionStatus).toBe('disconnected')
+    expect(st.sessions).toEqual([])
+    expect(st.activeSessionId).toBeNull()
+    expect(st.messagesBySession).toEqual({})
+    expect(st.pendingPermissions).toEqual([])
+
+    // Reconnect in ws-b, then close workspace (null)
+    await connectAntigravity('/ws-b', plat)
+    expect(getAntigravityState().connectionStatus).toBe('connected')
+    await onAntigravityWorkspaceChange(null, plat)
+    expect(mocks.antigravityDisconnect).toHaveBeenCalledTimes(2)
+    st = getAntigravityState()
+    expect(st.workspaceRoot).toBeNull()
+    expect(st.connectionStatus).toBe('disconnected')
+    expect(st.sessions).toEqual([])
+    expect(st.availableModels).toEqual([])
+
+    // Defensive check when a lightweight test platform omits antigravityDisconnect
+    const partialPlat = { ...plat, antigravityDisconnect: undefined } as unknown as Platform
+    await expect(onAntigravityWorkspaceChange('/ws-c', partialPlat)).resolves.toBeUndefined()
+    expect(getAntigravityState().workspaceRoot).toBe('/ws-c')
   })
 })

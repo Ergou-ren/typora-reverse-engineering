@@ -482,6 +482,18 @@ impl AntigravitySession {
         self.closed.load(Ordering::SeqCst)
     }
 
+    fn ensure_workspace(&self, granted_root: &Path) -> Result<(), String> {
+        if self.workspace_root == granted_root {
+            Ok(())
+        } else {
+            Err(format!(
+                "workspace root mismatch: active Antigravity session belongs to `{}` rather than `{}`",
+                self.workspace_root.display(),
+                granted_root.display()
+            ))
+        }
+    }
+
     fn send_raw_json(&self, value: &Value) -> Result<(), String> {
         let encoded =
             serde_json::to_string(value).map_err(|e| format!("JSON encode error: {e}"))?;
@@ -1899,6 +1911,7 @@ pub async fn antigravity_session_new(
 ) -> Result<AntigravitySessionSummary, String> {
     let granted_root = check_grant(&grants, &workspace_root)?;
     let session = manager.current_session()?;
+    session.ensure_workspace(&granted_root)?;
     tauri::async_runtime::spawn_blocking(move || session.create_session(&granted_root))
         .await
         .map_err(|e| format!("session/new task failed: {e}"))?
@@ -1912,6 +1925,7 @@ pub async fn antigravity_session_list(
 ) -> Result<Vec<AntigravitySessionSummary>, String> {
     let granted_root = check_grant(&grants, &workspace_root)?;
     let session = manager.current_session()?;
+    session.ensure_workspace(&granted_root)?;
     tauri::async_runtime::spawn_blocking(move || session.list_sessions_best_effort(&granted_root))
         .await
         .map_err(|e| format!("session/list task failed: {e}"))
@@ -1926,8 +1940,9 @@ pub async fn antigravity_prompt_start(
     prompt: String,
     file_refs: Option<Vec<AntigravityFileRef>>,
 ) -> Result<AntigravityPromptResult, String> {
-    let _granted_root = check_grant(&grants, &workspace_root)?;
+    let granted_root = check_grant(&grants, &workspace_root)?;
     let session = manager.current_session()?;
+    session.ensure_workspace(&granted_root)?;
     let refs = file_refs.unwrap_or_default();
     tauri::async_runtime::spawn_blocking(move || session.start_prompt(session_id, prompt, refs))
         .await
@@ -2406,5 +2421,63 @@ for line in sys.stdin:
         }
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_cross_workspace_session_and_prompt_operations() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let base =
+            std::env::temp_dir().join(format!("pica-agy-cross-ws-test-{}", std::process::id()));
+        let ws_a = base.join("ws-a");
+        let ws_b = base.join("ws-b");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&ws_a).unwrap();
+        std::fs::create_dir_all(&ws_b).unwrap();
+
+        let script_path = base.join("mock-agy-ws");
+        let script = r#"#!/usr/bin/env python3
+import json, sys
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    method = msg.get("method")
+    req_id = msg.get("id")
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": 1, "agentInfo": {"name": "Mock"}}})
+    elif method == "session/new":
+        send({"jsonrpc": "2.0", "id": req_id, "result": {"sessionId": "s-ws-a"}})
+    elif method == "session/list":
+        send({"jsonrpc": "2.0", "id": req_id, "result": {"sessions": []}})
+"#;
+        std::fs::write(&script_path, script).unwrap();
+        let mut perms = std::fs::metadata(&script_path).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&script_path, perms).unwrap();
+
+        let manager = AntigravityManager::new();
+        let sink: EventSink = Arc::new(|_| {});
+        let enriched = build_enriched_path(script_path.parent(), &[]);
+        manager
+            .connect_with_program(ws_a.clone(), &script_path, &[], Some(enriched), sink)
+            .expect("connect in ws-a should succeed");
+
+        let session = manager.current_session().unwrap();
+        assert!(session.ensure_workspace(&ws_a).is_ok());
+        let mismatch = session
+            .ensure_workspace(&ws_b)
+            .expect_err("foreign workspace root must be rejected");
+        assert!(mismatch.contains("workspace root mismatch"));
+
+        manager.shutdown_all();
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
