@@ -1,8 +1,8 @@
 import { tn } from '../../i18n'
 import type { Platform } from '../../platform/types'
 import type { CardManager } from '../cardManager'
-import { clampSidebarWidth, SIDEBAR_DEFAULT_WIDTH } from '../sidebarResize'
-import { normalizeRailOrder } from '../iconRailOrder'
+import { clampDualSidebarWidths, SIDEBAR_DEFAULT_WIDTH } from '../sidebarResize'
+import { normalizeDualRailOrder } from '../iconRailOrder'
 import { notify, setUi } from '../uiStore'
 import type { WorkspaceController } from '../workspaceController'
 import { parseSession } from './model'
@@ -26,18 +26,31 @@ export async function restoreWorkbenchSession(
   }
   // Publish the saved root before the session saver starts, even when there
   // are no cards. Watching and listing the tree must not delay the first editor.
+  const dualRail = normalizeDualRailOrder(session.sidebar.railOrder, session.sidebar.rightRailOrder)
+  const rightRailVisible = dualRail.right.length > 0
+  const rightOpen = rightRailVisible && session.sidebar.rightOpen === true
+  const leftOpen = dualRail.left.length > 0 && session.sidebar.open
+  const widths = clampDualSidebarWidths(
+    session.sidebar.width ?? SIDEBAR_DEFAULT_WIDTH,
+    session.sidebar.rightWidth ?? SIDEBAR_DEFAULT_WIDTH,
+    {
+      viewportWidth: window.innerWidth,
+      leftOpen,
+      rightOpen,
+      rightRailVisible,
+    },
+  )
   setUi({
     workspaceRoot: session.workspaceRoot,
-    sidebarOpen: session.sidebar.open,
-    sidebarWidth: clampSidebarWidth(
-      session.sidebar.width ?? SIDEBAR_DEFAULT_WIDTH,
-      window.innerWidth,
-    ),
+    sidebarOpen: leftOpen,
+    sidebarWidth: widths.leftWidth,
     sidebarPanel: session.sidebar.panel,
     homeTab: session.sidebar.homeTab,
-    ...(session.sidebar.railOrder
-      ? { sidebarRailOrder: normalizeRailOrder(session.sidebar.railOrder) }
-      : {}),
+    sidebarRailOrder: dualRail.left,
+    rightRailOrder: dualRail.right,
+    rightSidebarOpen: rightOpen,
+    rightSidebarPanel: rightRailVisible ? (session.sidebar.rightPanel ?? dualRail.right[0]) : null,
+    rightSidebarWidth: widths.rightWidth,
   })
   if (session.workspaceRoot) void controller.setRoot(session.workspaceRoot)
   const missing = await manager.restoreSession(session)

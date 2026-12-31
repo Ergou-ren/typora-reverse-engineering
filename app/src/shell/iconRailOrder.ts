@@ -1,13 +1,21 @@
-// Pure left icon rail order model & safe localStorage fallback (Issue #322).
-// Pure functions — zero DOM/React dependencies in core order math so every
-// normalization, reorder, and drop-slot edge case is unit-tested cleanly.
+// Pure dual-sidebar icon rail order model & safe localStorage fallback
+// (Issues #322 & #325). Pure functions — zero DOM/React dependencies in core
+// order & docking math so every normalization, cross-side move, reorder, and
+// hit-test edge case is unit-tested cleanly.
 
 export const DEFAULT_RAIL_ORDER = ['home', 'search', 'sessions', 'git'] as const
 
 export type RailPanelId = (typeof DEFAULT_RAIL_ORDER)[number]
 export type SidebarPanelId = RailPanelId
+export type SidebarSide = 'left' | 'right'
+
+export interface DualRailOrder {
+  left: RailPanelId[]
+  right: RailPanelId[]
+}
 
 export const RAIL_ORDER_STORAGE_KEY = 'pica.sidebar.railOrder'
+export const RIGHT_RAIL_ORDER_STORAGE_KEY = 'pica.sidebar.rightRailOrder'
 export const RAIL_DRAG_THRESHOLD_PX = 6
 
 const VALID_RAIL_IDS = new Set<string>(DEFAULT_RAIL_ORDER)
@@ -17,7 +25,7 @@ export function isRailPanelId(value: unknown): value is RailPanelId {
 }
 
 /**
- * Validates any stored/untrusted rail order input:
+ * Validates any stored/untrusted single-rail order input:
  * - Filters out non-strings and unknown panel IDs;
  * - Deduplicates preserving first occurrence;
  * - Appends any missing canonical IDs from `DEFAULT_RAIL_ORDER` in default order
@@ -43,12 +51,63 @@ export function normalizeRailOrder(input: unknown): RailPanelId[] {
   return out
 }
 
+/**
+ * Normalizes a dual-sidebar (`left` + `right`) layout:
+ * - Filters out non-strings and unknown panel IDs on both sides;
+ * - Strictly deduplicates across BOTH sides (`left ∩ right = ∅`);
+ * - Appends any missing canonical panel IDs from `DEFAULT_RAIL_ORDER` to `left`
+ *   in canonical order (forward-compatible when new built-in panels like `codex`
+ *   land later, and 100% backward-compatible with legacy single-rail inputs
+ *   where `rightInput` is `undefined`).
+ */
+export function normalizeDualRailOrder(
+  leftInput: unknown,
+  rightInput: unknown = [],
+): DualRailOrder {
+  const left: RailPanelId[] = []
+  const right: RailPanelId[] = []
+  const seen = new Set<RailPanelId>()
+
+  if (Array.isArray(leftInput)) {
+    for (const item of leftInput) {
+      if (isRailPanelId(item) && !seen.has(item)) {
+        seen.add(item)
+        left.push(item)
+      }
+    }
+  }
+  if (Array.isArray(rightInput)) {
+    for (const item of rightInput) {
+      if (isRailPanelId(item) && !seen.has(item)) {
+        seen.add(item)
+        right.push(item)
+      }
+    }
+  }
+  for (const id of DEFAULT_RAIL_ORDER) {
+    if (!seen.has(id)) {
+      seen.add(id)
+      left.push(id)
+    }
+  }
+  return { left, right }
+}
+
 export function railOrdersEqual(a: readonly RailPanelId[], b: readonly RailPanelId[]): boolean {
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i++) {
     if (a[i] !== b[i]) return false
   }
   return true
+}
+
+export function dualRailOrdersEqual(a: DualRailOrder, b: DualRailOrder): boolean {
+  return railOrdersEqual(a.left, b.left) && railOrdersEqual(a.right, b.right)
+}
+
+/** Resolves which sidebar currently hosts `panelId` (`'left'` fallback). */
+export function resolvePanelSide(layout: DualRailOrder, panelId: RailPanelId): SidebarSide {
+  return layout.right.includes(panelId) ? 'right' : 'left'
 }
 
 /**
@@ -76,6 +135,49 @@ export function reorderRailItems(
   return next
 }
 
+/**
+ * Immutably moves `panelId` either within its current side or across sides
+ * (`left <-> right`) to `targetIndex` (appending when omitted).
+ * Guarantees a valid, duplicate-free `DualRailOrder` and returns the original
+ * `layout` reference on no-op or invalid panel ID.
+ */
+export function moveRailPanel(
+  layout: DualRailOrder,
+  panelId: RailPanelId,
+  targetSide: SidebarSide,
+  targetIndex?: number,
+): DualRailOrder {
+  if (!isRailPanelId(panelId)) return layout
+  const inLeft = layout.left.includes(panelId)
+  const inRight = layout.right.includes(panelId)
+  if (!inLeft && !inRight) return layout
+
+  const sourceSide: SidebarSide = inRight ? 'right' : 'left'
+  if (sourceSide === targetSide) {
+    const list = targetSide === 'left' ? layout.left : layout.right
+    const destIdx =
+      targetIndex === undefined || !Number.isFinite(targetIndex)
+        ? list.length - 1
+        : Math.trunc(targetIndex)
+    const reordered = reorderRailItems(list, panelId, destIdx)
+    if (reordered === list) return layout
+    return targetSide === 'left'
+      ? { left: reordered, right: [...layout.right] }
+      : { left: [...layout.left], right: reordered }
+  }
+
+  const nextLeft = layout.left.filter((id) => id !== panelId)
+  const nextRight = layout.right.filter((id) => id !== panelId)
+  const dest = targetSide === 'left' ? nextLeft : nextRight
+  const rawIdx =
+    targetIndex === undefined || !Number.isFinite(targetIndex)
+      ? dest.length
+      : Math.trunc(targetIndex)
+  const clamped = Math.max(0, Math.min(dest.length, rawIdx))
+  dest.splice(clamped, 0, panelId)
+  return { left: nextLeft, right: nextRight }
+}
+
 export interface RailItemRect {
   id: RailPanelId
   top: number
@@ -91,10 +193,27 @@ export interface RailDropSlot {
   position: 'before' | 'after'
 }
 
+export type RailDragTarget =
+  | {
+      kind: 'reorder'
+      side: SidebarSide
+      insertIndex: number
+      targetId: RailPanelId
+      position: 'before' | 'after'
+    }
+  | {
+      kind: 'dock'
+      side: SidebarSide
+      insertIndex: number
+      /** Optional exact neighbor slot when hovering directly over the opposite icon rail. */
+      targetId: RailPanelId | null
+      position: 'before' | 'after' | null
+    }
+
 /**
  * Resolves the active drop slot from the vertical pointer coordinate `clientY`
- * against the ordered rail button rectangles. Returns `null` when hovering the
- * dragged button's own slot (no-op).
+ * against the ordered rail button rectangles on the same side. Returns `null`
+ * when hovering the dragged button's own slot (no-op).
  */
 export function computeRailDropSlot(
   itemRects: readonly RailItemRect[],
@@ -132,6 +251,93 @@ export function computeRailDropSlot(
   }
 }
 
+/**
+ * Computes insertion index & visual indicator when docking an icon from the
+ * opposite side into `destRects`. Appends at the end when `destRects` is empty.
+ */
+function computeCrossSideDockSlot(
+  destRects: readonly RailItemRect[],
+  clientY: number,
+): { insertIndex: number; targetId: RailPanelId | null; position: 'before' | 'after' | null } {
+  if (destRects.length === 0 || !Number.isFinite(clientY)) {
+    return { insertIndex: destRects.length, targetId: null, position: null }
+  }
+  let rawSlot = 0
+  for (let i = 0; i < destRects.length; i++) {
+    const midY = destRects[i].top + destRects[i].height / 2
+    if (clientY >= midY) {
+      rawSlot = i + 1
+    } else {
+      break
+    }
+  }
+  if (rawSlot < destRects.length) {
+    return {
+      insertIndex: rawSlot,
+      targetId: destRects[rawSlot].id,
+      position: 'before',
+    }
+  }
+  return {
+    insertIndex: destRects.length,
+    targetId: destRects[destRects.length - 1].id,
+    position: 'after',
+  }
+}
+
+export interface RailDragHitTestInput {
+  bodyRect: { left: number; right: number; width: number }
+  sourceSide: SidebarSide
+  draggedId: RailPanelId
+  clientX: number
+  clientY: number
+  leftRects: readonly RailItemRect[]
+  rightRects: readonly RailItemRect[]
+}
+
+/**
+ * Pure unified hit-test for both same-side vertical icon rail reordering and
+ * cross-side (`left <-> right`) docking across `.wb-body` (Issue #325).
+ */
+export function resolveRailDragTarget(input: RailDragHitTestInput): RailDragTarget | null {
+  const { bodyRect, sourceSide, draggedId, clientX, clientY, leftRects, rightRects } = input
+  if (!Number.isFinite(clientX) || !Number.isFinite(clientY) || bodyRect.width <= 0) {
+    return null
+  }
+  const dockZoneW = Math.min(280, Math.max(140, bodyRect.width * 0.28))
+
+  if (sourceSide === 'left') {
+    if (clientX >= bodyRect.right - dockZoneW) {
+      const slot = computeCrossSideDockSlot(rightRects, clientY)
+      return {
+        kind: 'dock',
+        side: 'right',
+        insertIndex: slot.insertIndex,
+        targetId: slot.targetId,
+        position: slot.position,
+      }
+    }
+    const sameSide = computeRailDropSlot(leftRects, draggedId, clientY)
+    if (!sameSide) return null
+    return { kind: 'reorder', side: 'left', ...sameSide }
+  }
+
+  // sourceSide === 'right'
+  if (clientX <= bodyRect.left + dockZoneW) {
+    const slot = computeCrossSideDockSlot(leftRects, clientY)
+    return {
+      kind: 'dock',
+      side: 'left',
+      insertIndex: slot.insertIndex,
+      targetId: slot.targetId,
+      position: slot.position,
+    }
+  }
+  const sameSide = computeRailDropSlot(rightRects, draggedId, clientY)
+  if (!sameSide) return null
+  return { kind: 'reorder', side: 'right', ...sameSide }
+}
+
 function safeLocalStorage(): Storage | null {
   try {
     if (typeof window === 'undefined') return null
@@ -143,25 +349,45 @@ function safeLocalStorage(): Storage | null {
   }
 }
 
-/** Reads persisted rail order from `localStorage`, always returning a normalized array. */
+/** Reads persisted single/left rail order from `localStorage` (legacy helper). */
 export function readStoredRailOrder(): RailPanelId[] {
-  const ls = safeLocalStorage()
-  if (!ls) return [...DEFAULT_RAIL_ORDER]
-  try {
-    const raw = ls.getItem(RAIL_ORDER_STORAGE_KEY)
-    if (!raw) return [...DEFAULT_RAIL_ORDER]
-    return normalizeRailOrder(JSON.parse(raw))
-  } catch {
-    return [...DEFAULT_RAIL_ORDER]
-  }
+  return readStoredDualRailOrder().left
 }
 
-/** Writes normalized rail order to `localStorage` (best-effort, never throws). */
+/** Writes normalized single-rail order to `localStorage` (legacy helper). */
 export function writeStoredRailOrder(order: readonly RailPanelId[]): void {
+  writeStoredDualRailOrder({ left: normalizeRailOrder(order), right: [] })
+}
+
+/** Reads persisted dual-sidebar rail order from `localStorage` (100% backward compatible). */
+export function readStoredDualRailOrder(): DualRailOrder {
+  const ls = safeLocalStorage()
+  if (!ls) return { left: [...DEFAULT_RAIL_ORDER], right: [] }
+  let leftRaw: unknown = undefined
+  let rightRaw: unknown = undefined
+  try {
+    const l = ls.getItem(RAIL_ORDER_STORAGE_KEY)
+    if (l) leftRaw = JSON.parse(l)
+  } catch {
+    leftRaw = undefined
+  }
+  try {
+    const r = ls.getItem(RIGHT_RAIL_ORDER_STORAGE_KEY)
+    if (r) rightRaw = JSON.parse(r)
+  } catch {
+    rightRaw = undefined
+  }
+  return normalizeDualRailOrder(leftRaw, rightRaw)
+}
+
+/** Writes normalized dual-sidebar rail orders to `localStorage` (best-effort, never throws). */
+export function writeStoredDualRailOrder(order: DualRailOrder): void {
   const ls = safeLocalStorage()
   if (!ls) return
+  const normalized = normalizeDualRailOrder(order.left, order.right)
   try {
-    ls.setItem(RAIL_ORDER_STORAGE_KEY, JSON.stringify(normalizeRailOrder(order)))
+    ls.setItem(RAIL_ORDER_STORAGE_KEY, JSON.stringify(normalized.left))
+    ls.setItem(RIGHT_RAIL_ORDER_STORAGE_KEY, JSON.stringify(normalized.right))
   } catch {
     /* ignore restricted storage / quota errors */
   }

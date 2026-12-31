@@ -15,12 +15,16 @@ import { installDispatcher } from '../commands/dispatcher'
 import { getCommand, registerCommand } from '../commands/registry'
 import { classifyFileIcon, createTreeModel } from './fileTree'
 import { FileTreePanel } from './FileTreePanel'
-import { DEFAULT_RAIL_ORDER, RAIL_ORDER_STORAGE_KEY } from './iconRailOrder'
+import {
+  DEFAULT_RAIL_ORDER,
+  RAIL_ORDER_STORAGE_KEY,
+  RIGHT_RAIL_ORDER_STORAGE_KEY,
+} from './iconRailOrder'
 import { OutlinePanel } from './OutlinePanel'
-import { Sidebar } from './Sidebar'
+import { RightSidebar, Sidebar } from './Sidebar'
 import type { CardManager } from './cardManager'
 import type { CardEvent, CardInstance, CardLocation, StructureNode } from './types'
-import { getUi, setUi } from './uiStore'
+import { getUi, setUi, toggleRightSidebar } from './uiStore'
 import type { WorkspaceController } from './workspaceController'
 
 function makeMutableCard(opts: {
@@ -112,10 +116,14 @@ describe('Sidebar refactor (Issue #272)', () => {
       sidebarOpen: true,
       sidebarPanel: 'home',
       sidebarRailOrder: [...DEFAULT_RAIL_ORDER],
+      rightRailOrder: [],
+      rightSidebarOpen: false,
+      rightSidebarPanel: null,
       homeTab: 'files',
       treeVersion: 0,
     })
     window.localStorage.removeItem(RAIL_ORDER_STORAGE_KEY)
+    window.localStorage.removeItem(RIGHT_RAIL_ORDER_STORAGE_KEY)
   })
 
   afterEach(() => {
@@ -451,5 +459,214 @@ describe('Sidebar refactor (Issue #272)', () => {
       setUi({ sidebarRailOrder: ['sessions', 'git', 'search', 'home'] })
     })
     expect(getPanelOrder()).toEqual(['sessions', 'git', 'search', 'home'])
+  })
+
+  it('supports cross-side left<->right Pointer drag docking, simultaneous dual open/collapse, context menu move, Escape cancel, and 0px auto-hide when right is empty (Issue #325)', async () => {
+    const makePointer = (
+      type: string,
+      opts: { clientX: number; clientY: number; button?: number; pointerId?: number },
+    ) => {
+      const ev = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: opts.clientX,
+        clientY: opts.clientY,
+        button: opts.button ?? 0,
+      })
+      Object.defineProperty(ev, 'pointerId', { value: opts.pointerId ?? 1 })
+      return ev
+    }
+
+    const tree = createTreeModel(async () => [], '/ws')
+    const controller = { tree, openFolder: async () => {} } as unknown as WorkspaceController
+    const mgr = makeFakeManager([], null)
+
+    root = createRoot(host)
+    act(() => {
+      root!.render(
+        <div className="wb-body">
+          <Sidebar controller={controller} manager={mgr as unknown as CardManager} />
+          <div className="wb-stage" />
+          <RightSidebar controller={controller} manager={mgr as unknown as CardManager} />
+        </div>,
+      )
+    })
+
+    const body = host.querySelector<HTMLElement>('.wb-body')!
+    vi.spyOn(body, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 1200,
+      bottom: 800,
+      width: 1200,
+      height: 800,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect)
+
+    // Initially right sidebar renders 0 DOM nodes (auto-hidden)
+    expect(host.querySelector('[data-rail-side="right"]')).toBeNull()
+    expect(host.querySelector('[data-sidebar-side="right"]')).toBeNull()
+
+    // 1. Drag `git` from left rail across stage to right dock hotzone (clientX = 1120)
+    const gitBtn = host.querySelector<HTMLButtonElement>(
+      '[data-rail-side="left"] [data-rail-panel="git"]',
+    )!
+    vi.spyOn(gitBtn, 'getBoundingClientRect').mockReturnValue({
+      left: 7,
+      top: 118,
+      width: 30,
+      height: 30,
+      right: 37,
+      bottom: 148,
+      x: 7,
+      y: 118,
+      toJSON: () => ({}),
+    } as DOMRect)
+
+    act(() => {
+      gitBtn.dispatchEvent(makePointer('pointerdown', { clientX: 22, clientY: 132 }))
+      window.dispatchEvent(makePointer('pointermove', { clientX: 1120, clientY: 200 }))
+    })
+    expect(host.querySelector('.wb-rail-dock-overlay[data-dock-side="right"]')).not.toBeNull()
+    expect(document.querySelector('.wb-rail-drag-ghost.is-docking')).not.toBeNull()
+
+    act(() => {
+      window.dispatchEvent(makePointer('pointerup', { clientX: 1120, clientY: 200 }))
+      // Trailing click must be suppressed so left sidebar is NOT toggled/switched
+      gitBtn.click()
+    })
+    expect(host.querySelector('.wb-rail-dock-overlay')).toBeNull()
+    expect(document.querySelector('.wb-rail-drag-ghost')).toBeNull()
+    expect(getUi().sidebarRailOrder).toEqual(['home', 'search', 'sessions'])
+    expect(getUi().rightRailOrder).toEqual(['git'])
+    // Both left (`home`) AND right (`git`) drawers are open simultaneously!
+    expect(getUi().sidebarOpen).toBe(true)
+    expect(getUi().sidebarPanel).toBe('home')
+    expect(getUi().rightSidebarOpen).toBe(true)
+    expect(getUi().rightSidebarPanel).toBe('git')
+    expect(host.querySelector('[data-rail-side="right"] [data-rail-panel="git"]')).not.toBeNull()
+    // Bottom utility area remains pinned exclusively to left rail
+    expect(host.querySelector('[data-rail-side="left"] .wb-iconrail-bottom')).not.toBeNull()
+    expect(host.querySelector('[data-rail-side="right"] .wb-iconrail-bottom')).toBeNull()
+
+    // 2. Right-click context menu on left `sessions` -> "Move to Right Sidebar"
+    const leftSessionsBtn = host.querySelector<HTMLButtonElement>(
+      '[data-rail-side="left"] [data-rail-panel="sessions"]',
+    )!
+    act(() => {
+      leftSessionsBtn.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 24,
+          clientY: 96,
+        }),
+      )
+    })
+    const moveToRightItem = host.querySelector<HTMLButtonElement>(
+      '[role="menu"] [data-rail-menu-action="move-to-right"]',
+    )
+    expect(moveToRightItem).not.toBeNull()
+    act(() => {
+      moveToRightItem!.click()
+    })
+    expect(getUi().rightRailOrder).toEqual(['git', 'sessions'])
+    expect(getUi().rightSidebarPanel).toBe('sessions')
+    expect(getUi().rightSidebarOpen).toBe(true)
+
+    // 3. Clicking active right rail button collapses right drawer independently without affecting left
+    const rightSessionsBtn = host.querySelector<HTMLButtonElement>(
+      '[data-rail-side="right"] [data-rail-panel="sessions"]',
+    )!
+    act(() => {
+      rightSessionsBtn.click()
+    })
+    expect(getUi().rightSidebarOpen).toBe(false)
+    expect(getUi().sidebarOpen).toBe(true)
+
+    // toggleRightSidebar() expands right drawer again
+    act(() => {
+      toggleRightSidebar()
+    })
+    expect(getUi().rightSidebarOpen).toBe(true)
+
+    // 4. Escape via ADR 0002 dispatcher cancels cross-side drag without mutating layout
+    const uninstall = installDispatcher({
+      getTable: () => [],
+      getActiveScopes: () => ['global'],
+      getContext: () => ({ editor: null, card: null }),
+      getOS: () => 'mac',
+    })
+    try {
+      const rightGitBtn = host.querySelector<HTMLButtonElement>(
+        '[data-rail-side="right"] [data-rail-panel="git"]',
+      )!
+      vi.spyOn(rightGitBtn, 'getBoundingClientRect').mockReturnValue({
+        left: 1163,
+        top: 10,
+        width: 30,
+        height: 30,
+        right: 1193,
+        bottom: 40,
+        x: 1163,
+        y: 10,
+        toJSON: () => ({}),
+      } as DOMRect)
+      act(() => {
+        rightGitBtn.dispatchEvent(makePointer('pointerdown', { clientX: 1178, clientY: 25 }))
+        window.dispatchEvent(makePointer('pointermove', { clientX: 80, clientY: 40 }))
+      })
+      expect(host.querySelector('.wb-rail-dock-overlay[data-dock-side="left"]')).not.toBeNull()
+      act(() => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+        )
+      })
+      expect(host.querySelector('.wb-rail-dock-overlay')).toBeNull()
+      expect(getUi().rightRailOrder).toEqual(['git', 'sessions'])
+    } finally {
+      uninstall()
+    }
+
+    // 5. Drag `git` back from right to left, then move `sessions` back via right context menu -> right auto-hides!
+    const rightGitBtn2 = host.querySelector<HTMLButtonElement>(
+      '[data-rail-side="right"] [data-rail-panel="git"]',
+    )!
+    act(() => {
+      rightGitBtn2.dispatchEvent(makePointer('pointerdown', { clientX: 1178, clientY: 25 }))
+      window.dispatchEvent(makePointer('pointermove', { clientX: 60, clientY: 20 }))
+      window.dispatchEvent(makePointer('pointerup', { clientX: 60, clientY: 20 }))
+    })
+    expect(getUi().rightRailOrder).toEqual(['sessions'])
+
+    const rightSessionsBtn2 = host.querySelector<HTMLButtonElement>(
+      '[data-rail-side="right"] [data-rail-panel="sessions"]',
+    )!
+    act(() => {
+      rightSessionsBtn2.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 1170,
+          clientY: 24,
+        }),
+      )
+    })
+    const moveToLeftItem = host.querySelector<HTMLButtonElement>(
+      '[role="menu"] [data-rail-menu-action="move-to-left"]',
+    )
+    expect(moveToLeftItem).not.toBeNull()
+    act(() => {
+      moveToLeftItem!.click()
+    })
+    expect(getUi().rightRailOrder).toEqual([])
+    expect(getUi().rightSidebarOpen).toBe(false)
+    expect(host.querySelector('[data-rail-side="right"]')).toBeNull()
+    expect(host.querySelector('[data-sidebar-side="right"]')).toBeNull()
+    await act(async () => {
+      await Promise.resolve()
+    })
   })
 })
