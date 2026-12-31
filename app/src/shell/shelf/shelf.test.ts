@@ -366,6 +366,81 @@ describe('Shelf reorder, 4-edge docking & floating island geometry (Issue #326)'
     expect(clampedFloat.top + clampedFloat.height).toBeLessThanOrEqual(300)
     expect(clampedFloat.width).toBe(26)
     expect(clampedFloat.height).toBe(96 + SHELF_FLOATING_HANDLE_HEIGHT)
+
+    // Leading-edge anchor keeps top/left completely stationary (0px handle jump)
+    // when hovering/expanding any spine on right/left/top/bottom edges.
+    const expanded0 = computeSpineStackLayout(4, 0, 600)
+    const expanded1 = computeSpineStackLayout(4, 1, 600)
+    for (const edge of ['right', 'left'] as const) {
+      const dockState = {
+        dock: edge,
+        edgeOffsetRatio: 0.5,
+        floatingPos: { xRatio: 0.5, yRatio: 0.5 },
+      }
+      const boxCompact = computeShelfContainerPosition({
+        dockState,
+        stageWidth: 1000,
+        stageHeight: 600,
+        stackMainLength: compact.totalHeight,
+        compactMainLength: compact.totalHeight,
+        thickness: SHELF_SPINE_THICKNESS,
+      })
+      const boxExp0 = computeShelfContainerPosition({
+        dockState,
+        stageWidth: 1000,
+        stageHeight: 600,
+        stackMainLength: expanded0.totalHeight,
+        compactMainLength: compact.totalHeight,
+        thickness: 41,
+      })
+      const boxExp1 = computeShelfContainerPosition({
+        dockState,
+        stageWidth: 1000,
+        stageHeight: 600,
+        stackMainLength: expanded1.totalHeight,
+        compactMainLength: compact.totalHeight,
+        thickness: 41,
+      })
+      expect(boxExp0.top).toBe(boxCompact.top)
+      expect(boxExp1.top).toBe(boxCompact.top)
+    }
+
+    const hCompact = computeSpineStackLayout(4, null, 1000)
+    const hExpanded0 = computeSpineStackLayout(4, 0, 1000)
+    const hExpanded1 = computeSpineStackLayout(4, 1, 1000)
+    for (const edge of ['top', 'bottom'] as const) {
+      const dockState = {
+        dock: edge,
+        edgeOffsetRatio: 0.5,
+        floatingPos: { xRatio: 0.5, yRatio: 0.5 },
+      }
+      const boxCompact = computeShelfContainerPosition({
+        dockState,
+        stageWidth: 1000,
+        stageHeight: 600,
+        stackMainLength: hCompact.totalHeight,
+        compactMainLength: hCompact.totalHeight,
+        thickness: SHELF_SPINE_THICKNESS,
+      })
+      const boxExp0 = computeShelfContainerPosition({
+        dockState,
+        stageWidth: 1000,
+        stageHeight: 600,
+        stackMainLength: hExpanded0.totalHeight,
+        compactMainLength: hCompact.totalHeight,
+        thickness: 36,
+      })
+      const boxExp1 = computeShelfContainerPosition({
+        dockState,
+        stageWidth: 1000,
+        stageHeight: 600,
+        stackMainLength: hExpanded1.totalHeight,
+        compactMainLength: hCompact.totalHeight,
+        thickness: 36,
+      })
+      expect(boxExp0.left).toBe(boxCompact.left)
+      expect(boxExp1.left).toBe(boxCompact.left)
+    }
   })
 
   it('snaps within <= 48px of all 4 edges and parks in-place as floating when > 48px away', () => {

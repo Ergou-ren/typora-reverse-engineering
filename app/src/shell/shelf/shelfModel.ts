@@ -505,8 +505,10 @@ export function computeShelfContainerPosition(opts: {
     const width = opts.thickness
     const height = opts.stackMainLength
     const availH = Math.max(0, stageH - compactMain - inset * 2)
-    const centerY = inset + compactMain / 2 + edgeOffsetRatio * availH
-    const top = clampWithinStage(centerY - height / 2, height, stageH, inset)
+    // Anchor to the compact leading top edge so hovering/expanding a spine grows
+    // downward and keeps the top 3-dot drag handle completely stationary (0px jump).
+    const rawTop = inset + edgeOffsetRatio * availH
+    const top = clampWithinStage(rawTop, height, stageH, inset)
     const left = dock === 'left' ? 0 : Math.max(0, stageW - width)
     return { left, top, width, height, orientation }
   }
@@ -515,8 +517,10 @@ export function computeShelfContainerPosition(opts: {
     const width = opts.stackMainLength
     const height = opts.thickness
     const availW = Math.max(0, stageW - compactMain - inset * 2)
-    const centerX = inset + compactMain / 2 + edgeOffsetRatio * availW
-    const left = clampWithinStage(centerX - width / 2, width, stageW, inset)
+    // Anchor to the compact leading left edge so hovering/expanding a spine grows
+    // rightward and keeps the left 3-dot drag handle completely stationary (0px jump).
+    const rawLeft = inset + edgeOffsetRatio * availW
+    const left = clampWithinStage(rawLeft, width, stageW, inset)
     const top = dock === 'top' ? 0 : Math.max(0, stageH - height)
     return { left, top, width, height, orientation }
   }

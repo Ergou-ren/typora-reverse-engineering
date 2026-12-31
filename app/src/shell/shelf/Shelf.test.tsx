@@ -986,8 +986,9 @@ describe('Shelf dual-gesture Pointer Events reorder, 4-edge docking & floating i
     expect(handleEl().dataset.visible).toBe('false')
     expect(handleEl().classList.contains('visible')).toBe(false)
     expect(handleEl().dataset.dock).toBe('right')
+    const initialRightTop = parseFloat(shelfEl().style.top)
 
-    // 2. Hovering right-docked shelf & spine 0 reveals handle and preview card
+    // 2. Hovering right-docked shelf & spine 0/1 reveals handle and preview card with 0px top jump
     act(() => {
       shelfEl().dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
       container
@@ -997,13 +998,22 @@ describe('Shelf dual-gesture Pointer Events reorder, 4-edge docking & floating i
     expect(handleEl().dataset.visible).toBe('true')
     expect(handleEl().classList.contains('visible')).toBe(true)
     expect(container.querySelector('.wb-shelfpreview')).not.toBeNull()
+    expect(parseFloat(shelfEl().style.top)).toBe(initialRightTop)
 
-    // Moving pointer onto the handle clears the expanded preview card while keeping the handle visible
+    act(() => {
+      container
+        .querySelectorAll<HTMLElement>('.wb-shelfslot')[1]
+        .dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    expect(parseFloat(shelfEl().style.top)).toBe(initialRightTop)
+
+    // Moving pointer onto the handle clears the expanded preview card while keeping top stationary (0px jump)
     act(() => {
       handleEl().dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
     })
     expect(container.querySelector('.wb-shelfpreview')).toBeNull()
     expect(handleEl().dataset.visible).toBe('true')
+    expect(parseFloat(shelfEl().style.top)).toBe(initialRightTop)
 
     // Dragging the handle on right-docked shelf immediately enters `dock` mode (without 26px cross-axis threshold!)
     act(() => {
@@ -1027,11 +1037,20 @@ describe('Shelf dual-gesture Pointer Events reorder, 4-edge docking & floating i
     })
     expect(handleEl().dataset.visible).toBe('false')
 
-    // 3. Hovering top-docked shelf reveals horizontal handle and dragging it parks in center floating
+    // 3. Hovering top-docked shelf reveals horizontal handle with 0px left jump and dragging it parks in center floating
+    const initialTopLeft = parseFloat(shelfEl().style.left)
     act(() => {
       shelfEl().dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      container
+        .querySelectorAll<HTMLElement>('.wb-shelfslot')[0]
+        .dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
     })
     expect(handleEl().dataset.visible).toBe('true')
+    expect(parseFloat(shelfEl().style.left)).toBe(initialTopLeft)
+    act(() => {
+      handleEl().dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    expect(parseFloat(shelfEl().style.left)).toBe(initialTopLeft)
     act(() => {
       handleEl().dispatchEvent(makePointerEvent('pointerdown', { clientX: 445, clientY: 12 }))
       window.dispatchEvent(makePointerEvent('pointermove', { clientX: 445, clientY: 18 }))
