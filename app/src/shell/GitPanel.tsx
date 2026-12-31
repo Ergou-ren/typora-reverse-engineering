@@ -28,6 +28,7 @@ import {
   PenTool,
   Plus,
   RotateCw,
+  Sparkles,
   Table,
   Undo2,
 } from '../ui/Icon'
@@ -48,9 +49,12 @@ import {
   getGitState,
   refreshGitStatus,
   setGitBusyAction,
+  setGitCommitDraft,
+  setGitCommitDraftRequestActive,
   setGitViewMode,
   subscribeGit,
 } from './gitStore'
+import { requestAgentCommitMessage, requestAgentReviewFileDiff } from './gitAgentHandoff'
 import {
   ancestorDirsForRelPath,
   buildGitFileTree,
@@ -117,8 +121,9 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
   const git = useSyncExternalStore(subscribeGit, getGitState)
   const root = ui.workspaceRoot
 
-  const [commitMsg, setCommitMsg] = useState('')
+  const commitMsg = git.commitDraft
   const [amend, setAmend] = useState(false)
+  const [generatingCommit, setGeneratingCommit] = useState(false)
   const [branchMenuOpen, setBranchMenuOpen] = useState(false)
   const [branches, setBranches] = useState<GitBranchInfo[]>([])
   const [creatingBranch, setCreatingBranch] = useState(false)
@@ -138,7 +143,18 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
   }
   const composingRef = useRef(false)
   const branchComposingRef = useRef(false)
+  const commitInputRef = useRef<HTMLInputElement | null>(null)
+  const lastHandledFocusSeqRef = useRef(0)
   const popoverRef = useRef<HTMLDivElement | null>(null)
+
+  // Focus & select the Commit input whenever Agent fills a generated commit message.
+  useEffect(() => {
+    if (git.commitFocusSeq > lastHandledFocusSeqRef.current) {
+      lastHandledFocusSeqRef.current = git.commitFocusSeq
+      commitInputRef.current?.focus()
+      commitInputRef.current?.select()
+    }
+  }, [git.commitFocusSeq])
 
   useEffect(() => {
     if (root && git.workspaceRoot !== root) {
@@ -440,6 +456,17 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
         }
         return
       }
+      case 'review-diff-agent': {
+        if (target.kind === 'file') {
+          await requestAgentReviewFileDiff({
+            workspaceRoot: root,
+            relPath: target.file.path,
+            staged: target.staged,
+            plat,
+          })
+        }
+        return
+      }
       case 'stage': {
         if (target.kind === 'file') await handleStage([target.file.path])
         return
@@ -577,7 +604,8 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
     setGitBusyAction('commit')
     try {
       const created = await plat.gitCommit(root, trimmed, amend)
-      setCommitMsg('')
+      setGitCommitDraft('')
+      setGitCommitDraftRequestActive(false)
       setAmend(false)
       await refreshGitStatus(root, plat)
       notifySuccess(t('git.toast.committed', { sha: created.shortSha }))
@@ -585,6 +613,22 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
       notifyError(err instanceof Error ? err.message : String(err))
     } finally {
       setGitBusyAction(null)
+    }
+  }
+
+  const handleGenerateCommitMessage = async () => {
+    if (!root || busy || generatingCommit || !status || isClean) return
+    setGeneratingCommit(true)
+    try {
+      await requestAgentCommitMessage({
+        workspaceRoot: root,
+        status,
+        plat,
+      })
+    } catch (err) {
+      notifyError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setGeneratingCommit(false)
     }
   }
 
@@ -1012,16 +1056,17 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
         </div>
       </div>
 
-      {/* Style 1 Commit Bar: single-line input + Soft C1 Tint "✓ 提交" + hairline Amend */}
+      {/* Style 1 Commit Bar: input + Soft C1 "✦ 生成提交信息" + Soft C1 "✓ 提交" + hairline Amend */}
       <div className="wb-git-commitbar" data-testid="git-commit-bar">
         <input
+          ref={commitInputRef}
           type="text"
           className="wb-git-commit-input"
           data-testid="git-commit-input"
           placeholder={amend ? t('git.commit.amendPlaceholder') : t('git.commit.placeholder')}
           aria-label={t('git.commit.aria')}
           value={commitMsg}
-          onChange={(e) => setCommitMsg(e.target.value)}
+          onChange={(e) => setGitCommitDraft(e.target.value)}
           onCompositionStart={() => {
             composingRef.current = true
           }}
@@ -1036,35 +1081,54 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
             }
           }}
         />
-        <button
-          type="button"
-          className="wb-git-commit-btn"
-          data-action="git-commit"
-          disabled={!canCommit}
-          onClick={() => void handleCommit()}
-        >
-          <Icon icon={Check} size={12} />
-          <span>{t('git.commit.submit')}</span>
-        </button>
-        <button
-          type="button"
-          className={`wb-git-amend-btn${amend ? ' is-active' : ''}`}
-          data-action="git-toggle-amend"
-          aria-pressed={amend}
-          title={t('git.commit.amendTooltip')}
-          aria-label={t('git.commit.amendTooltip')}
-          onClick={() => {
-            setAmend((prev) => {
-              const next = !prev
-              if (next && !commitMsg.trim() && status?.recentCommits[0]?.message) {
-                setCommitMsg(status.recentCommits[0].message)
-              }
-              return next
-            })
-          }}
-        >
-          <Icon icon={Pencil} size={12} />
-        </button>
+        <div className="wb-git-commit-actions">
+          <button
+            type="button"
+            className="wb-git-gen-btn"
+            data-action="git-generate-commit-msg"
+            disabled={busy || generatingCommit || !status || isClean}
+            title={
+              !status || isClean
+                ? t('git.agent.generateCommitEmptyTooltip')
+                : t('git.agent.generateCommitTooltip')
+            }
+            onClick={() => void handleGenerateCommitMessage()}
+          >
+            <Icon icon={Sparkles} size={11} />
+            <span>{t('git.agent.generateCommitBtn')}</span>
+          </button>
+          <div className="wb-git-commit-submit-group">
+            <button
+              type="button"
+              className="wb-git-commit-btn"
+              data-action="git-commit"
+              disabled={!canCommit}
+              onClick={() => void handleCommit()}
+            >
+              <Icon icon={Check} size={12} />
+              <span>{t('git.commit.submit')}</span>
+            </button>
+            <button
+              type="button"
+              className={`wb-git-amend-btn${amend ? ' is-active' : ''}`}
+              data-action="git-toggle-amend"
+              aria-pressed={amend}
+              title={t('git.commit.amendTooltip')}
+              aria-label={t('git.commit.amendTooltip')}
+              onClick={() => {
+                setAmend((prev) => {
+                  const next = !prev
+                  if (next && !commitMsg.trim() && status?.recentCommits[0]?.message) {
+                    setGitCommitDraft(status.recentCommits[0].message)
+                  }
+                  return next
+                })
+              }}
+            >
+              <Icon icon={Pencil} size={12} />
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Changes Scroll Area */}

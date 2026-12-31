@@ -1367,6 +1367,22 @@ const zh = {
     '{agent} 尚未连接，已保留上下文与提示词到输入框，连接后即可发送',
   'agent.handoff.deferredStreaming': '{agent} 正在回复中，已保留到输入框供下一轮发送',
   'agent.handoff.sendFailed': '发送至 {agent} 失败，已将上下文与提示词保留在输入框中',
+  'cmd.agent.generateCommitMessage': 'Agent：生成 Git 提交信息',
+  'cmd.agent.reviewActiveDiff': 'Agent：审查当前 Git Diff 变更',
+  'git.agent.generateCommitBtn': '生成提交信息',
+  'git.agent.generateCommitTooltip': '根据暂存区或工作区变更生成规范提交信息',
+  'git.agent.generateCommitEmptyTooltip': '当前没有可生成提交信息的暂存或工作区变更',
+  'git.agent.noChangesForCommit': '当前工作区没有可生成提交信息的更改',
+  'git.agent.commitPrompt':
+    '请根据以上 Git 变更摘要，输出一条简洁规范的 Conventional Commit 提交信息标题（例如 `feat(scope): summary`，首行控制在 72 字符以内，必要时附 2-3 条简短要点），请将提交信息放在代码块中方便一键回填，不要执行 git commit。',
+  'git.agent.fillCommitBtn': '填入 Git 提交框',
+  'git.agent.commitFilled': '已将提交信息填入 Git 提交框，确认后即可提交',
+  'git.menu.reviewWithAgent': '让 Agent 审查本次变更',
+  'git.diff.reviewWithAgent': '让 Agent 审查 Diff',
+  'git.diff.reviewWithAgentTooltip': '携带当前文件与变更 Diff 让首选 Agent 审查潜在回归与错别字',
+  'git.agent.reviewDiffPrompt':
+    '请审查 `{path}`（{scope}）的本次 Git Diff 变更：重点检查潜在回归、边界条件、错误处理以及文档错别字或表述歧义，并按严重程度给出简洁修改建议。',
+  'git.agent.noActiveDiffCard': '请先打开并聚焦一张 Git Diff 卡片',
 }
 
 export default zh

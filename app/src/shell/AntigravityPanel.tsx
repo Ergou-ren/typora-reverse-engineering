@@ -14,6 +14,7 @@ import {
   Copy,
   FileText,
   FolderOpen,
+  GitBranch,
   Icon,
   Plus,
   RotateCw,
@@ -42,6 +43,8 @@ import {
   type AntigravityToolCallItem,
 } from './antigravityStore'
 import { AntigravityMarkdown } from './antigravityMarkdown'
+import { extractCommitMessageCandidate } from './gitAgentHandoff'
+import { fillGitCommitMessage, getGitState, subscribeGit } from './gitStore'
 import { getUi, notifyInfo, notifySuccess, notifyWarning, subscribeUi } from './uiStore'
 
 export interface AntigravityPanelProps {
@@ -124,6 +127,11 @@ export function AntigravityPanel({
 }: AntigravityPanelProps) {
   const ui = useSyncExternalStore(subscribeUi, getUi)
   const agy = useSyncExternalStore(subscribeAntigravity, getAntigravityState)
+  const isGitRepo = useSyncExternalStore(subscribeGit, () => Boolean(getGitState().status?.isRepo))
+  const commitDraftRequestActive = useSyncExternalStore(
+    subscribeGit,
+    () => getGitState().commitDraftRequestActive,
+  )
   const root = ui.workspaceRoot
 
   const promptText = agy.composerDraft
@@ -646,6 +654,30 @@ export function AntigravityPanel({
                       onOpenExternalUrl={handleOpenExternalUrl}
                     />
                   )}
+
+                  {!msg.streaming &&
+                    msg.text &&
+                    isGitRepo &&
+                    (() => {
+                      const candidate = extractCommitMessageCandidate(msg.text, {
+                        allowFallback: commitDraftRequestActive,
+                      })
+                      if (!candidate) return null
+                      return (
+                        <div className="wb-agent-reply-actions">
+                          <button
+                            type="button"
+                            className="wb-agent-fill-commit-btn"
+                            data-testid="agent-fill-commit-btn"
+                            title={candidate}
+                            onClick={() => fillGitCommitMessage(candidate)}
+                          >
+                            <Icon icon={GitBranch} size={11} />
+                            <span>{t('git.agent.fillCommitBtn')}</span>
+                          </button>
+                        </div>
+                      )
+                    })()}
 
                   {msg.streaming && (
                     <div className="wb-agy-streaming-indicator" data-testid="agy-streaming">

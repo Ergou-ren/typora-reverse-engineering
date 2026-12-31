@@ -10087,18 +10087,19 @@ body.wb-shelf-dragging {
   cursor: not-allowed;
 }
 
-/* Style 1 Commit Bar — compact single-line input + soft C1 tint submit + hairline Amend */
+/* Style 1 Commit Bar — full-width input + soft C1 "✦ Generate Commit" & "✓ Commit" + hairline Amend */
 .wb-git-commitbar {
   display: flex;
-  align-items: center;
-  gap: var(--space-1);
+  flex-direction: column;
+  gap: var(--space-1-5);
   padding: var(--space-1) var(--space-2-5) var(--space-2);
   border-bottom: 1px solid var(--sb-divider);
   flex: 0 0 auto;
 }
 
 .wb-git-commit-input {
-  flex: 1;
+  width: 100%;
+  box-sizing: border-box;
   min-width: 0;
   height: 28px;
   padding: 0 var(--space-2);
@@ -10112,6 +10113,86 @@ body.wb-shelf-dragging {
   transition:
     border-color var(--dur-fast) var(--ease-standard),
     box-shadow var(--dur-fast) var(--ease-standard);
+}
+
+.wb-git-commit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.wb-git-commit-submit-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 0 0 auto;
+}
+
+.wb-git-gen-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  height: 28px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--git-commit-border);
+  background: var(--git-commit-bg);
+  color: var(--git-commit-fg);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    background var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard);
+}
+
+.wb-git-gen-btn:hover:not(:disabled) {
+  background: var(--git-commit-hover-bg);
+}
+
+.wb-git-gen-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.wb-agent-reply-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin-top: var(--space-1-5);
+}
+
+.wb-agent-fill-commit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 24px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--git-commit-border);
+  background: var(--git-commit-bg);
+  color: var(--git-commit-fg);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard);
+}
+
+.wb-agent-fill-commit-btn:hover {
+  background: var(--git-commit-hover-bg);
 }
 
 .wb-git-commit-input:focus {

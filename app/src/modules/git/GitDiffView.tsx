@@ -5,8 +5,10 @@ import './styles.css'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { t } from '../../i18n'
 import type { GitFileDiffResult, Platform } from '../../platform/types'
+import { requestAgentReviewFileDiff } from '../../shell/gitAgentHandoff'
 import { getGitState, refreshGitStatus, subscribeGit } from '../../shell/gitStore'
 import { splitGitRelPath } from '../../shell/gitTreeModel'
+import { Icon, Sparkles } from '../../ui/Icon'
 import { buildSplitDiffRows, type DiffWordSegment } from './diffModel'
 
 export interface GitDiffViewProps {
@@ -100,6 +102,24 @@ export function GitDiffView({
     }
   }
 
+  const handleReviewWithAgent = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await requestAgentReviewFileDiff({
+        workspaceRoot,
+        relPath,
+        staged,
+        diff,
+        plat: platform,
+      })
+    } catch (err) {
+      onNotify?.('error', err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="wb-gitdiff-root" data-testid="git-diff-view" data-diff-mode={mode}>
       <div className="wb-gitdiff-header">
@@ -139,6 +159,18 @@ export function GitDiffView({
               {t('git.diff.split')}
             </button>
           </div>
+
+          <button
+            type="button"
+            className="wb-gitdiff-btn is-soft"
+            data-action="git-diff-review-agent"
+            disabled={busy || loading || Boolean(error)}
+            title={t('git.diff.reviewWithAgentTooltip')}
+            onClick={() => void handleReviewWithAgent()}
+          >
+            <Icon icon={Sparkles} size={12} />
+            <span>{t('git.diff.reviewWithAgent')}</span>
+          </button>
 
           <button
             type="button"
