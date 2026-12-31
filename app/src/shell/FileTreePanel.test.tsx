@@ -13,7 +13,7 @@ import { Sidebar } from './Sidebar'
 import { createTreeModel } from './fileTree'
 import { clearTreeClipboard } from './fileTreeActions'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
-import { getUi, setUi } from './uiStore'
+import { getUi, requestRevealInFileTree, setUi } from './uiStore'
 import { platform } from '../platform'
 import type { FsDirEntry } from '../platform/types'
 import type { WorkspaceController } from './workspaceController'
@@ -576,5 +576,36 @@ describe('FileTreePanel Scheme 1 cascading context menu & inline create/rename (
     })
     expect(trashSpy).toHaveBeenCalledWith('/ws/docs/guide.md')
     expect(closeTrashedSpy).toHaveBeenCalledWith('/ws/docs/guide.md', false)
+  })
+
+  it('expands collapsed ancestor folders, highlights, and scrolls when requestRevealInFileTree is triggered (Issue #330)', async () => {
+    const tree = createTreeModel(async (p) => FIXTURE_TREE[p] ?? [], '/ws')
+    await tree.refreshDir('/ws')
+    // `/ws/docs` starts collapsed
+    expect(tree.isExpanded('/ws/docs')).toBe(false)
+    const controller = {
+      tree,
+      openWorkspace: vi.fn(async () => {}),
+      closeWorkspace: vi.fn(),
+      dispose: vi.fn(),
+    } as unknown as WorkspaceController
+    const manager = makeManager()
+
+    await act(async () => {
+      root.render(<FileTreePanel controller={controller} manager={manager} />)
+    })
+    expect(host.querySelector('[data-tree-path="/ws/docs/guide.md"]')).toBeNull()
+
+    await act(async () => {
+      requestRevealInFileTree('/ws/docs/guide.md')
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(tree.isExpanded('/ws/docs')).toBe(true)
+    const revealedRow = host.querySelector<HTMLElement>('[data-tree-path="/ws/docs/guide.md"]')
+    expect(revealedRow).not.toBeNull()
+    expect(revealedRow!.classList.contains('is-revealed')).toBe(true)
+    expect(revealedRow!.dataset.treeRevealed).toBe('true')
   })
 })

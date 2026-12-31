@@ -18,7 +18,7 @@ use git2::{
 };
 use serde::Serialize;
 
-use crate::{canonicalize_lossy, check_grant, Grants};
+use crate::{atomic_write_bytes, canonicalize_lossy, check_grant, Grants};
 
 const MAX_AUTH_ATTEMPTS: u8 = 3;
 const MAX_DIFF_BYTES: u64 = 1_048_576; // 1 MiB
@@ -128,6 +128,22 @@ pub struct GitSyncResult {
     pub summary: String,
     pub updated: bool,
     pub head_short: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitIgnoreAppendResult {
+    pub added: bool,
+    pub pattern: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitUndoCommitResult {
+    pub undone_sha: String,
+    pub undone_short_sha: String,
+    pub undone_message: String,
+    pub head_short: String,
 }
 
 // ---------- Security & path helpers ----------
@@ -1211,6 +1227,148 @@ pub(crate) fn git_file_diff_impl(
     })
 }
 
+fn validate_gitignore_pattern(raw: &str) -> Result<String, String> {
+    if raw.contains('\0') || raw.contains('\n') || raw.contains('\r') {
+        return Err("invalid .gitignore pattern: control characters are not allowed".to_string());
+    }
+    let normalized = raw.replace('\\', "/");
+    let trimmed = normalized.trim();
+    if trimmed.is_empty() {
+        return Err("invalid .gitignore pattern: pattern cannot be empty".to_string());
+    }
+    if trimmed.starts_with('/') {
+        return Err("pattern must be relative to workspace root".to_string());
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Err("pattern must be relative to workspace root".to_string());
+    }
+
+    let trailing_slash = trimmed.ends_with('/');
+    let mut rest = trimmed;
+    while let Some(stripped) = rest.strip_prefix("./") {
+        rest = stripped;
+    }
+
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in rest.split('/') {
+        if seg.is_empty() {
+            continue;
+        }
+        if seg == "." || seg == ".." {
+            return Err("path traversal is not allowed in .gitignore pattern".to_string());
+        }
+        if parts.is_empty() && seg.eq_ignore_ascii_case(".git") {
+            return Err("cannot add .git internals to .gitignore".to_string());
+        }
+        parts.push(seg);
+    }
+
+    if parts.is_empty() {
+        return Err("invalid .gitignore pattern".to_string());
+    }
+
+    let mut out = parts.join("/");
+    if trailing_slash {
+        out.push('/');
+    }
+    Ok(out)
+}
+
+pub(crate) fn git_ignore_append_impl(
+    grants: &Grants,
+    workspace_root: &str,
+    pattern: &str,
+) -> Result<GitIgnoreAppendResult, String> {
+    let (root, _repo) = open_granted_repo(grants, workspace_root)?;
+    let normalized = validate_gitignore_pattern(pattern)?;
+    let gitignore_path = root.join(".gitignore");
+    let checked = check_grant(grants, &gitignore_path.to_string_lossy())?;
+    if checked.is_dir() {
+        return Err("cannot write .gitignore: path is a directory".to_string());
+    }
+
+    if std::fs::symlink_metadata(&checked).is_ok() {
+        let existing =
+            std::fs::read_to_string(&checked).map_err(|e| format!("read .gitignore: {e}"))?;
+        if existing.lines().any(|line| line.trim() == normalized) {
+            return Ok(GitIgnoreAppendResult {
+                added: false,
+                pattern: normalized,
+            });
+        }
+        let eol = if existing.contains("\r\n") {
+            "\r\n"
+        } else {
+            "\n"
+        };
+        let mut next = existing;
+        if !next.is_empty() && !next.ends_with('\n') {
+            next.push_str(eol);
+        }
+        next.push_str(&normalized);
+        next.push_str(eol);
+        atomic_write_bytes(&checked, next.as_bytes(), None)?;
+    } else {
+        let content = format!("{normalized}\n");
+        atomic_write_bytes(&checked, content.as_bytes(), None)?;
+    }
+
+    Ok(GitIgnoreAppendResult {
+        added: true,
+        pattern: normalized,
+    })
+}
+
+pub(crate) fn git_undo_last_commit_impl(
+    grants: &Grants,
+    workspace_root: &str,
+) -> Result<GitUndoCommitResult, String> {
+    let (_root, repo) = open_granted_repo(grants, workspace_root)?;
+    let state = repo.state();
+    if state != git2::RepositoryState::Clean {
+        return Err(format!(
+            "cannot undo last commit while repository is in {state:?} state; finish or abort the ongoing operation first"
+        ));
+    }
+    let head = repo
+        .head()
+        .map_err(|_| "cannot undo last commit: repository has no commits yet".to_string())?;
+    if repo.head_detached().unwrap_or(false) || !head.is_branch() {
+        return Err("cannot undo last commit while HEAD is detached".to_string());
+    }
+    let head_commit = head
+        .peel_to_commit()
+        .map_err(|e| format!("resolve HEAD commit: {}", e.message()))?;
+    if head_commit.parent_count() == 0 {
+        return Err("cannot undo initial commit: HEAD has no parent commit".to_string());
+    }
+    let parent = head_commit
+        .parent(0)
+        .map_err(|e| format!("load parent commit: {}", e.message()))?;
+
+    let undone_sha = head_commit.id().to_string();
+    let undone_short_sha = short_oid(head_commit.id());
+    let undone_message = head_commit
+        .summary()
+        .ok()
+        .flatten()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let head_short = short_oid(parent.id());
+
+    repo.reset(parent.as_object(), git2::ResetType::Soft, None)
+        .map_err(|e| format!("soft reset HEAD to parent: {}", e.message()))?;
+
+    Ok(GitUndoCommitResult {
+        undone_sha,
+        undone_short_sha,
+        undone_message,
+        head_short,
+    })
+}
+
 // ---------- Tauri commands (all async + spawn_blocking) ----------
 
 #[tauri::command]
@@ -1372,6 +1530,31 @@ pub async fn git_file_diff(
     })
     .await
     .map_err(|e| format!("git file diff task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn git_ignore_append(
+    grants: tauri::State<'_, Grants>,
+    workspace_root: String,
+    pattern: String,
+) -> Result<GitIgnoreAppendResult, String> {
+    let g = grants.snapshot_clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        git_ignore_append_impl(&g, &workspace_root, &pattern)
+    })
+    .await
+    .map_err(|e| format!("git ignore append task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn git_undo_last_commit(
+    grants: tauri::State<'_, Grants>,
+    workspace_root: String,
+) -> Result<GitUndoCommitResult, String> {
+    let g = grants.snapshot_clone();
+    tauri::async_runtime::spawn_blocking(move || git_undo_last_commit_impl(&g, &workspace_root))
+        .await
+        .map_err(|e| format!("git undo last commit task: {e}"))?
 }
 
 #[cfg(test)]
@@ -1594,5 +1777,155 @@ mod tests {
         assert!(bdiff.hunks.is_empty());
 
         let _ = std::fs::remove_dir_all(&parent);
+    }
+
+    #[test]
+    fn git_ignore_append_creates_deduplicates_normalizes_and_rejects_unsafe_patterns() {
+        let dir = temp_dir("gitignore");
+        let grants = Grants::new();
+        grants.grant(&dir);
+        let root = dir.to_string_lossy().to_string();
+
+        git_init_impl(&grants, &root).unwrap();
+
+        // 1. Creates .gitignore on first append with trailing newline
+        let r1 = git_ignore_append_impl(&grants, &root, "./notes/draft.md").unwrap();
+        assert_eq!(
+            r1,
+            GitIgnoreAppendResult {
+                added: true,
+                pattern: "notes/draft.md".to_string()
+            }
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join(".gitignore")).unwrap(),
+            "notes/draft.md\n"
+        );
+
+        // 2. Idempotent deduplication (does not duplicate existing entry)
+        let r2 = git_ignore_append_impl(&grants, &root, "notes/draft.md").unwrap();
+        assert_eq!(
+            r2,
+            GitIgnoreAppendResult {
+                added: false,
+                pattern: "notes/draft.md".to_string()
+            }
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join(".gitignore")).unwrap(),
+            "notes/draft.md\n"
+        );
+
+        // 3. Preserves existing content without trailing newline & keeps trailing `/` for dirs
+        std::fs::write(dir.join(".gitignore"), "dist/\n*.log").unwrap();
+        let r3 = git_ignore_append_impl(&grants, &root, "notes\\drafts\\").unwrap();
+        assert_eq!(
+            r3,
+            GitIgnoreAppendResult {
+                added: true,
+                pattern: "notes/drafts/".to_string()
+            }
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join(".gitignore")).unwrap(),
+            "dist/\n*.log\nnotes/drafts/\n"
+        );
+
+        // 4. Rejects traversal, absolute paths, newline/NUL injection, .git, and empty patterns
+        for bad in [
+            "",
+            "   ",
+            "../secret.md",
+            "notes/../secret.md",
+            "/etc/passwd",
+            "C:\\Windows\\win.ini",
+            "notes/a.md\n*.key",
+            "notes/a.md\r\n*.key",
+            "notes/a\0.md",
+            ".git",
+            ".git/config",
+        ] {
+            assert!(
+                git_ignore_append_impl(&grants, &root, bad).is_err(),
+                "expected pattern `{bad}` to be rejected"
+            );
+        }
+
+        // 5. Rejects ungranted workspace root
+        let ungranted = Grants::new();
+        assert!(git_ignore_append_impl(&ungranted, &root, "draft.md").is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn git_undo_last_commit_soft_resets_safely_and_guards_root_detached_and_merge_states() {
+        let dir = temp_dir("undo-commit");
+        let grants = Grants::new();
+        grants.grant(&dir);
+        let root = dir.to_string_lossy().to_string();
+
+        git_init_impl(&grants, &root).unwrap();
+        configure_repo_user(&dir);
+
+        // Unborn HEAD (no commits yet) -> rejected
+        assert!(git_undo_last_commit_impl(&grants, &root).is_err());
+
+        // Commit 1 (initial/root commit)
+        std::fs::write(dir.join("a.md"), "v1\n").unwrap();
+        git_stage_impl(&grants, &root, &["a.md".to_string()]).unwrap();
+        let c1 = git_commit_impl(&grants, &root, "Initial commit", false).unwrap();
+
+        // Root commit has no parent -> rejected without touching repo
+        let root_err = git_undo_last_commit_impl(&grants, &root).unwrap_err();
+        assert!(root_err.contains("parent") || root_err.contains("initial"));
+        let st_after_root_err = git_status_impl(&grants, &root).unwrap();
+        assert_eq!(st_after_root_err.recent_commits.len(), 1);
+        assert_eq!(st_after_root_err.recent_commits[0].sha, c1.sha);
+
+        // Commit 2
+        std::fs::write(dir.join("a.md"), "v2\n").unwrap();
+        std::fs::write(dir.join("b.md"), "added\n").unwrap();
+        git_stage_impl(&grants, &root, &["a.md".to_string(), "b.md".to_string()]).unwrap();
+        let c2 = git_commit_impl(&grants, &root, "Second commit", false).unwrap();
+
+        // Detached HEAD -> rejected without modifying HEAD or files
+        {
+            let repo = Repository::open(&dir).unwrap();
+            let oid = git2::Oid::from_str(&c2.sha).unwrap();
+            repo.set_head_detached(oid).unwrap();
+        }
+        let detached_err = git_undo_last_commit_impl(&grants, &root).unwrap_err();
+        assert!(detached_err.contains("detached"));
+        // Re-attach HEAD to main
+        {
+            let repo = Repository::open(&dir).unwrap();
+            repo.set_head("refs/heads/main").unwrap();
+        }
+
+        // Non-clean repo state (simulated MERGE_HEAD) -> rejected
+        std::fs::write(dir.join(".git").join("MERGE_HEAD"), format!("{}\n", c1.sha)).unwrap();
+        let merge_err = git_undo_last_commit_impl(&grants, &root).unwrap_err();
+        assert!(merge_err.contains("Merge"));
+        std::fs::remove_file(dir.join(".git").join("MERGE_HEAD")).unwrap();
+
+        // Normal soft reset on main: HEAD returns to c1, c2 changes stay staged & intact on disk
+        let undone = git_undo_last_commit_impl(&grants, &root).unwrap();
+        assert_eq!(undone.undone_sha, c2.sha);
+        assert_eq!(undone.undone_short_sha, c2.short_sha);
+        assert_eq!(undone.undone_message, "Second commit");
+        assert_eq!(undone.head_short, c1.short_sha);
+
+        let st = git_status_impl(&grants, &root).unwrap();
+        assert_eq!(st.recent_commits.len(), 1);
+        assert_eq!(st.recent_commits[0].sha, c1.sha);
+        assert_eq!(st.staged.len(), 2);
+        assert_eq!(std::fs::read_to_string(dir.join("a.md")).unwrap(), "v2\n");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("b.md")).unwrap(),
+            "added\n"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -40,6 +40,8 @@ import {
   notifyInfo,
   notifySuccess,
   openConfirmDialog,
+  requestRevealInFileTree,
+  setUi,
   subscribeUi,
 } from './uiStore'
 import {
@@ -50,11 +52,17 @@ import {
   subscribeGit,
 } from './gitStore'
 import {
+  ancestorDirsForRelPath,
   buildGitFileTree,
+  collectAllFolderPaths,
+  collectFolderFiles,
   formatRelativeCommitTime,
+  joinRepoPath,
+  partitionWorkingFiles,
   splitGitRelPath,
   type GitTreeNode,
 } from './gitTreeModel'
+import { GitContextMenu, type GitContextAction, type GitContextTarget } from './GitContextMenu'
 
 function GitFileIcon({ name }: { name: string }) {
   const kind = classifyFileIcon(name)
@@ -117,6 +125,17 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
   const [newBranchName, setNewBranchName] = useState('')
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>({})
   const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null)
+  const [contextMenu, setContextMenu] = useState<{
+    seq: number
+    x: number
+    y: number
+    target: GitContextTarget
+  } | null>(null)
+  const contextMenuSeqRef = useRef(0)
+  const openMenuAt = (x: number, y: number, target: GitContextTarget) => {
+    contextMenuSeqRef.current += 1
+    setContextMenu({ seq: contextMenuSeqRef.current, x, y, target })
+  }
   const composingRef = useRef(false)
   const branchComposingRef = useRef(false)
   const popoverRef = useRef<HTMLDivElement | null>(null)
@@ -203,11 +222,13 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
   const handleDiscard = async (paths: string[]) => {
     if (!root || busy) return
     const isAll = paths.length === 0
+    if (isAll) {
+      await handleDiscardBulk(workingFiles, null)
+      return
+    }
     const confirmed = await openConfirmDialog({
       title: t('git.discard.confirmTitle'),
-      message: isAll
-        ? t('git.discard.confirmAllMessage', { count: workingFiles.length })
-        : t('git.discard.confirmFileMessage', { path: paths[0] }),
+      message: t('git.discard.confirmFileMessage', { path: paths[0] }),
       confirmLabel: t('git.discard.confirmAction'),
       tone: 'danger',
     })
@@ -222,6 +243,327 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
       notifyError(err instanceof Error ? err.message : String(err))
     } finally {
       setGitBusyAction(null)
+    }
+  }
+
+  const handleDiscardBulk = async (files: GitFileStatus[], folderLabel: string | null) => {
+    if (!root || busy) return
+    const { tracked, untracked } = partitionWorkingFiles(files)
+    if (tracked.length === 0) return
+    const message = folderLabel
+      ? untracked.length > 0
+        ? t('git.discard.confirmFolderWithUntracked', {
+            folder: folderLabel,
+            count: tracked.length,
+            untrackedCount: untracked.length,
+          })
+        : t('git.discard.confirmFolderMessage', {
+            folder: folderLabel,
+            count: tracked.length,
+          })
+      : untracked.length > 0
+        ? t('git.discard.confirmAllWithUntracked', {
+            count: tracked.length,
+            untrackedCount: untracked.length,
+          })
+        : t('git.discard.confirmAllMessage', { count: tracked.length })
+
+    const confirmed = await openConfirmDialog({
+      title: t('git.discard.confirmTitle'),
+      message,
+      confirmLabel: t('git.discard.confirmAction'),
+      tone: 'danger',
+    })
+    if (!confirmed) return
+    setGitBusyAction('discard')
+    try {
+      await plat.gitDiscard(
+        root,
+        tracked.map((f) => f.path),
+      )
+      await refreshGitStatus(root, plat)
+      await controller.refreshTree()
+      notifyInfo(t('git.toast.discarded'))
+    } catch (err) {
+      notifyError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setGitBusyAction(null)
+    }
+  }
+
+  const handleTrashUntracked = async (file: GitFileStatus) => {
+    if (!root || busy) return
+    const absPath = joinRepoPath(root, file.path, plat.os)
+    const { name } = splitGitRelPath(file.path)
+    const affected = manager.findCardsAffectedByPath?.(absPath, false) ?? []
+    const dirtyCount = affected.filter((c) => c.dirty()).length
+    const message =
+      dirtyCount > 0
+        ? t('fileTree.trashConfirm.messageDirty', { name, count: dirtyCount })
+        : t('fileTree.trashConfirm.messageFile', { name })
+
+    const confirmed = await openConfirmDialog({
+      title: t('fileTree.trashConfirm.title'),
+      message,
+      confirmLabel: t('fileTree.menu.moveToTrash'),
+      cancelLabel: t('dialog.cancel'),
+      tone: 'danger',
+    })
+    if (!confirmed) return
+    setGitBusyAction('trash')
+    try {
+      await plat.trashEntry(absPath)
+      manager.closeCardsForTrashedPath?.(absPath, false)
+      await refreshGitStatus(root, plat)
+      await controller.refreshTree()
+      notifySuccess(t('fileTree.toast.trashed', { name }))
+    } catch (err) {
+      notifyError(
+        t('fileTree.error.trashFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      )
+    } finally {
+      setGitBusyAction(null)
+    }
+  }
+
+  const handleGitignoreAppend = async (pattern: string) => {
+    if (!root || busy) return
+    setGitBusyAction('gitignore')
+    try {
+      const res = await plat.gitIgnoreAppend(root, pattern)
+      await refreshGitStatus(root, plat)
+      await controller.refreshTree()
+      if (res.added) {
+        notifySuccess(t('git.toast.gitignoreAdded', { pattern: res.pattern }))
+      } else {
+        notifyInfo(t('git.toast.gitignoreAlreadyExists', { pattern: res.pattern }))
+      }
+    } catch (err) {
+      notifyError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setGitBusyAction(null)
+    }
+  }
+
+  const handleUndoLastCommit = async (shortSha: string, message: string) => {
+    if (!root || busy) return
+    const confirmed = await openConfirmDialog({
+      title: t('git.undoCommit.confirmTitle'),
+      message: t('git.undoCommit.confirmMessage', { sha: shortSha, message }),
+      confirmLabel: t('git.undoCommit.confirmAction'),
+      cancelLabel: t('dialog.cancel'),
+      tone: 'danger',
+    })
+    if (!confirmed) return
+    setGitBusyAction('undo-commit')
+    try {
+      const res = await plat.gitUndoLastCommit(root)
+      await refreshGitStatus(root, plat)
+      notifySuccess(t('git.toast.commitUndone', { sha: res.undoneShortSha }))
+    } catch (err) {
+      notifyError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setGitBusyAction(null)
+    }
+  }
+
+  const copyToClipboard = async (text: string, successToast: string) => {
+    let ok = false
+    try {
+      ok = await plat.writeClipboardText(text)
+    } catch {
+      ok = false
+    }
+    if (ok) notifyInfo(successToast)
+    else notifyError(t('fileTree.copyPathFailed'))
+  }
+
+  const handleRevealInFileTree = async (relPath: string) => {
+    if (!root) return
+    const absPath = joinRepoPath(root, relPath, plat.os)
+    if (controller.tree.rows().length === 0) {
+      await controller.tree.refreshDir(root)
+    }
+    const ancestors = ancestorDirsForRelPath(root, relPath, plat.os)
+    for (const dir of ancestors) {
+      await controller.tree.expand(dir)
+    }
+    setUi({ treeVersion: getUi().treeVersion + 1 })
+    requestRevealInFileTree(absPath)
+  }
+
+  const handleRevealInOs = async (absPath: string) => {
+    try {
+      await plat.revealInFileManager(absPath)
+    } catch (err) {
+      notifyError(
+        t('fileTree.error.revealFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      )
+    }
+  }
+
+  const setSectionDirsCollapsed = (staged: boolean, collapsed: boolean) => {
+    const section = staged ? 'staged' : 'working'
+    const paths = collectAllFolderPaths(staged ? stagedTree : workingTree)
+    if (paths.length === 0) return
+    setCollapsedDirs((prev) => {
+      const next = { ...prev }
+      for (const p of paths) next[`${section}:${p}`] = collapsed
+      return next
+    })
+  }
+
+  const handleContextMenuAction = async (action: GitContextAction) => {
+    const current = contextMenu
+    setContextMenu(null)
+    if (!current || !root) return
+    const { target } = current
+
+    switch (action.type) {
+      case 'open-diff': {
+        if (target.kind === 'file') openDiff(target.file.path, target.staged)
+        return
+      }
+      case 'open-file': {
+        if (target.kind === 'file' && target.file.code !== 'D') {
+          void manager.open(joinRepoPath(root, target.file.path, plat.os))
+        }
+        return
+      }
+      case 'open-split': {
+        if (target.kind === 'file' && target.file.code !== 'D') {
+          void manager.open(joinRepoPath(root, target.file.path, plat.os), { mode: 'split' })
+        }
+        return
+      }
+      case 'stage': {
+        if (target.kind === 'file') await handleStage([target.file.path])
+        return
+      }
+      case 'unstage': {
+        if (target.kind === 'file') await handleUnstage([target.file.path])
+        return
+      }
+      case 'discard': {
+        if (target.kind === 'file') await handleDiscard([target.file.path])
+        return
+      }
+      case 'trash': {
+        if (target.kind === 'file') await handleTrashUntracked(target.file)
+        return
+      }
+      case 'gitignore': {
+        if (target.kind === 'file') await handleGitignoreAppend(target.file.path)
+        return
+      }
+      case 'reveal-tree': {
+        if (target.kind === 'file' && target.file.code !== 'D') {
+          await handleRevealInFileTree(target.file.path)
+        }
+        return
+      }
+      case 'reveal-os': {
+        if (target.kind === 'file' && target.file.code !== 'D') {
+          await handleRevealInOs(joinRepoPath(root, target.file.path, plat.os))
+        } else if (target.kind === 'folder') {
+          await handleRevealInOs(joinRepoPath(root, target.node.path, plat.os))
+        }
+        return
+      }
+      case 'copy-rel': {
+        if (target.kind === 'file') {
+          await copyToClipboard(target.file.path, t('fileTree.copiedRelativePath'))
+        } else if (target.kind === 'folder') {
+          await copyToClipboard(target.node.path, t('fileTree.copiedRelativePath'))
+        }
+        return
+      }
+      case 'copy-abs': {
+        if (target.kind === 'file') {
+          await copyToClipboard(
+            joinRepoPath(root, target.file.path, plat.os),
+            t('fileTree.copiedPath'),
+          )
+        } else if (target.kind === 'folder') {
+          await copyToClipboard(
+            joinRepoPath(root, target.node.path, plat.os),
+            t('fileTree.copiedPath'),
+          )
+        }
+        return
+      }
+      case 'stage-folder': {
+        if (target.kind === 'folder') {
+          await handleStage(target.files.map((f) => f.path))
+        }
+        return
+      }
+      case 'unstage-folder': {
+        if (target.kind === 'folder') {
+          await handleUnstage(target.files.map((f) => f.path))
+        }
+        return
+      }
+      case 'discard-folder': {
+        if (target.kind === 'folder') {
+          await handleDiscardBulk(target.files, target.node.path)
+        }
+        return
+      }
+      case 'gitignore-folder': {
+        if (target.kind === 'folder') {
+          await handleGitignoreAppend(`${target.node.path}/`)
+        }
+        return
+      }
+      case 'stage-all': {
+        await handleStage([])
+        return
+      }
+      case 'unstage-all': {
+        await handleUnstage([])
+        return
+      }
+      case 'discard-all': {
+        await handleDiscardBulk(workingFiles, null)
+        return
+      }
+      case 'collapse-all': {
+        if (target.kind === 'section') setSectionDirsCollapsed(target.staged, true)
+        return
+      }
+      case 'expand-all': {
+        if (target.kind === 'section') setSectionDirsCollapsed(target.staged, false)
+        return
+      }
+      case 'copy-short-sha': {
+        if (target.kind === 'commit') {
+          await copyToClipboard(target.commit.shortSha, t('git.toast.copiedShortSha'))
+        }
+        return
+      }
+      case 'copy-full-sha': {
+        if (target.kind === 'commit') {
+          await copyToClipboard(target.commit.sha, t('git.toast.copiedFullSha'))
+        }
+        return
+      }
+      case 'copy-commit-msg': {
+        if (target.kind === 'commit') {
+          await copyToClipboard(target.commit.message, t('git.toast.copiedCommitMessage'))
+        }
+        return
+      }
+      case 'undo-last-commit': {
+        if (target.kind === 'commit' && target.canUndo) {
+          await handleUndoLastCommit(target.commit.shortSha, target.commit.message)
+        }
+        return
+      }
     }
   }
 
@@ -328,16 +670,25 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
     const { name, dirHint } = splitGitRelPath(file.path)
     const rowKey = `${staged ? 'staged' : 'working'}:${file.path}`
     const isSelected = selectedRowKey === rowKey
+    const isContextTarget =
+      contextMenu?.target.kind === 'file' &&
+      contextMenu.target.staged === staged &&
+      contextMenu.target.file.path === file.path
     return (
       <div
         key={rowKey}
-        className={`wb-git-row${isSelected ? ' is-selected' : ''}`}
+        className={`wb-git-row${isSelected ? ' is-selected' : ''}${isContextTarget ? ' is-context-target' : ''}`}
         data-git-row={file.path}
         data-git-section={staged ? 'staged' : 'working'}
         data-git-code={file.code}
         style={{ paddingLeft: `${10 + depth * 14}px` }}
         title={file.path}
         onClick={() => openDiff(file.path, staged)}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          openMenuAt(e.clientX, e.clientY, { kind: 'file', file, staged })
+        }}
       >
         <GitFileIcon name={name} />
         <span className="wb-git-row-name">{name}</span>
@@ -403,13 +754,29 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
       }
       const section = staged ? 'staged' : 'working'
       const collapsed = Boolean(collapsedDirs[`${section}:${node.path}`])
+      const isContextTarget =
+        contextMenu?.target.kind === 'folder' &&
+        contextMenu.target.staged === staged &&
+        contextMenu.target.node.path === node.path
       return (
         <div key={`${section}:dir:${node.path}`} className="wb-git-folder-group">
           <div
-            className="wb-git-folder-row"
+            className={`wb-git-folder-row${isContextTarget ? ' is-context-target' : ''}`}
             data-git-folder={node.label}
+            data-git-folder-path={node.path}
+            data-git-section={section}
             style={{ paddingLeft: `${8 + depth * 14}px` }}
             onClick={() => toggleDir(section, node.path)}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              openMenuAt(e.clientX, e.clientY, {
+                kind: 'folder',
+                node,
+                staged,
+                files: collectFolderFiles(node),
+              })
+            }}
           >
             <Icon icon={collapsed ? ChevronRight : ChevronDown} size={12} className="wb-git-chev" />
             <Icon icon={collapsed ? Folder : FolderOpen} size={13} className="wb-git-diricon" />
@@ -710,7 +1077,25 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
 
         {status && status.staged.length > 0 && (
           <div className="wb-git-section" data-testid="git-staged-section">
-            <div className="wb-git-sec-head">
+            <div
+              className={`wb-git-sec-head${
+                contextMenu?.target.kind === 'section' && contextMenu.target.staged
+                  ? ' is-context-target'
+                  : ''
+              }`}
+              data-git-section-head="staged"
+              onContextMenu={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                openMenuAt(e.clientX, e.clientY, {
+                  kind: 'section',
+                  staged: true,
+                  viewMode: git.viewMode,
+                  hasFolders: collectAllFolderPaths(stagedTree).length > 0,
+                  trackedCount: status.staged.length,
+                })
+              }}
+            >
               <span className="wb-git-sec-title">
                 {t('git.section.staged', { count: status.staged.length })}
               </span>
@@ -734,7 +1119,25 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
 
         {workingFiles.length > 0 && (
           <div className="wb-git-section" data-testid="git-working-section">
-            <div className="wb-git-sec-head">
+            <div
+              className={`wb-git-sec-head${
+                contextMenu?.target.kind === 'section' && !contextMenu.target.staged
+                  ? ' is-context-target'
+                  : ''
+              }`}
+              data-git-section-head="working"
+              onContextMenu={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                openMenuAt(e.clientX, e.clientY, {
+                  kind: 'section',
+                  staged: false,
+                  viewMode: git.viewMode,
+                  hasFolders: collectAllFolderPaths(workingTree).length > 0,
+                  trackedCount: status?.unstaged.length ?? 0,
+                })
+              }}
+            >
               <span className="wb-git-sec-title">
                 {t('git.section.working', { count: workingFiles.length })}
               </span>
@@ -790,15 +1193,50 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
             <span className="wb-git-commits-head-ref">HEAD · {branchDisplay}</span>
           </div>
           <div className="wb-git-commits-list">
-            {status.recentCommits.map((c) => (
-              <div key={c.sha} className="wb-git-commit-row" title={`${c.shortSha} ${c.message}`}>
-                <span className="wb-git-commit-sha">{c.shortSha}</span>
-                <span className="wb-git-commit-msg">{c.message}</span>
-                <span className="wb-git-commit-time">{formatRelativeCommitTime(c.timestamp)}</span>
-              </div>
-            ))}
+            {status.recentCommits.map((c, idx) => {
+              const isContextTarget =
+                contextMenu?.target.kind === 'commit' && contextMenu.target.commit.sha === c.sha
+              return (
+                <div
+                  key={c.sha}
+                  className={`wb-git-commit-row${isContextTarget ? ' is-context-target' : ''}`}
+                  data-git-commit-sha={c.sha}
+                  data-git-commit-index={idx}
+                  title={`${c.shortSha} ${c.message}`}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    openMenuAt(e.clientX, e.clientY, {
+                      kind: 'commit',
+                      commit: c,
+                      index: idx,
+                      canUndo: idx === 0 && !status.detached,
+                    })
+                  }}
+                >
+                  <span className="wb-git-commit-sha">{c.shortSha}</span>
+                  <span className="wb-git-commit-msg">{c.message}</span>
+                  <span className="wb-git-commit-time">
+                    {formatRelativeCommitTime(c.timestamp)}
+                  </span>
+                </div>
+              )
+            })}
           </div>
         </div>
+      )}
+
+      {contextMenu && (
+        <GitContextMenu
+          key={contextMenu.seq}
+          x={contextMenu.x}
+          y={contextMenu.y}
+          os={plat.os}
+          target={contextMenu.target}
+          busy={busy}
+          onAction={(a) => void handleContextMenuAction(a)}
+          onClose={() => setContextMenu(null)}
+        />
       )}
     </div>
   )
