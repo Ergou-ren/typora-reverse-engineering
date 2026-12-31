@@ -288,7 +288,10 @@ pub(crate) fn copy_entry_impl(
 
     if is_dir {
         let mut visited = HashSet::new();
-        copy_dir_recursive(grants, &canon_src, &dest_path, &mut visited)?;
+        if let Err(err) = copy_dir_recursive(grants, &canon_src, &dest_path, &mut visited) {
+            let _ = std::fs::remove_dir_all(&dest_path);
+            return Err(err);
+        }
     } else {
         std::fs::copy(&canon_src, &dest_path).map_err(|e| {
             format!(
@@ -359,7 +362,7 @@ fn move_to_os_trash(path: &Path) -> Result<(), String> {
     };
 
     let clean = strip_windows_verbatim(path);
-    let mut wide: Vec<u16> = std::ffi::OsStr::new(&clean)
+    let wide: Vec<u16> = std::ffi::OsStr::new(&clean)
         .encode_wide()
         .chain(std::iter::once(0))
         .chain(std::iter::once(0))
@@ -367,7 +370,7 @@ fn move_to_os_trash(path: &Path) -> Result<(), String> {
     let mut op = SHFILEOPSTRUCTW {
         hwnd: std::ptr::null_mut(),
         wFunc: FO_DELETE,
-        pFrom: wide.as_mut_ptr(),
+        pFrom: wide.as_ptr(),
         pTo: std::ptr::null(),
         fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16,
         fAnyOperationsAborted: 0,
@@ -420,7 +423,10 @@ fn move_to_os_trash(path: &Path) -> Result<(), String> {
         .file_name()
         .and_then(|s| s.to_str())
         .ok_or_else(|| "invalid trash filename".to_string())?;
-    let dest = pick_unique_dest(&files_dir, base, path.is_dir())?;
+    let is_dir = std::fs::symlink_metadata(path)
+        .map(|m| m.is_dir())
+        .unwrap_or(false);
+    let dest = pick_unique_dest(&files_dir, base, is_dir)?;
     let dest_name = dest
         .file_name()
         .and_then(|s| s.to_str())
@@ -441,14 +447,34 @@ where
     F: FnOnce(&Path) -> Result<(), String>,
 {
     let p = check_grant(grants, path)?;
-    if std::fs::symlink_metadata(&p).is_err() {
-        return Err(format!("path does not exist: {}", p.display()));
-    }
-    let canon = canonicalize_lossy(&p);
-    if grants.is_granted_root_dir(&canon) {
-        return Err("cannot move the granted workspace root to Trash".to_string());
-    }
-    trash_fn(&canon)
+    let meta = std::fs::symlink_metadata(&p)
+        .map_err(|_| format!("path does not exist: {}", p.display()))?;
+    let target = if meta.file_type().is_symlink() {
+        // Trash the symlink itself, never the target file it points to.
+        let parent = p
+            .parent()
+            .ok_or_else(|| format!("cannot determine parent of {}", p.display()))?;
+        let name = p
+            .file_name()
+            .ok_or_else(|| format!("cannot determine filename of {}", p.display()))?;
+        let parent_canon = parent
+            .canonicalize()
+            .map_err(|e| format!("canonicalize {}: {e}", parent.display()))?;
+        if !grants.is_granted_pub(&parent_canon) {
+            return Err(format!(
+                "access denied: {} is outside granted workspace",
+                p.display()
+            ));
+        }
+        parent_canon.join(name)
+    } else {
+        let canon = canonicalize_lossy(&p);
+        if grants.is_granted_root_dir(&canon) {
+            return Err("cannot move the granted workspace root to Trash".to_string());
+        }
+        canon
+    };
+    trash_fn(&target)
 }
 
 #[tauri::command]
@@ -710,9 +736,38 @@ mod tests {
         let err = copy_entry_impl(&grants, &sub.to_string_lossy(), &ws.to_string_lossy(), None)
             .unwrap_err();
         assert!(err.contains("outside granted workspace") || err.contains("access denied"));
+        // Partial destination directory must be cleaned up on mid-copy failure
+        assert!(!ws.join("bundle copy").exists());
 
         let _ = std::fs::remove_dir_all(&ws);
         let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn trash_entry_targets_symlink_itself_not_target_file() {
+        let dir = tmpdir("trash-sym");
+        let real = dir.join("real.md");
+        let link = dir.join("alias.md");
+        std::fs::write(&real, "keep me").unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        let grants = Grants::new();
+        grants.grant(&dir);
+
+        let mut trashed: Option<PathBuf> = None;
+        trash_entry_with(&grants, &link.to_string_lossy(), |p| {
+            trashed = Some(p.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+
+        let expected_link = dir.canonicalize().unwrap().join("alias.md");
+        assert_eq!(trashed.unwrap(), expected_link);
+        assert!(real.exists());
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "keep me");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
