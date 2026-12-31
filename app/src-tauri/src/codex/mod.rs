@@ -15,7 +15,7 @@
 use crate::{check_grant, Grants};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -262,11 +262,20 @@ fn parse_jsonrpc_line(line: &str) -> Result<Option<ParsedInbound>, String> {
                 .or_else(|| id.as_str().and_then(|s| s.parse::<u64>().ok()))
                 .ok_or_else(|| format!("unexpected non-numeric JSON-RPC response id: {id}"))?;
             if let Some(err) = obj.get("error") {
-                let msg = err
+                let code = err.get("code").and_then(|c| c.as_i64());
+                let raw_msg = err
                     .get("message")
                     .and_then(|m| m.as_str())
                     .map(str::to_string)
                     .unwrap_or_else(|| err.to_string());
+                let msg = if code == Some(-32601)
+                    && !raw_msg.contains("-32601")
+                    && !raw_msg.to_ascii_lowercase().contains("method not found")
+                {
+                    format!("{raw_msg} (code -32601)")
+                } else {
+                    raw_msg
+                };
                 Ok(Some(ParsedInbound::Response {
                     id: numeric_id,
                     result: Err(msg),
@@ -1208,10 +1217,22 @@ struct CodexSession {
     server_name: Option<String>,
     server_version: Option<String>,
     shared: Arc<SessionShared>,
+    loaded_threads: Mutex<HashSet<String>>,
     child: Mutex<Option<Child>>,
     reader_thread: Mutex<Option<JoinHandle<()>>>,
     stderr_thread: Mutex<Option<JoinHandle<()>>>,
     emit: EventSink,
+}
+
+fn is_method_not_found_error(err: &str) -> bool {
+    let lower = err.to_ascii_lowercase();
+    lower.contains("-32601")
+        || lower.contains("method not found")
+        || lower.contains("unknown method")
+}
+
+fn is_thread_not_found_error(err: &str) -> bool {
+    err.to_ascii_lowercase().contains("thread not found")
 }
 
 impl CodexSession {
@@ -1251,6 +1272,7 @@ impl CodexSession {
             server_name: None,
             server_version: None,
             shared,
+            loaded_threads: Mutex::new(HashSet::new()),
             child: Mutex::new(child),
             reader_thread: Mutex::new(Some(reader_handle)),
             stderr_thread: Mutex::new(stderr_thread),
@@ -1400,6 +1422,58 @@ impl CodexSession {
 
     fn is_alive(&self) -> bool {
         self.shared.alive.load(Ordering::SeqCst)
+    }
+
+    fn is_thread_loaded(&self, thread_id: &str) -> bool {
+        self.loaded_threads
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(thread_id)
+    }
+
+    fn mark_thread_loaded(&self, thread_id: &str) {
+        self.loaded_threads
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(thread_id.to_string());
+    }
+
+    fn unmark_thread_loaded(&self, thread_id: &str) {
+        self.loaded_threads
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(thread_id);
+    }
+
+    /// Loads a persisted historical thread into `codex app-server` memory via JSON-RPC
+    /// `thread/resume`. Gracefully degrades when older servers return `-32601` /
+    /// `method not found`.
+    fn resume_thread(&self, thread_id: &str, approval_policy: &str) -> Result<(), String> {
+        let params = json!({
+            "threadId": thread_id,
+            "cwd": self.workspace_root.to_string_lossy(),
+            "approvalPolicy": approval_policy,
+        });
+        match self.call_method("thread/resume", params, RPC_TIMEOUT) {
+            Ok(_) => {
+                self.mark_thread_loaded(thread_id);
+                Ok(())
+            }
+            Err(err) if is_method_not_found_error(&err) => {
+                // Legacy codex app-server does not require/implement `thread/resume`;
+                // cache the thread so we do not repeatedly probe on every turn.
+                self.mark_thread_loaded(thread_id);
+                Ok(())
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    fn ensure_thread_loaded(&self, thread_id: &str, approval_policy: &str) -> Result<(), String> {
+        if self.is_thread_loaded(thread_id) {
+            return Ok(());
+        }
+        self.resume_thread(thread_id, approval_policy)
     }
 
     fn call_method(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
@@ -2003,8 +2077,10 @@ impl CodexManager {
             }),
             RPC_TIMEOUT,
         )?;
-        parse_thread_summary(&val)
-            .ok_or_else(|| "codex thread/start returned no thread id".to_string())
+        let summary = parse_thread_summary(&val)
+            .ok_or_else(|| "codex thread/start returned no thread id".to_string())?;
+        session.mark_thread_loaded(&summary.id);
+        Ok(summary)
     }
 
     fn turn_start(
@@ -2022,6 +2098,10 @@ impl CodexManager {
         let policy = validate_approval_policy(approval_policy)?;
         let prompt = format_turn_prompt(&session.workspace_root, input, context_files)?;
 
+        // Ensure historical threads returned by `thread/list` are loaded in server memory
+        // before issuing `turn/start` (Issue #350).
+        session.ensure_thread_loaded(thread_id, policy)?;
+
         let mut params = json!({
             "threadId": thread_id,
             "input": [{ "type": "text", "text": prompt }],
@@ -2031,7 +2111,30 @@ impl CodexManager {
             params["model"] = Value::String(m.to_string());
         }
 
-        let val = session.call_method("turn/start", params, RPC_TIMEOUT)?;
+        let val = match session.call_method("turn/start", params.clone(), RPC_TIMEOUT) {
+            Ok(v) => v,
+            Err(err) if is_thread_not_found_error(&err) => {
+                // Single self-healing retry: evict cache, call `thread/resume` once, then
+                // retry `turn/start` once. Never loop.
+                session.unmark_thread_loaded(thread_id);
+                if let Err(resume_err) = session.resume_thread(thread_id, policy) {
+                    if is_thread_not_found_error(&resume_err) {
+                        return Err(resume_err);
+                    }
+                    return Err(format!(
+                        "thread not found: {thread_id} (resume failed: {resume_err})"
+                    ));
+                }
+                match session.call_method("turn/start", params, RPC_TIMEOUT) {
+                    Ok(v) => v,
+                    Err(retry_err) => {
+                        session.unmark_thread_loaded(thread_id);
+                        return Err(retry_err);
+                    }
+                }
+            }
+            Err(err) => return Err(err),
+        };
         let turn_obj = val.get("turn").unwrap_or(&val);
         let turn_id = str_field(turn_obj, &["id", "turnId"])
             .unwrap_or("turn-active")
@@ -2490,6 +2593,14 @@ mod tests {
                             });
                             writeln!(s2c_w, "{resp}").unwrap();
                         }
+                        "thread/resume" => {
+                            writeln!(
+                                s2c_w,
+                                "{}",
+                                json!({"jsonrpc":"2.0","id":id,"result":{"thread":{"id":val["params"]["threadId"]}}})
+                            )
+                            .unwrap();
+                        }
                         "turn/start" => {
                             let params = &val["params"];
                             assert_eq!(params["approvalPolicy"], "on-request");
@@ -2810,6 +2921,7 @@ mod tests {
             server_name: None,
             server_version: None,
             shared,
+            loaded_threads: Mutex::new(HashSet::new()),
             child: Mutex::new(Some(child)),
             reader_thread: Mutex::new(Some(reader_thread)),
             stderr_thread: Mutex::new(None),
@@ -2908,6 +3020,7 @@ mod tests {
                     server_name: None,
                     server_version: None,
                     shared,
+                    loaded_threads: Mutex::new(HashSet::new()),
                     child: Mutex::new(Some(child)),
                     reader_thread: Mutex::new(Some(reader_thread)),
                     stderr_thread: Mutex::new(None),
@@ -3223,6 +3336,14 @@ mod tests {
                                 .unwrap();
                             }
                         }
+                        "thread/resume" => {
+                            writeln!(
+                                s2c_w,
+                                "{}",
+                                json!({"jsonrpc":"2.0","id":id,"result":{"thread":{"id":val["params"]["threadId"]}}})
+                            )
+                            .unwrap();
+                        }
                         "turn/start" => {
                             if val["params"].get("model").is_none() {
                                 saw_turn_without_model_srv.store(true, Ordering::SeqCst);
@@ -3267,6 +3388,440 @@ mod tests {
         mgr.turn_start("thr-1", "hi", &[], Some(""), Some("on-request"))
             .unwrap();
         assert!(saw_turn_without_model.load(Ordering::SeqCst));
+
+        mgr.disconnect_all();
+        let _ = srv.join();
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn historical_thread_auto_resumes_once_and_caches_subsequent_turns() {
+        let ws = tmpdir("codex-resume-once");
+        let canon = crate::canonicalize_strict(&ws).unwrap();
+        let canon_str = canon.to_string_lossy().into_owned();
+        let grants = Grants::default();
+        grants.grant(&ws);
+
+        let (c2s_w, c2s_r) = mem_pipe();
+        let (mut s2c_w, s2c_r) = mem_pipe();
+        let recorded_methods: Arc<Mutex<Vec<(String, Value)>>> = Arc::new(Mutex::new(Vec::new()));
+        let recorded_srv = Arc::clone(&recorded_methods);
+
+        let srv = std::thread::spawn(move || {
+            let mut reader = BufReader::new(c2s_r);
+            let mut line = String::new();
+            let mut loaded = HashSet::new();
+            loop {
+                line.clear();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                    break;
+                }
+                let Ok(val) = serde_json::from_str::<Value>(&line) else {
+                    continue;
+                };
+                if let Some(method) = val.get("method").and_then(|m| m.as_str()) {
+                    let id = val.get("id").cloned();
+                    let params = val.get("params").cloned().unwrap_or(Value::Null);
+                    recorded_srv
+                        .lock()
+                        .unwrap()
+                        .push((method.to_string(), params.clone()));
+                    match method {
+                        "initialize" => {
+                            writeln!(
+                                s2c_w,
+                                "{}",
+                                json!({"jsonrpc":"2.0","id":id,"result":{"serverInfo":{"name":"mock","version":"0.182.0"}}})
+                            )
+                            .unwrap();
+                        }
+                        "thread/list" => {
+                            writeln!(
+                                s2c_w,
+                                "{}",
+                                json!({"jsonrpc":"2.0","id":id,"result":{"data":[{"id":"thr-hist-1","title":"Old chat"}]}})
+                            )
+                            .unwrap();
+                        }
+                        "thread/resume" => {
+                            let tid = params["threadId"].as_str().unwrap().to_string();
+                            loaded.insert(tid.clone());
+                            writeln!(
+                                s2c_w,
+                                "{}",
+                                json!({"jsonrpc":"2.0","id":id,"result":{"thread":{"id":tid}}})
+                            )
+                            .unwrap();
+                        }
+                        "turn/start" => {
+                            let tid = params["threadId"].as_str().unwrap();
+                            if !loaded.contains(tid) {
+                                writeln!(
+                                    s2c_w,
+                                    "{}",
+                                    json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":format!("thread not found: {tid}")}})
+                                )
+                                .unwrap();
+                            } else {
+                                writeln!(
+                                    s2c_w,
+                                    "{}",
+                                    json!({"jsonrpc":"2.0","id":id,"result":{"turn":{"id":"turn-ok","status":"in_progress"}}})
+                                )
+                                .unwrap();
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        });
+
+        let session = CodexSession::start_with_transport(
+            canon.clone(),
+            "/mock/codex".into(),
+            Box::new(BufReader::new(s2c_r)),
+            Box::new(c2s_w),
+            None,
+            None,
+            Arc::new(|_| {}),
+        )
+        .unwrap();
+        let mgr = CodexManager::new();
+        mgr.install_session(session);
+
+        let threads = mgr.thread_list(&grants, &canon_str).unwrap();
+        assert_eq!(threads.len(), 1);
+        assert_eq!(threads[0].id, "thr-hist-1");
+
+        // 1. First turn on historical thread -> calls thread/resume with cwd & policy, then turn/start.
+        let r1 = mgr
+            .turn_start("thr-hist-1", "First message", &[], None, Some("on-request"))
+            .unwrap();
+        assert_eq!(r1.turn_id, "turn-ok");
+
+        // 2. Second turn on same thread -> cached in loaded_threads, MUST NOT call thread/resume again.
+        let r2 = mgr
+            .turn_start(
+                "thr-hist-1",
+                "Second message",
+                &[],
+                None,
+                Some("on-request"),
+            )
+            .unwrap();
+        assert_eq!(r2.turn_id, "turn-ok");
+
+        let log = recorded_methods.lock().unwrap();
+        let relevant: Vec<&str> = log
+            .iter()
+            .map(|(m, _)| m.as_str())
+            .filter(|m| *m == "thread/resume" || *m == "turn/start")
+            .collect();
+        assert_eq!(relevant, vec!["thread/resume", "turn/start", "turn/start"]);
+
+        let resume_params = &log.iter().find(|(m, _)| m == "thread/resume").unwrap().1;
+        assert_eq!(resume_params["threadId"], "thr-hist-1");
+        assert_eq!(resume_params["cwd"], canon_str);
+        assert_eq!(resume_params["approvalPolicy"], "on-request");
+
+        mgr.disconnect_all();
+        let _ = srv.join();
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn turn_start_self_heals_evicted_thread_on_thread_not_found_once() {
+        let ws = tmpdir("codex-evicted-retry");
+        let canon = crate::canonicalize_strict(&ws).unwrap();
+        let canon_str = canon.to_string_lossy().into_owned();
+        let grants = Grants::default();
+        grants.grant(&ws);
+
+        let (c2s_w, c2s_r) = mem_pipe();
+        let (mut s2c_w, s2c_r) = mem_pipe();
+        let methods: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let methods_srv = Arc::clone(&methods);
+
+        let srv = std::thread::spawn(move || {
+            let mut reader = BufReader::new(c2s_r);
+            let mut line = String::new();
+            let mut turn_attempts = 0usize;
+            loop {
+                line.clear();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                    break;
+                }
+                let Ok(val) = serde_json::from_str::<Value>(&line) else {
+                    continue;
+                };
+                if let Some(method) = val.get("method").and_then(|m| m.as_str()) {
+                    let id = val.get("id").cloned();
+                    methods_srv.lock().unwrap().push(method.to_string());
+                    match method {
+                        "initialize" => {
+                            writeln!(
+                                s2c_w,
+                                "{}",
+                                json!({"jsonrpc":"2.0","id":id,"result":{"serverInfo":{"name":"mock","version":"0.182.0"}}})
+                            )
+                            .unwrap();
+                        }
+                        "thread/start" => {
+                            writeln!(
+                                s2c_w,
+                                "{}",
+                                json!({"jsonrpc":"2.0","id":id,"result":{"thread":{"id":"thr-evicted","title":"Fresh"}}})
+                            )
+                            .unwrap();
+                        }
+                        "thread/resume" => {
+                            writeln!(
+                                s2c_w,
+                                "{}",
+                                json!({"jsonrpc":"2.0","id":id,"result":{"thread":{"id":"thr-evicted"}}})
+                            )
+                            .unwrap();
+                        }
+                        "turn/start" => {
+                            turn_attempts += 1;
+                            if turn_attempts == 1 {
+                                // Simulate server having evicted the previously started thread.
+                                writeln!(
+                                    s2c_w,
+                                    "{}",
+                                    json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":"Thread Not Found: thr-evicted"}})
+                                )
+                                .unwrap();
+                            } else {
+                                writeln!(
+                                    s2c_w,
+                                    "{}",
+                                    json!({"jsonrpc":"2.0","id":id,"result":{"turn":{"id":"turn-recovered","status":"in_progress"}}})
+                                )
+                                .unwrap();
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        });
+
+        let session = CodexSession::start_with_transport(
+            canon.clone(),
+            "/mock/codex".into(),
+            Box::new(BufReader::new(s2c_r)),
+            Box::new(c2s_w),
+            None,
+            None,
+            Arc::new(|_| {}),
+        )
+        .unwrap();
+        let mgr = CodexManager::new();
+        mgr.install_session(session);
+
+        // Starting the thread populates `loaded_threads` without calling `thread/resume`.
+        let started = mgr.thread_start(&grants, &canon_str).unwrap();
+        assert_eq!(started.id, "thr-evicted");
+
+        // First `turn/start` fails with `Thread Not Found`, triggers one `thread/resume`, then retries and succeeds.
+        let res = mgr
+            .turn_start("thr-evicted", "Retry me", &[], None, Some("on-request"))
+            .unwrap();
+        assert_eq!(res.turn_id, "turn-recovered");
+
+        let log = methods.lock().unwrap();
+        let seq: Vec<&str> = log
+            .iter()
+            .map(|s| s.as_str())
+            .filter(|m| matches!(*m, "thread/start" | "thread/resume" | "turn/start"))
+            .collect();
+        assert_eq!(
+            seq,
+            vec!["thread/start", "turn/start", "thread/resume", "turn/start"]
+        );
+
+        mgr.disconnect_all();
+        let _ = srv.join();
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn legacy_server_method_not_found_on_thread_resume_degrades_gracefully() {
+        let ws = tmpdir("codex-legacy-resume");
+        let canon = crate::canonicalize_strict(&ws).unwrap();
+
+        let (c2s_w, c2s_r) = mem_pipe();
+        let (mut s2c_w, s2c_r) = mem_pipe();
+        let methods: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let methods_srv = Arc::clone(&methods);
+
+        let srv = std::thread::spawn(move || {
+            let mut reader = BufReader::new(c2s_r);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                    break;
+                }
+                let Ok(val) = serde_json::from_str::<Value>(&line) else {
+                    continue;
+                };
+                if let Some(method) = val.get("method").and_then(|m| m.as_str()) {
+                    let id = val.get("id").cloned();
+                    methods_srv.lock().unwrap().push(method.to_string());
+                    match method {
+                        "initialize" => {
+                            writeln!(
+                                s2c_w,
+                                "{}",
+                                json!({"jsonrpc":"2.0","id":id,"result":{"serverInfo":{"name":"mock","version":"0.150.0"}}})
+                            )
+                            .unwrap();
+                        }
+                        "thread/resume" => {
+                            // Standard JSON-RPC -32601 with custom wording.
+                            writeln!(
+                                s2c_w,
+                                "{}",
+                                json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Unsupported RPC"}})
+                            )
+                            .unwrap();
+                        }
+                        "turn/start" => {
+                            writeln!(
+                                s2c_w,
+                                "{}",
+                                json!({"jsonrpc":"2.0","id":id,"result":{"turn":{"id":"turn-legacy","status":"in_progress"}}})
+                            )
+                            .unwrap();
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        });
+
+        let session = CodexSession::start_with_transport(
+            canon,
+            "/mock/codex".into(),
+            Box::new(BufReader::new(s2c_r)),
+            Box::new(c2s_w),
+            None,
+            None,
+            Arc::new(|_| {}),
+        )
+        .unwrap();
+        let mgr = CodexManager::new();
+        mgr.install_session(session);
+
+        let r1 = mgr
+            .turn_start("thr-legacy", "Hello legacy", &[], None, Some("on-request"))
+            .unwrap();
+        assert_eq!(r1.turn_id, "turn-legacy");
+
+        // Subsequent turn does not re-probe `thread/resume`.
+        let r2 = mgr
+            .turn_start("thr-legacy", "Second legacy", &[], None, Some("on-request"))
+            .unwrap();
+        assert_eq!(r2.turn_id, "turn-legacy");
+
+        let log = methods.lock().unwrap();
+        let seq: Vec<&str> = log
+            .iter()
+            .map(|s| s.as_str())
+            .filter(|m| *m == "thread/resume" || *m == "turn/start")
+            .collect();
+        assert_eq!(seq, vec!["thread/resume", "turn/start", "turn/start"]);
+
+        mgr.disconnect_all();
+        let _ = srv.join();
+        let _ = std::fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn permanently_deleted_thread_returns_clear_error_without_infinite_retry() {
+        let ws = tmpdir("codex-deleted-thread");
+        let canon = crate::canonicalize_strict(&ws).unwrap();
+
+        let (c2s_w, c2s_r) = mem_pipe();
+        let (mut s2c_w, s2c_r) = mem_pipe();
+        let methods: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let methods_srv = Arc::clone(&methods);
+
+        let srv = std::thread::spawn(move || {
+            let mut reader = BufReader::new(c2s_r);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                    break;
+                }
+                let Ok(val) = serde_json::from_str::<Value>(&line) else {
+                    continue;
+                };
+                if let Some(method) = val.get("method").and_then(|m| m.as_str()) {
+                    let id = val.get("id").cloned();
+                    methods_srv.lock().unwrap().push(method.to_string());
+                    match method {
+                        "initialize" => {
+                            writeln!(
+                                s2c_w,
+                                "{}",
+                                json!({"jsonrpc":"2.0","id":id,"result":{"serverInfo":{"name":"mock","version":"0.182.0"}}})
+                            )
+                            .unwrap();
+                        }
+                        "thread/resume" | "turn/start" => {
+                            writeln!(
+                                s2c_w,
+                                "{}",
+                                json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":"thread not found: thr-gone"}})
+                            )
+                            .unwrap();
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        });
+
+        let session = CodexSession::start_with_transport(
+            canon,
+            "/mock/codex".into(),
+            Box::new(BufReader::new(s2c_r)),
+            Box::new(c2s_w),
+            None,
+            None,
+            Arc::new(|_| {}),
+        )
+        .unwrap();
+        let mgr = CodexManager::new();
+        mgr.install_session(session);
+
+        let err = mgr
+            .turn_start(
+                "thr-gone",
+                "Ping deleted thread",
+                &[],
+                None,
+                Some("on-request"),
+            )
+            .unwrap_err();
+        assert!(
+            err.to_ascii_lowercase().contains("thread not found"),
+            "expected clear thread-not-found error, got: {err}"
+        );
+
+        let log = methods.lock().unwrap();
+        let resume_count = log.iter().filter(|m| m.as_str() == "thread/resume").count();
+        let turn_count = log.iter().filter(|m| m.as_str() == "turn/start").count();
+        assert_eq!(resume_count, 1, "must not retry thread/resume in a loop");
+        assert_eq!(
+            turn_count, 0,
+            "must not call turn/start after resume already failed"
+        );
 
         mgr.disconnect_all();
         let _ = srv.join();

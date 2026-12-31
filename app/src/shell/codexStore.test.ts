@@ -20,6 +20,7 @@ import {
   probeCodex,
   resetCodexStoreForTest,
   respondCodexApproval,
+  selectCodexThread,
   sendCodexTurn,
 } from './codexStore'
 
@@ -411,5 +412,83 @@ describe('codexStore (ADR 0024, Issue #324)', () => {
     expect(missingConnect).not.toHaveBeenCalled()
     expect(getCodexState().status).toBe('disconnected')
     expect(getCodexState().autoConnectAttemptedRoot).toBe('/ws-missing')
+  })
+
+  it('switches historical threads cleanly and recovers without getting stuck on thread not found (Issue #350)', async () => {
+    seedBrowserMockCodex({
+      available: true,
+      binaryPath: '/opt/homebrew/bin/codex',
+      version: '0.182.0',
+      threads: [
+        {
+          id: 'thr-valid',
+          title: 'Valid history',
+          createdAt: '2026-12-31T09:00:00Z',
+          updatedAt: null,
+          cwd: '/ws-h',
+        },
+        {
+          id: 'thr-deleted',
+          title: 'Deleted on disk',
+          createdAt: '2026-12-31T08:00:00Z',
+          updatedAt: null,
+          cwd: '/ws-h',
+        },
+      ],
+    })
+
+    expect(await connectCodex('/ws-h', browserPlatform)).toBe(true)
+    expect(getCodexState().activeThreadId).toBe('thr-valid')
+
+    // 1. Switch to second historical thread and simulate backend returning `thread not found`.
+    selectCodexThread('thr-deleted')
+    expect(getCodexState().activeThreadId).toBe('thr-deleted')
+
+    const failingPlat: Platform = {
+      ...browserPlatform,
+      codexTurnStart: vi.fn(async (threadId, input, contextFiles, model, approvalPolicy) => {
+        if (threadId === 'thr-deleted') {
+          throw new Error('thread not found: thr-deleted')
+        }
+        return browserPlatform.codexTurnStart(threadId, input, contextFiles, model, approvalPolicy)
+      }),
+    }
+
+    const okFirst = await sendCodexTurn(
+      '/ws-h',
+      'Resume old thread',
+      [{ path: 'docs/spec.md', startLine: 1, endLine: 5 }],
+      failingPlat,
+    )
+    expect(okFirst).toBe(false)
+
+    // Store must never remain stuck in streaming or pinned to the dead thread; draft/contexts preserved.
+    const afterErr = getCodexState()
+    expect(afterErr.activeTurnId).toBeNull()
+    expect(afterErr.activeThreadId).toBeNull()
+    expect(afterErr.threads.map((t) => t.id)).toEqual(['thr-valid'])
+    expect(afterErr.turnsByThread['thr-deleted']).toBeUndefined()
+    expect(afterErr.composerDraft).toBe('Resume old thread')
+    expect(afterErr.composerContexts).toEqual([{ path: 'docs/spec.md', startLine: 1, endLine: 5 }])
+    expect(afterErr.error).toContain('thread not found')
+
+    // 2. Sending again seamlessly opens a fresh thread and succeeds.
+    const okRetry = await sendCodexTurn(
+      '/ws-h',
+      afterErr.composerDraft,
+      afterErr.composerContexts,
+      failingPlat,
+    )
+    expect(okRetry).toBe(true)
+    const recovered = getCodexState()
+    expect(recovered.activeThreadId).toBeTruthy()
+    expect(recovered.activeThreadId).not.toBe('thr-deleted')
+    expect(recovered.error).toBeNull()
+
+    // 3. Switching back to a valid historical thread clears any residual error and sends cleanly.
+    selectCodexThread('thr-valid')
+    expect(getCodexState().activeThreadId).toBe('thr-valid')
+    expect(getCodexState().error).toBeNull()
+    expect(await sendCodexTurn('/ws-h', 'Continue valid history', [], failingPlat)).toBe(true)
   })
 })
