@@ -28,6 +28,8 @@ export interface MindMapActionCard extends CardInstance {
   exportSvgToFile(): Promise<boolean>
   exportPngToFile(): Promise<boolean>
   exportToMarkdownOutline(): Promise<boolean>
+  askAgentExpandSelectedNode(): Promise<boolean>
+  askAgentGenerateOutline(): Promise<boolean>
 }
 
 export function isMindMapActionCard(
@@ -102,6 +104,58 @@ export function mindmapCommands(hooks: MindMapCommandHooks = {}): {
       run: (ctx) => {
         if (!isMindMapActionCard(ctx.card)) return false
         void ctx.card.exportToMarkdownOutline()
+        return true
+      },
+    },
+    {
+      id: 'mindmap.agentExpandNode',
+      title: 'Mind Map: Ask Agent to Expand Selected Node',
+      titleKey: 'cmd.mindmap.agentExpandNode',
+      scope: 'card:mindmap',
+      palette: true,
+      keywords: [
+        'mindmap',
+        'naotu',
+        'daotu',
+        'agent',
+        'ai',
+        'expand',
+        'kuozhan',
+        'zijiedian',
+        'brainstorm',
+        'antigravity',
+        'codex',
+      ],
+      run: (ctx) => {
+        if (!isMindMapActionCard(ctx.card)) return false
+        void ctx.card.askAgentExpandSelectedNode()
+        return true
+      },
+    },
+    {
+      id: 'mindmap.agentGenerateOutline',
+      title: 'Mind Map: Ask Agent to Generate Markdown Article Outline',
+      titleKey: 'cmd.mindmap.agentGenerateOutline',
+      scope: 'card:mindmap',
+      palette: true,
+      keywords: [
+        'mindmap',
+        'naotu',
+        'daotu',
+        'agent',
+        'ai',
+        'outline',
+        'dagang',
+        'markdown',
+        'article',
+        'wenzhang',
+        'draft',
+        'antigravity',
+        'codex',
+      ],
+      run: (ctx) => {
+        if (!isMindMapActionCard(ctx.card)) return false
+        void ctx.card.askAgentGenerateOutline()
         return true
       },
     },

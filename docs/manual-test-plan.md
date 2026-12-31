@@ -2116,6 +2116,21 @@ def greet(name):
 - 聚焦终端卡片时按 `⌘K` 打开命令面板，输入 `诊断` / `diagnose`：核对可检索并执行 `Agent：诊断终端最近报错`（`agent.diagnoseTerminal`）。
 - 依次切换 **4 套应用主题**（暖纸浅 / 暖纸暗 / 素白零旧钴蓝 / 曜黑）与 **3 种终端画布色调**（纯净白 / 柔雾灰 / 深炭），核对标题栏柔雾 C1 按钮与纯纸面右键菜单对比度清晰（WCAG AA ≥ 4.5:1）。
 
+### CH. 思维导图与 Mermaid 编辑器接入 Agent 协作改图与生文（Issue #340）
+
+准备：使用 macOS Debug `Pica.app` 打开一个包含 Markdown 文档（内含 Flowchart、SequenceDiagram 与 StateDiagram 等 `mermaid` 代码块）以及 `.mindmap` 思维导图文件的本地测试工作区，确保首选 Agent（`Antigravity` 或 `Codex`）位于左侧或右侧栏。
+
+**CH1 Mermaid 悬停胶囊与可视化工作室「✦ Agent 优化图表」（P0）**
+- 在 Markdown 混合模式下将鼠标悬停到任意已渲染的 Mermaid 图表（分别测试 Flowchart、SequenceDiagram 与 StateDiagram）：核对右上悬停胶囊出现柔和 C1 轻按钮 **「✦ Agent 优化图表」**（零深色实心主按钮，点击不触发源码展开）。
+- 点击悬停胶囊的「✦ Agent 优化图表」：核对自动唤醒并展开首选 Agent 所在左/右侧栏，准确携带所属文档相对路径、该 Mermaid 代码块精确 1-based 起止行号（`L起-L止`）与完整 Mermaid 源码，若 Agent 已连接且空闲直接发出一轮优化请求；若未连接或正在生成则安全保底留在输入框并给出柔和提示。
+- 点击「可视化编辑」打开 Mermaid 可视化工作室，在源码或画布中做一次微调后点击顶栏柔和 C1 按钮 **「✦ Agent 优化图表」**：核对携带编辑后的最新源码、原文件路径与起止行号送入首选 Agent，同时自动收起工作室遮罩以便立即在侧栏查看协作结果。
+
+**CH2 MindMap 思维导图顶栏「✦ Agent 协作 ▾」与 ADR 0002 命令（P0）**
+- 打开 `.mindmap` 思维导图卡片，核对顶部工具栏右侧出现纯纸面柔和 C1 下拉按钮 **「✦ Agent 协作 ▾」**（零深色实心主按钮）；点击展开纯纸面菜单，验证 `↑`/`↓`/`Home`/`End`/`Esc` 键盘导航与点击画布空白处关闭流畅。
+- 选中一个子节点（如 `ACP 协议`）后点击「扩展当前选中节点」：核对唤醒首选 Agent，自动附带 `.mindmap` 相对路径、完整导图结构化大纲及该节点完整层级路径（`根主题 → ACP 协议`），要求 Agent 补充高价值子节点与说明。
+- 点击「基于导图生成 Markdown 文章大纲」：核对唤醒首选 Agent 并携带完整导图大纲上下文，输出可直接通过回流闭环「新建文档」采纳的 Markdown 文章大纲草稿。
+- 在聚焦思维导图卡片时按 `⌘K` 打开命令面板，检索并执行 `思维导图：让 Agent 扩展当前选中节点` 与 `思维导图：让 Agent 基于导图生成 Markdown 文章大纲` 均正常触发；依次切换暖纸浅、暖纸暗、素白（零旧钴蓝）、曜黑 4 套主题核对 Mermaid 悬停胶囊、工作室顶栏按钮与导图下拉菜单对比度清晰（WCAG AA ≥ 4.5:1）。
+
 ### CI. Agent 回复双向回流闭环（`file:line` 跳转定位与直写正文）（Issue #341）
 
 准备：使用 macOS Debug `Pica.app` 打开一个包含 Markdown 文档的本地测试工作区，分别连接 `Antigravity CLI` 与 `Codex` 两个侧栏面板，并在主舞台打开一篇可编辑的 Markdown 文档（同时准备一张 PDF 或终端卡片用于验证非 Markdown 安全降级）。

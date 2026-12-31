@@ -13,6 +13,7 @@ import type {
   SuspendedState,
 } from '../../shell/types'
 import type { MindMapActionCard } from './commands'
+import { sendMindMapExpandToAgent, sendMindMapOutlineToAgent } from './agentHandoff'
 import {
   DEFAULT_MINDMAP_SVG_PALETTE,
   formatMindMapEmbedMarkdown,
@@ -633,6 +634,44 @@ export class MindMapCard implements MindMapActionCard {
     }
   }
 
+  /**
+   * Sends the structured mind map outline + selected node path to the preferred
+   * Agent to brainstorm and expand child nodes (Issue #340).
+   */
+  async askAgentExpandSelectedNode(): Promise<boolean> {
+    if (this.disposed || this.loadError) return false
+    const { fellBackToRoot } = await sendMindMapExpandToAgent(
+      {
+        doc: this.doc,
+        selectedId: this.selectedId,
+        filePath: this.filePath,
+      },
+      this.ctx.platform,
+    )
+    if (fellBackToRoot && !this.disposed) {
+      this.selectNode(this.doc.root.id)
+      this.render()
+      this.ctx.notify('info', t('mindmap.agent.fallbackRootHint'))
+    }
+    return true
+  }
+
+  /**
+   * Sends the structured mind map outline to the preferred Agent to draft a
+   * structured Markdown article outline (Issue #340).
+   */
+  async askAgentGenerateOutline(): Promise<boolean> {
+    if (this.disposed || this.loadError) return false
+    await sendMindMapOutlineToAgent(
+      {
+        doc: this.doc,
+        filePath: this.filePath,
+      },
+      this.ctx.platform,
+    )
+    return true
+  }
+
   mountBottomBar(el: HTMLElement): () => void {
     const embedBtn = document.createElement('button')
     embedBtn.type = 'button'
@@ -1201,6 +1240,12 @@ export class MindMapCard implements MindMapActionCard {
         },
         onZoomFit: () => {
           this.zoomFit()
+        },
+        onAgentExpandNode: () => {
+          void this.askAgentExpandSelectedNode()
+        },
+        onAgentGenerateOutline: () => {
+          void this.askAgentGenerateOutline()
         },
         onFocusRoot: () => {
           this.rootEl?.focus({ preventScroll: true })

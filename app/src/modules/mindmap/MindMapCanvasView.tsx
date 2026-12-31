@@ -2,6 +2,7 @@
 // Pure Pointer Events drag-to-reparent (zero HTML5 `draggable`), zero
 // window keydown listeners (all canvas commands flow through ADR 0002).
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { registerKeyInterceptor } from '../../commands/dispatcher'
 import { t } from '../../i18n'
 import type { LayoutNode, LayoutResult } from './layout'
 import {
@@ -41,6 +42,8 @@ export interface MindMapCanvasViewProps {
   onZoomIn: () => void
   onZoomOut: () => void
   onZoomFit: () => void
+  onAgentExpandNode?: () => void
+  onAgentGenerateOutline?: () => void
   onFocusRoot: () => void
 }
 
@@ -155,8 +158,77 @@ function InlineNodeInput({ initialText, onCommit, onCancel }: InlineNodeInputPro
 
 export function MindMapCanvasView(props: MindMapCanvasViewProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null)
+  const agentMenuWrapRef = useRef<HTMLDivElement | null>(null)
+  const agentTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const agentItemRefs = useRef<Array<HTMLButtonElement | null>>([])
   const [panState, setPanState] = useState<PanState | null>(null)
   const [dragState, setDragState] = useState<DragState | null>(null)
+  const [agentMenuOpen, setAgentMenuOpen] = useState(false)
+  const [agentMenuActiveIdx, setAgentMenuActiveIdx] = useState(0)
+
+  const selectedNodeLabel =
+    props.layout.nodeMap.get(props.selectedId)?.text?.trim() ||
+    props.layout.nodes[0]?.text?.trim() ||
+    t('mindmap.untitledNode')
+
+  useEffect(() => {
+    if (!agentMenuOpen) return
+    const onPointerDown = (ev: PointerEvent) => {
+      if (agentMenuWrapRef.current && !agentMenuWrapRef.current.contains(ev.target as Node)) {
+        setAgentMenuOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    const unregEsc = registerKeyInterceptor((ev) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault()
+        setAgentMenuOpen(false)
+        agentTriggerRef.current?.focus({ preventScroll: true })
+        return true
+      }
+      return false
+    })
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true)
+      unregEsc()
+    }
+  }, [agentMenuOpen])
+
+  useEffect(() => {
+    if (!agentMenuOpen) return
+    agentItemRefs.current[agentMenuActiveIdx]?.focus({ preventScroll: true })
+  }, [agentMenuOpen, agentMenuActiveIdx])
+
+  const openAgentMenu = (initialIdx = 0) => {
+    setAgentMenuActiveIdx(initialIdx)
+    setAgentMenuOpen(true)
+  }
+
+  const handleAgentMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const count = 2
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      e.stopPropagation()
+      setAgentMenuActiveIdx((prev) => (prev + 1) % count)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      e.stopPropagation()
+      setAgentMenuActiveIdx((prev) => (prev - 1 + count) % count)
+    } else if (e.key === 'Home') {
+      e.preventDefault()
+      e.stopPropagation()
+      setAgentMenuActiveIdx(0)
+    } else if (e.key === 'End') {
+      e.preventDefault()
+      e.stopPropagation()
+      setAgentMenuActiveIdx(count - 1)
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      setAgentMenuOpen(false)
+      agentTriggerRef.current?.focus({ preventScroll: true })
+    }
+  }
   const wheelStateRef = useRef({
     viewport: props.viewport,
     bounds: props.layout.bounds,
@@ -574,6 +646,87 @@ export function MindMapCanvasView(props: MindMapCanvasViewProps) {
         >
           {t('mindmap.redoBtn')}
         </button>
+        {(props.onAgentExpandNode || props.onAgentGenerateOutline) && (
+          <>
+            <span className="wb-mindmap-sep" aria-hidden="true" />
+            <div className="wb-mindmap-agent-wrap" ref={agentMenuWrapRef}>
+              <button
+                ref={agentTriggerRef}
+                type="button"
+                className={`wb-mindmap-btn wb-mindmap-btn-primary wb-mindmap-agent-trigger${agentMenuOpen ? ' is-open' : ''}`}
+                data-action="agent-collab"
+                aria-haspopup="menu"
+                aria-expanded={agentMenuOpen}
+                title={t('mindmap.agent.collabTip')}
+                onClick={() => {
+                  if (agentMenuOpen) setAgentMenuOpen(false)
+                  else openAgentMenu(0)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    openAgentMenu(0)
+                  }
+                }}
+              >
+                {t('mindmap.agent.collabBtn')}
+              </button>
+              {agentMenuOpen && (
+                <div
+                  className="wb-mindmap-agent-menu"
+                  role="menu"
+                  aria-label={t('mindmap.agent.menuLabel')}
+                  data-testid="mindmap-agent-menu"
+                  onKeyDown={handleAgentMenuKeyDown}
+                >
+                  <button
+                    ref={(el) => {
+                      agentItemRefs.current[0] = el
+                    }}
+                    type="button"
+                    role="menuitem"
+                    className={`wb-mindmap-agent-item${agentMenuActiveIdx === 0 ? ' is-active' : ''}`}
+                    data-action="agent-expand-node"
+                    onMouseEnter={() => setAgentMenuActiveIdx(0)}
+                    onClick={() => {
+                      setAgentMenuOpen(false)
+                      props.onAgentExpandNode?.()
+                    }}
+                  >
+                    <span className="wb-mindmap-agent-item-title">
+                      {t('mindmap.agent.expandNode')}
+                    </span>
+                    <span className="wb-mindmap-agent-item-sub">
+                      {t('mindmap.agent.expandNodeSub', { node: selectedNodeLabel })}
+                    </span>
+                  </button>
+                  <button
+                    ref={(el) => {
+                      agentItemRefs.current[1] = el
+                    }}
+                    type="button"
+                    role="menuitem"
+                    className={`wb-mindmap-agent-item${agentMenuActiveIdx === 1 ? ' is-active' : ''}`}
+                    data-action="agent-generate-outline"
+                    onMouseEnter={() => setAgentMenuActiveIdx(1)}
+                    onClick={() => {
+                      setAgentMenuOpen(false)
+                      props.onAgentGenerateOutline?.()
+                    }}
+                  >
+                    <span className="wb-mindmap-agent-item-title">
+                      {t('mindmap.agent.generateOutline')}
+                    </span>
+                    <span className="wb-mindmap-agent-item-sub">
+                      {t('mindmap.agent.generateOutlineSub')}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
+        )}
       </div>
 
       <div className="wb-mindmap-zoombar" role="toolbar" aria-label={t('mindmap.zoombarLabel')}>

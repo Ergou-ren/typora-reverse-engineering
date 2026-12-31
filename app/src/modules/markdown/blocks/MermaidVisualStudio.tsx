@@ -52,6 +52,7 @@ export interface MermaidVisualStudioProps {
   onApply: (nextSource: string) => void
   onClose: () => void
   onExportSvg?: (source: string) => Promise<void> | void
+  onAskAgentOptimize?: (source: string) => Promise<void> | void
 }
 
 type StudioSelection =
@@ -141,6 +142,7 @@ export function MermaidVisualStudio({
   onApply,
   onClose,
   onExportSvg,
+  onAskAgentOptimize,
 }: MermaidVisualStudioProps) {
   const instanceUid = useId().replace(/[^A-Za-z0-9_-]/g, '')
   const arrowMarkerId = `wb-ms-arrow-${instanceUid}`
@@ -786,6 +788,19 @@ export function MermaidVisualStudio({
               {t('mermaid.studio.redo')}
             </button>
             <span className="wb-ms-sep" aria-hidden="true" />
+            {onAskAgentOptimize && (
+              <button
+                type="button"
+                className="wb-ms-btn wb-ms-btn-soft"
+                data-action="studio-agent-optimize"
+                title={t('mermaid.agent.optimizeTip')}
+                onClick={() => {
+                  void onAskAgentOptimize(sourceDraft)
+                }}
+              >
+                {t('mermaid.studio.agentOptimize')}
+              </button>
+            )}
             {onExportSvg && (
               <button
                 type="button"

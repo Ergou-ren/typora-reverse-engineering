@@ -8,7 +8,11 @@ import { history, undo } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
 import { workbenchSyntaxExtensions } from '../syntax'
+import { docPathField, setDocPath } from '../docState'
 import { blockField } from './field'
+import { resetAgentHandoffForTest } from '../../../shell/agentHandoff'
+import { getAntigravityState, resetAntigravityStoreForTest } from '../../../shell/antigravityStore'
+import { getUi, setUi } from '../../../shell/uiStore'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -24,7 +28,8 @@ vi.mock('../mermaidrender', () => ({
 
 import { MermaidVisualStudio, type MermaidVisualStudioProps } from './MermaidVisualStudio'
 import { openMermaidVisualStudio } from './mermaidStudioHost'
-import { replaceMermaidBlockSource } from './mermaid'
+import { findMermaidBlockMeta, replaceMermaidBlockSource } from './mermaid'
+import { buildMermaidOptimizeRequest } from './mermaidAgentHandoff'
 
 function mountStudio(props: Partial<MermaidVisualStudioProps> = {}) {
   const container = document.createElement('div')
@@ -874,5 +879,120 @@ describe('MermaidVisualStudio & CM6 hover pill (Issue #311)', () => {
 
     view.destroy()
     parent.remove()
+  })
+
+  it('sends Mermaid diagram with exact relative path, 1-based fence lines, and source from both hover pill and Visual Studio topbar (Issue #340)', async () => {
+    resetAgentHandoffForTest()
+    resetAntigravityStoreForTest()
+    setUi({ workspaceRoot: '/ws', sidebarOpen: false, sidebarPanel: 'home' })
+
+    const flowSrc = 'flowchart LR\n  A[Request] --> B[Response]'
+    const doc = ['# Architecture', '', '```mermaid', flowSrc, '```', '', 'Footer.'].join('\n')
+
+    cachedMermaidSvgMock.mockReturnValue(
+      '<svg id="wbmm40" width="100%" viewBox="0 0 240 120"><rect /></svg>',
+    )
+
+    const parent = document.createElement('div')
+    document.body.appendChild(parent)
+    const state = EditorState.create({
+      doc,
+      selection: { anchor: 0 },
+      extensions: [
+        docPathField,
+        history(),
+        markdown({ extensions: [GFM, ...workbenchSyntaxExtensions] }),
+        blockField,
+      ],
+    })
+    const view = new EditorView({ state, parent })
+    view.dispatch({ effects: setDocPath.of('/ws/docs/arch.md') })
+
+    // Verify exact metadata extraction: ```mermaid starts on line 3 and closes on line 6.
+    const meta = findMermaidBlockMeta(view.state, 16, flowSrc)
+    expect(meta).toMatchObject({
+      docPath: '/ws/docs/arch.md',
+      startLine: 3,
+      endLine: 6,
+      source: flowSrc,
+    })
+
+    // Pure request builder attaches kind: 'diagram' with sanitized relPath.
+    const req = buildMermaidOptimizeRequest(
+      {
+        source: flowSrc,
+        docPath: '/ws/docs/arch.md',
+        startLine: 3,
+        endLine: 6,
+        origin: 'mermaid-hover',
+      },
+      '/ws',
+    )
+    expect(req.autoSend).toBe(true)
+    expect(req.contexts).toHaveLength(1)
+    expect(req.contexts?.[0]).toMatchObject({
+      kind: 'diagram',
+      relPath: 'docs/arch.md',
+      startLine: 3,
+      endLine: 6,
+      snippet: flowSrc,
+    })
+
+    // Hover pill "Agent Optimize" button dispatches via agentHandoff -> wakes Antigravity & fills composer.
+    const hoverOptBtn = parent.querySelector<HTMLButtonElement>(
+      '.wb-mermaid-hoverbar [data-mermaid-action="agent-optimize"]',
+    )
+    expect(hoverOptBtn).toBeTruthy()
+    await act(async () => {
+      hoverOptBtn!.click()
+      await Promise.resolve()
+    })
+
+    expect(getUi().sidebarOpen).toBe(true)
+    expect(getUi().sidebarPanel).toBe('antigravity')
+    const agyAfterHover = getAntigravityState()
+    expect(agyAfterHover.composerAttachments).toEqual([
+      { relPath: 'docs/arch.md', startLine: 3, endLine: 6 },
+    ])
+    expect(agyAfterHover.composerDraft).toContain('flowchart LR')
+    expect(agyAfterHover.composerDraft).toContain('docs/arch.md (L3-L6)')
+
+    // Visual Studio topbar "Agent Optimize" button sends edited live sourceDraft & closes modal.
+    resetAntigravityStoreForTest()
+    const seqSrc = 'sequenceDiagram\n  Client->>API: POST /sync\n  API-->>Client: 200 OK'
+    const onApply = vi.fn()
+    const onClose = vi.fn()
+    act(() => {
+      openMermaidVisualStudio({
+        initialSource: seqSrc,
+        docPath: '/ws/docs/sequence.md',
+        startLine: 12,
+        endLine: 16,
+        onApply,
+        onClose,
+      })
+    })
+    const studioOptBtn = document.body.querySelector<HTMLButtonElement>(
+      '[data-action="studio-agent-optimize"]',
+    )
+    expect(studioOptBtn).toBeTruthy()
+    await act(async () => {
+      studioOptBtn!.click()
+      await Promise.resolve()
+    })
+
+    expect(document.body.querySelector('.wb-ms-portal-host')).toBeNull()
+    expect(onClose).toHaveBeenCalledTimes(1)
+    const agyAfterStudio = getAntigravityState()
+    expect(agyAfterStudio.composerAttachments).toEqual([
+      { relPath: 'docs/sequence.md', startLine: 12, endLine: 16 },
+    ])
+    expect(agyAfterStudio.composerDraft).toContain('sequenceDiagram')
+    expect(agyAfterStudio.composerDraft).toContain('docs/sequence.md (L12-L16)')
+
+    view.destroy()
+    parent.remove()
+    resetAntigravityStoreForTest()
+    resetAgentHandoffForTest()
   })
 })

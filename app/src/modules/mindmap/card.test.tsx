@@ -10,7 +10,11 @@ import { registerCommand } from '../../commands/registry'
 import type { Binding, Command, Scope } from '../../commands/types'
 import { browserPlatform } from '../../platform/browser'
 import type { Platform } from '../../platform/types'
+import { resetAgentHandoffForTest } from '../../shell/agentHandoff'
+import { getAntigravityState, resetAntigravityStoreForTest } from '../../shell/antigravityStore'
 import type { CardContext } from '../../shell/types'
+import { getUi, setUi } from '../../shell/uiStore'
+import { buildMindMapExpandRequest, buildMindMapOutlineRequest } from './agentHandoff'
 import { MindMapCard } from './card'
 import { mindmapCommands } from './commands'
 import { addChild, createDefaultMindMapDocument, findNode, toggleCollapse } from './model'
@@ -943,5 +947,130 @@ describe('MindMapCard viewport-center zoom anchoring, smooth pinch & deferred fi
     } finally {
       ;(globalThis as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver = originalRO
     }
+  })
+
+  it('provides MindMap toolbar "Ask Agent" dropdown, expands selected node (with root fallback), generates Markdown outline, and runs ADR 0002 commands (Issue #340)', async () => {
+    resetAgentHandoffForTest()
+    resetAntigravityStoreForTest()
+    setUi({ workspaceRoot: '/ws', sidebarOpen: false, sidebarPanel: 'home' })
+
+    const { ctx, notified } = makeCtx()
+    let doc = createDefaultMindMapDocument('工作台架构', 'right')
+    doc = addChild(doc, 'root', 'ACP 协议', 'acp').doc
+    doc = addChild(doc, 'acp', '权限审批', 'perm').doc
+
+    // Pure request builders reuse convert.ts Markdown outline serialization.
+    const expandBuilt = buildMindMapExpandRequest(
+      { doc, selectedId: 'acp', filePath: '/ws/docs/arch.mindmap' },
+      '/ws',
+    )
+    expect(expandBuilt.fellBackToRoot).toBe(false)
+    expect(expandBuilt.breadcrumb).toBe('工作台架构 → ACP 协议')
+    expect(expandBuilt.request.contexts?.[0]).toMatchObject({
+      kind: 'diagram',
+      relPath: 'docs/arch.mindmap',
+    })
+    expect(expandBuilt.request.contexts?.[0]?.snippet).toContain('# 工作台架构')
+    expect(expandBuilt.request.contexts?.[0]?.snippet).toContain('- ACP 协议')
+    expect(expandBuilt.request.prompt).toContain('ACP 协议')
+
+    const fallbackBuilt = buildMindMapExpandRequest(
+      { doc, selectedId: 'missing-id', filePath: '/ws/docs/arch.mindmap' },
+      '/ws',
+    )
+    expect(fallbackBuilt.fellBackToRoot).toBe(true)
+    expect(fallbackBuilt.targetNode.id).toBe('root')
+    expect(fallbackBuilt.breadcrumb).toBe('工作台架构')
+
+    const outlineReq = buildMindMapOutlineRequest({ doc, filePath: '/ws/docs/arch.mindmap' }, '/ws')
+    expect(outlineReq.contexts?.[0]?.snippet).toContain('# 工作台架构')
+    expect(outlineReq.prompt).toContain('工作台架构')
+
+    // Mount live MindMapCard and test toolbar dropdown open/close + both actions.
+    const card = new MindMapCard(ctx, { path: '/ws/docs/arch.mindmap' }, { initialDoc: doc })
+    mountFocusedCard(card)
+
+    // Select child node 'acp'
+    act(() => {
+      document
+        .querySelector<HTMLElement>('[data-node-id="acp"]')
+        ?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+    })
+    flushRender()
+
+    const trigger = document.querySelector<HTMLButtonElement>('[data-action="agent-collab"]')!
+    expect(trigger).toBeTruthy()
+    expect(document.querySelector('[data-testid="mindmap-agent-menu"]')).toBeNull()
+
+    // Click opens pure-paper dropdown menu; Escape closes it cleanly.
+    act(() => {
+      trigger.click()
+    })
+    const menu = document.querySelector<HTMLElement>('[data-testid="mindmap-agent-menu"]')!
+    expect(menu).toBeTruthy()
+    act(() => {
+      menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(document.querySelector('[data-testid="mindmap-agent-menu"]')).toBeNull()
+
+    // Reopen and click "Expand Selected Node" -> sends structured outline + selected node path.
+    act(() => {
+      trigger.click()
+    })
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-action="agent-expand-node"]')!.click()
+      await Promise.resolve()
+    })
+    expect(document.querySelector('[data-testid="mindmap-agent-menu"]')).toBeNull()
+    expect(getUi().sidebarOpen).toBe(true)
+    expect(getUi().sidebarPanel).toBe('antigravity')
+    expect(getAntigravityState().composerAttachments).toEqual([{ relPath: 'docs/arch.mindmap' }])
+    expect(getAntigravityState().composerDraft).toContain('ACP 协议')
+    expect(getAntigravityState().composerDraft).toContain('# 工作台架构')
+
+    // Reopen and click "Generate Markdown Article Outline" -> sends full outline prompt.
+    resetAntigravityStoreForTest()
+    act(() => {
+      trigger.click()
+    })
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-action="agent-generate-outline"]')!.click()
+      await Promise.resolve()
+    })
+    expect(getAntigravityState().composerAttachments).toEqual([{ relPath: 'docs/arch.mindmap' }])
+    expect(getAntigravityState().composerDraft).toContain('工作台架构')
+    expect(getAntigravityState().composerDraft).toContain('- ACP 协议')
+
+    // ADR 0002 commands execute cleanly against the focused MindMapCard.
+    const { commands } = mindmapCommands()
+    const expandCmd = commands.find((c) => c.id === 'mindmap.agentExpandNode')
+    const outlineCmd = commands.find((c) => c.id === 'mindmap.agentGenerateOutline')
+    expect(expandCmd?.palette).toBe(true)
+    expect(outlineCmd?.palette).toBe(true)
+
+    resetAntigravityStoreForTest()
+    // Simulate invalid selectedId fallback to root via ADR 0002 command.
+    ;(
+      card as unknown as { history: { present: { selectedId: string } } }
+    ).history.present.selectedId = 'deleted-node'
+    await act(async () => {
+      expect(expandCmd!.run({ card, editor: null })).toBe(true)
+      await Promise.resolve()
+    })
+    expect(notified.some((n) => n.level === 'info')).toBe(true)
+    expect(getAntigravityState().composerDraft).toContain('工作台架构')
+
+    resetAntigravityStoreForTest()
+    await act(async () => {
+      expect(outlineCmd!.run({ card, editor: null })).toBe(true)
+      await Promise.resolve()
+    })
+    expect(getAntigravityState().composerDraft).toContain('# 工作台架构')
+
+    act(() => {
+      card.dispose()
+    })
+    resetAntigravityStoreForTest()
+    resetAgentHandoffForTest()
   })
 })
