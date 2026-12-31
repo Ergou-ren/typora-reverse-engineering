@@ -120,11 +120,75 @@ function initialState(): CodexState {
   }
 }
 
+const DELTA_BATCH_MS = 32
+
 let state: CodexState = initialState()
 const listeners = new Set<() => void>()
 let activeEventUnsub: (() => void) | null = null
 let activeEventPlatform: Platform | null = null
 let pendingInstallContext: { workspaceRoot: string | null; platform: Platform } | null = null
+const pendingDeltas = new Map<string, { threadId: string; turnId: string | null; delta: string }>()
+let deltaFlushTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearDeltaTimer(): void {
+  if (deltaFlushTimer !== null) {
+    clearTimeout(deltaFlushTimer)
+    deltaFlushTimer = null
+  }
+}
+
+function applyCodexDeltaBatch(
+  entries: Iterable<{ threadId: string; turnId: string | null; delta: string }>,
+): boolean {
+  let nextTurnsByThread: Record<string, CodexTurnEntry[]> | null = null
+  for (const entry of entries) {
+    if (!entry.delta) continue
+    const baseMap: Record<string, CodexTurnEntry[]> = nextTurnsByThread ?? state.turnsByThread
+    const { nextMap, list, idx } = ensureTargetTurn(baseMap, entry.threadId, entry.turnId)
+    const cur = list[idx]
+    list[idx] = {
+      ...cur,
+      turnId: cur.turnId ?? entry.turnId,
+      assistantText: cur.assistantText + entry.delta,
+      status: cur.status === 'completed' ? 'completed' : 'streaming',
+    }
+    nextTurnsByThread = nextMap
+  }
+  if (!nextTurnsByThread) return false
+  state = {
+    ...state,
+    turnsByThread: nextTurnsByThread,
+  }
+  return true
+}
+
+/**
+ * Synchronously flushes any buffered streaming `assistantDelta` chunks into store
+ * state and notifies subscribers (safe no-op when buffer is empty).
+ */
+export function flushCodexDeltas(notify = true): void {
+  clearDeltaTimer()
+  if (pendingDeltas.size === 0) return
+  const batch = Array.from(pendingDeltas.values())
+  pendingDeltas.clear()
+  if (applyCodexDeltaBatch(batch) && notify) {
+    emit()
+  }
+}
+
+function scheduleDeltaCooldown(): void {
+  if (deltaFlushTimer !== null) return
+  deltaFlushTimer = setTimeout(() => {
+    deltaFlushTimer = null
+    if (pendingDeltas.size === 0) return
+    const batch = Array.from(pendingDeltas.values())
+    pendingDeltas.clear()
+    if (applyCodexDeltaBatch(batch)) {
+      emit()
+      scheduleDeltaCooldown()
+    }
+  }, DELTA_BATCH_MS)
+}
 
 function emit(): void {
   for (const l of listeners) l()
@@ -218,6 +282,29 @@ function mergeChangedFiles(
 
 /** Pure event reducer applied to incoming Rust `codex-event` payloads. */
 export function applyCodexEvent(event: CodexEvent): void {
+  if (event.type === 'assistantDelta') {
+    const tid = event.threadId ?? state.activeThreadId
+    if (!tid || !event.delta) return
+    if (deltaFlushTimer === null && pendingDeltas.size === 0) {
+      if (applyCodexDeltaBatch([{ threadId: tid, turnId: event.turnId, delta: event.delta }])) {
+        emit()
+      }
+      scheduleDeltaCooldown()
+      return
+    }
+    const key = `${tid}\0${event.turnId ?? ''}`
+    const prev = pendingDeltas.get(key)
+    if (prev) {
+      prev.delta += event.delta
+    } else {
+      pendingDeltas.set(key, { threadId: tid, turnId: event.turnId, delta: event.delta })
+    }
+    scheduleDeltaCooldown()
+    return
+  }
+
+  flushCodexDeltas(false)
+
   switch (event.type) {
     case 'connectionState': {
       setState({
@@ -256,20 +343,6 @@ export function applyCodexEvent(event: CodexEvent): void {
         turnsByThread: nextMap,
         activeTurnId: event.turnId || state.activeTurnId,
       })
-      return
-    }
-    case 'assistantDelta': {
-      const tid = event.threadId ?? state.activeThreadId
-      if (!tid) return
-      const { nextMap, list, idx } = ensureTargetTurn(state.turnsByThread, tid, event.turnId)
-      const cur = list[idx]
-      list[idx] = {
-        ...cur,
-        turnId: cur.turnId ?? event.turnId,
-        assistantText: cur.assistantText + event.delta,
-        status: cur.status === 'completed' ? 'completed' : 'streaming',
-      }
-      setState({ ...state, turnsByThread: nextMap })
       return
     }
     case 'toolActivity': {
@@ -635,6 +708,7 @@ export async function connectCodex(
 }
 
 export async function disconnectCodex(p: Platform = defaultPlatform): Promise<void> {
+  flushCodexDeltas(false)
   try {
     await p.codexDisconnect()
   } catch {
@@ -823,6 +897,7 @@ export async function sendCodexTurn(
       state.model || undefined,
       state.approvalPolicy,
     )
+    flushCodexDeltas(false)
     const turns = state.turnsByThread[threadId] ?? []
     let stillStreaming = false
     const patched = turns.map((entry) => {
@@ -842,6 +917,7 @@ export async function sendCodexTurn(
     return true
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
+    flushCodexDeltas(false)
     const turns = state.turnsByThread[threadId] ?? []
     const patched = turns.map((entry) =>
       entry.id === localId ? { ...entry, status: 'error' as const, error: msg } : entry,
@@ -866,6 +942,7 @@ export async function interruptCodexTurn(p: Platform = defaultPlatform): Promise
     setState({ ...state, error: err instanceof Error ? err.message : String(err) })
     return
   }
+  flushCodexDeltas(false)
   const turns = state.turnsByThread[threadId] ?? []
   const patched = turns.map((t) =>
     t.status === 'streaming' ? { ...t, status: 'interrupted' as const } : t,
@@ -907,6 +984,8 @@ export async function respondCodexApproval(
 }
 
 export function resetCodexStoreForTest(): void {
+  clearDeltaTimer()
+  pendingDeltas.clear()
   activeEventUnsub?.()
   activeEventUnsub = null
   activeEventPlatform = null

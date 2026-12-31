@@ -1402,6 +1402,30 @@ const en: typeof zh = {
     '{agent} is currently responding — kept context & prompt in composer for the next turn',
   'agent.handoff.sendFailed':
     'Could not dispatch to {agent} — preserved context & prompt in the composer',
+
+  // ---- Agent Reply Backflow & Workspace file:line Jump (Issue #341) ----
+  'agentBackflow.jumpToFile': 'Open and jump to {target}',
+  'agentBackflow.replaceSelection': 'Replace Selection',
+  'agentBackflow.replaceSelectionTip':
+    'Replace the active selection in the focused Markdown card (undoable with ⌘Z)',
+  'agentBackflow.insertAtCursor': 'Insert at Cursor',
+  'agentBackflow.insertAtCursorTip':
+    'Insert at the caret in the focused Markdown card (undoable with ⌘Z)',
+  'agentBackflow.newDocument': 'New Doc',
+  'agentBackflow.newDocumentTip': 'Create a new untitled Markdown document with this content',
+  'agentBackflow.copy': 'Copy',
+  'agentBackflow.copied': 'Copied',
+  'agentBackflow.disabledNoMarkdown': 'Focus a Markdown document on stage first',
+  'agentBackflow.disabledNoSelection': 'Select text in the focused Markdown document first',
+  'agentBackflow.toast.noWorkspace': 'Open a local workspace folder before jumping to files',
+  'agentBackflow.toast.unsafePath': 'Blocked unsafe or outside-workspace file reference',
+  'agentBackflow.toast.openFailed': 'Could not open workspace file “{path}”',
+  'agentBackflow.toast.noMarkdownCard': 'No Markdown document is focused on stage',
+  'agentBackflow.toast.noSelection': 'Select text in the focused Markdown card before replacing',
+  'agentBackflow.toast.replacedSelection': 'Replaced current selection (⌘Z to undo)',
+  'agentBackflow.toast.insertedAtCursor': 'Inserted at cursor (⌘Z to undo)',
+  'agentBackflow.toast.createdDoc': 'Created new Markdown document',
+  'agentBackflow.toast.copied': 'Copied to clipboard',
 }
 
 export default en

@@ -638,8 +638,7 @@ export class CardManager {
         await this.openDailyNote(dateKey)
       },
       openFileAtLine: async (path, line) => {
-        const opened = await this.open(path)
-        opened?.locate?.({ line, flash: true })
+        await this.openFileAtLine(path, line)
       },
       toggleTask: (task) =>
         toggleTaskSafely(task, {
@@ -665,6 +664,27 @@ export class CardManager {
     const card = await this.openKind('calendar', dateKey ? { initialDate: dateKey } : {})
     if (card && dateKey) {
       card.locate?.({ date: dateKey })
+    }
+    return card
+  }
+
+  /** Opens a granted local file and highlights/flashes the 1-based target line (Issue #341). */
+  async openFileAtLine(path: string, line: number): Promise<CardInstance | null> {
+    const normalized = normalizePath(path, this.deps.platform.os)
+    let granted = false
+    try {
+      granted = await this.deps.platform.isPathGranted(normalized)
+    } catch {
+      granted = false
+    }
+    if (!granted) {
+      this.deps.notify('error', t('error.linkUnauthorized', { path: normalized }))
+      return null
+    }
+    const card = await this.open(normalized)
+    if (card) {
+      const safeLine = Number.isFinite(line) && line >= 1 ? Math.floor(line) : 1
+      card.locate?.({ line: safeLine, flash: true })
     }
     return card
   }
