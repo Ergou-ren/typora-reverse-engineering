@@ -105,6 +105,20 @@ describe('sanitizeSettings', () => {
       'default',
     )
     expect(sanitizeSettings({ 'terminal.surfaceTone': 42 })['terminal.surfaceTone']).toBe('default')
+
+    // Default preferred AI Agent target whitelist (Issue #336)
+    expect(DEFAULT_SETTINGS['agent.defaultTarget']).toBe('lastActive')
+    for (const target of ['lastActive', 'antigravity', 'codex']) {
+      expect(sanitizeSettings({ 'agent.defaultTarget': target })['agent.defaultTarget']).toBe(
+        target,
+      )
+    }
+    expect(sanitizeSettings({ 'agent.defaultTarget': 'claude' })['agent.defaultTarget']).toBe(
+      'lastActive',
+    )
+    expect(sanitizeSettings({ 'agent.defaultTarget': 99 })['agent.defaultTarget']).toBe(
+      'lastActive',
+    )
   })
   it('drops wrong-typed values', () => {
     const out = sanitizeSettings({

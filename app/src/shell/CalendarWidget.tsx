@@ -1,6 +1,8 @@
 // Collapsible Monday-start Sidebar mini-calendar floating card (ADR 0017 §2.4,
-// Issues #180 & #272). Single-line 32px header adapts cleanly between expanded
-// (month + ‹ Today › ↗) and collapsed (Calendar + Today's Note pill + ↗).
+// Issues #180, #272 & #334). Single-line 32px header adapts cleanly between
+// expanded (month + ‹ Today ›) and collapsed (Calendar + Today's Note pill).
+// Expanded state keeps a quiet pure-paper Today's Note action bar at the bottom;
+// clicking a date selects it without opening the center calendar card.
 // Synchronizes live with `workspaceIndex` tasks and daily note files.
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { getLocale, onLocaleChange, t } from '../i18n'
@@ -14,11 +16,11 @@ import {
 import { collectDailyNotesMap, parseDateKey, todayDateKey } from '../modules/calendar/dailyNotes'
 import { useSettings } from '../settings/store'
 import {
-  ArrowUpRight,
   Calendar as CalendarIcon,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  FileText,
   Icon,
 } from '../ui/Icon'
 import type { CardManager } from './cardManager'
@@ -30,6 +32,14 @@ function formatMiniMonthLabel(year: number, month: number): string {
     year,
     month: getLocale() === 'en' ? englishMonthName(month) : month,
   })
+}
+
+function formatShortMonthDay(dateKey: string): string {
+  const parsed = parseDateKey(dateKey)
+  if (!parsed) return dateKey
+  const m = String(parsed.month).padStart(2, '0')
+  const d = String(parsed.day).padStart(2, '0')
+  return `${m}/${d}`
 }
 
 function buildCellTooltip(cell: CalendarCell): string {
@@ -132,6 +142,7 @@ export function CalendarWidget(props: { manager: CardManager; todayKeyOverride?:
             <button
               type="button"
               className="wb-widget-action"
+              data-action="calendar-open-today-note"
               title={t('calendar.openTodayNote')}
               onClick={() => void props.manager.openDailyNote(todayKey)}
             >
@@ -175,15 +186,6 @@ export function CalendarWidget(props: { manager: CardManager; todayKeyOverride?:
               </button>
             </div>
           )}
-          <button
-            type="button"
-            className="wb-widget-iconbtn"
-            title={t('calendar.openCard')}
-            aria-label={t('calendar.openCard')}
-            onClick={() => void props.manager.openCalendar(selectedKey)}
-          >
-            <Icon icon={ArrowUpRight} size={13} />
-          </button>
         </div>
       </div>
 
@@ -230,7 +232,6 @@ export function CalendarWidget(props: { manager: CardManager; todayKeyOverride?:
                       setViewMonth(cell.month)
                     }
                     setSelectedKey(cell.dateKey)
-                    void props.manager.openCalendar(cell.dateKey)
                   }}
                   onDoubleClick={() => {
                     void props.manager.openDailyNote(cell.dateKey)
@@ -252,6 +253,30 @@ export function CalendarWidget(props: { manager: CardManager; todayKeyOverride?:
                 </button>
               )
             })}
+          </div>
+
+          <div className="wb-minical-footer">
+            <button
+              type="button"
+              className="wb-minical-today-note-btn"
+              data-action="calendar-open-today-note"
+              title={t('calendar.openTodayNote')}
+              onClick={() => void props.manager.openDailyNote(todayKey)}
+            >
+              <Icon icon={FileText} size={12} />
+              <span>{t('calendar.openTodayNote')}</span>
+            </button>
+            {selectedKey !== todayKey && (
+              <button
+                type="button"
+                className="wb-minical-selected-note-btn"
+                data-action="calendar-open-selected-note"
+                title={selectedKey}
+                onClick={() => void props.manager.openDailyNote(selectedKey)}
+              >
+                {t('calendar.openSelectedNote', { date: formatShortMonthDay(selectedKey) })}
+              </button>
+            )}
           </div>
         </div>
       )}

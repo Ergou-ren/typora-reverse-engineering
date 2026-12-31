@@ -56,6 +56,8 @@ import {
   selectCodexThread,
   sendCodexTurn,
   setCodexApprovalPolicy,
+  setCodexComposerContexts,
+  setCodexComposerDraft,
   setCodexModel,
   subscribeCodex,
   type CodexApprovalEntry,
@@ -315,12 +317,14 @@ export function CodexPanel(props: {
   const ui = useSyncExternalStore(subscribeUi, getUi)
   const codex = useSyncExternalStore(subscribeCodex, getCodexState)
 
-  const [prompt, setPrompt] = useState('')
-  const [attachedFiles, setAttachedFiles] = useState<CodexContextFile[]>([])
+  const prompt = codex.composerDraft
+  const attachedFiles = codex.composerContexts
   const [threadMenuOpen, setThreadMenuOpen] = useState(false)
   const [selectedInstaller, setSelectedInstaller] = useState<CodexInstallMethod>('npm')
   const [copiedCmd, setCopiedCmd] = useState(false)
   const composingRef = useRef(false)
+  const composerInputRef = useRef<HTMLTextAreaElement>(null)
+  const lastFocusedSeqRef = useRef(0)
   const streamEndRef = useRef<HTMLDivElement>(null)
   const installLogEndRef = useRef<HTMLDivElement>(null)
   const threadPopoverRef = useRef<HTMLDivElement>(null)
@@ -349,6 +353,13 @@ export function CodexPanel(props: {
   useEffect(() => {
     installLogEndRef.current?.scrollIntoView?.({ block: 'end' })
   }, [codex.installLogs.length])
+
+  useEffect(() => {
+    if (codex.status === 'connected' && codex.composerFocusSeq > lastFocusedSeqRef.current) {
+      lastFocusedSeqRef.current = codex.composerFocusSeq
+      composerInputRef.current?.focus()
+    }
+  }, [codex.status, codex.composerFocusSeq])
 
   useEffect(() => {
     if (!threadMenuOpen) return
@@ -432,19 +443,19 @@ export function CodexPanel(props: {
       notifyWarning(t('codex.noActiveDocument'))
       return
     }
-    setAttachedFiles((prev) => {
-      const idx = prev.findIndex((item) => item.path === ctx.path)
-      if (idx >= 0) {
-        const next = [...prev]
-        next[idx] = ctx
-        return next
-      }
-      return [...prev, ctx]
-    })
+    const prev = codex.composerContexts
+    const idx = prev.findIndex((item) => item.path === ctx.path)
+    if (idx >= 0) {
+      const next = [...prev]
+      next[idx] = ctx
+      setCodexComposerContexts(next)
+    } else {
+      setCodexComposerContexts([...prev, ctx])
+    }
   }
 
   const handleRemoveContext = (index: number) => {
-    setAttachedFiles((prev) => prev.filter((_, i) => i !== index))
+    setCodexComposerContexts(codex.composerContexts.filter((_, i) => i !== index))
   }
 
   const handleSend = async () => {
@@ -452,13 +463,13 @@ export function CodexPanel(props: {
     if (!root || !prompt.trim() || isStreaming) return
     const textToSend = prompt
     const ctxToSend = attachedFiles
-    setPrompt('')
-    setAttachedFiles([])
+    setCodexComposerDraft('')
+    setCodexComposerContexts([])
     const ok = await sendCodexTurn(root, textToSend, ctxToSend, plat)
     if (!ok) {
       // Restore draft if sending failed before dispatch.
-      setPrompt(textToSend)
-      setAttachedFiles(ctxToSend)
+      setCodexComposerDraft(textToSend)
+      setCodexComposerContexts(ctxToSend)
     }
   }
 
@@ -830,12 +841,13 @@ export function CodexPanel(props: {
           </div>
 
           <textarea
+            ref={composerInputRef}
             className="wb-codex-input"
             data-testid="codex-composer-input"
             rows={2}
             value={prompt}
             placeholder={t('codex.placeholder')}
-            onChange={(e) => setPrompt(e.target.value)}
+            onChange={(e) => setCodexComposerDraft(e.target.value)}
             onCompositionStart={() => {
               composingRef.current = true
             }}

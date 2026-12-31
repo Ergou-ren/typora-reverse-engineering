@@ -13,6 +13,12 @@ export type EpubPaperTone = 'default' | 'ivory' | 'warm' | 'sage'
 export const EPUB_PAPER_TONES: readonly EpubPaperTone[] = ['default', 'ivory', 'warm', 'sage']
 export type TerminalSurfaceTone = 'default' | 'mist' | 'slate'
 export const TERMINAL_SURFACE_TONES: readonly TerminalSurfaceTone[] = ['default', 'mist', 'slate']
+export type AgentDefaultTarget = 'lastActive' | 'antigravity' | 'codex'
+export const AGENT_DEFAULT_TARGETS: readonly AgentDefaultTarget[] = [
+  'lastActive',
+  'antigravity',
+  'codex',
+]
 
 export interface Settings {
   language: 'system' | 'zh' | 'en'
@@ -33,6 +39,7 @@ export interface Settings {
   'dailyNotes.format': DailyNotesFormat
   'epub.paperTone': EpubPaperTone
   'terminal.surfaceTone': TerminalSurfaceTone
+  'agent.defaultTarget': AgentDefaultTarget
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -54,6 +61,7 @@ export const DEFAULT_SETTINGS: Settings = {
   'dailyNotes.format': 'YYYY-MM-DD',
   'epub.paperTone': 'default',
   'terminal.surfaceTone': 'default',
+  'agent.defaultTarget': 'lastActive',
 }
 
 /**
@@ -110,6 +118,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     'dailyNotes.format': ['YYYY-MM-DD', 'YYYY/MM/YYYY-MM-DD', 'YYYY/YYYY-MM-DD'],
     'epub.paperTone': ['default', 'ivory', 'warm', 'sage'],
     'terminal.surfaceTone': ['default', 'mist', 'slate'],
+    'agent.defaultTarget': ['lastActive', 'antigravity', 'codex'],
   }
   for (const [key, allowed] of Object.entries(enums)) {
     const v = r[key]

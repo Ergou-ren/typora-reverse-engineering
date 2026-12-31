@@ -17,6 +17,8 @@ import { gitCommands } from './modules/git/commands'
 import { refreshGitStatus } from './shell/gitStore'
 import { createAntigravitySession } from './shell/antigravityStore'
 import { codexCommands } from './shell/codexCommands'
+import { agentHandoffCommands } from './shell/agentHandoffCommands'
+import { EditorContextMenu } from './shell/EditorContextMenu'
 import { connectCodex, createCodexThread, disconnectCodex } from './shell/codexStore'
 import { startTasksStore } from './modules/tasks/taskStore'
 import { platform } from './platform'
@@ -401,6 +403,11 @@ const codexCmds = codexCommands({
   },
 })
 registerModule(codexCmds.commands, codexCmds.bindings)
+const agentHandoffCmds = agentHandoffCommands({
+  getManager: () => managerRef,
+  platform,
+})
+registerModule(agentHandoffCmds.commands, agentHandoffCmds.bindings)
 
 export default function App() {
   const [shell, setShell] = useState<{
@@ -870,6 +877,7 @@ export default function App() {
         onConnect={(target) => openNewSshConnection(target)}
         onSaved={(name) => notify('success', t('ssh.bookmarkSaved', { name }))}
       />
+      {shell && <EditorContextMenu manager={shell.manager} platform={platform} />}
       <ConfirmDialog />
     </div>
   )
