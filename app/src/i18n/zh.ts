@@ -1375,6 +1375,30 @@ const zh = {
     '{agent} 尚未连接，已保留上下文与提示词到输入框，连接后即可发送',
   'agent.handoff.deferredStreaming': '{agent} 正在回复中，已保留到输入框供下一轮发送',
   'agent.handoff.sendFailed': '发送至 {agent} 失败，已将上下文与提示词保留在输入框中',
+
+  // ---- Agent Reply Backflow & Workspace file:line Jump (Issue #341) ----
+  'agentBackflow.jumpToFile': '打开并定位到 {target}',
+  'agentBackflow.replaceSelection': '替换当前选区',
+  'agentBackflow.replaceSelectionTip':
+    '用此内容替换当前聚焦 Markdown 文档中的选中文本（支持 ⌘Z 撤销）',
+  'agentBackflow.insertAtCursor': '插入到光标处',
+  'agentBackflow.insertAtCursorTip':
+    '将此内容插入到当前聚焦 Markdown 文档的光标位置（支持 ⌘Z 撤销）',
+  'agentBackflow.newDocument': '新建文档',
+  'agentBackflow.newDocumentTip': '以此内容新建一篇未命名 Markdown 文档',
+  'agentBackflow.copy': '复制',
+  'agentBackflow.copied': '已复制',
+  'agentBackflow.disabledNoMarkdown': '请先在主舞台聚焦一篇 Markdown 文档',
+  'agentBackflow.disabledNoSelection': '请先在当前 Markdown 文档中选中要替换的文本',
+  'agentBackflow.toast.noWorkspace': '请先打开本地工作区文件夹后再跳转定位文件',
+  'agentBackflow.toast.unsafePath': '已拦截不安全或超出当前工作区范围的文件路径',
+  'agentBackflow.toast.openFailed': '无法打开工作区文件「{path}」',
+  'agentBackflow.toast.noMarkdownCard': '当前未聚焦 Markdown 文档，请先点击一篇 Markdown 卡片',
+  'agentBackflow.toast.noSelection': '当前 Markdown 文档未选中文本，无法执行替换选区',
+  'agentBackflow.toast.replacedSelection': '已替换当前选区（可按 ⌘Z 撤销）',
+  'agentBackflow.toast.insertedAtCursor': '已插入到光标处（可按 ⌘Z 撤销）',
+  'agentBackflow.toast.createdDoc': '已新建 Markdown 文档',
+  'agentBackflow.toast.copied': '已复制到剪贴板',
 }
 
 export default zh

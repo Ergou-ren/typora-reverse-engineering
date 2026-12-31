@@ -186,8 +186,14 @@ export function Sidebar(props: SidebarProps) {
   const isRight = side === 'right'
   const ui = useSyncExternalStore(subscribeUi, getUi)
   const git = useSyncExternalStore(subscribeGit, getGitState)
-  const agy = useSyncExternalStore(subscribeAntigravity, getAntigravityState)
-  const codex = useSyncExternalStore(subscribeCodex, getCodexState)
+  const agyPendingCount = useSyncExternalStore(
+    subscribeAntigravity,
+    () => getAntigravityState().pendingPermissions.length,
+  )
+  const codexPendingCount = useSyncExternalStore(
+    subscribeCodex,
+    () => getCodexState().pendingApprovalCount,
+  )
   const updater = useSyncExternalStore(subscribeUpdater, getUpdaterState)
   const [runningTerminals, setRunningTerminals] = useState(() =>
     countRunningTerminals(props.manager),
@@ -877,16 +883,16 @@ export function Sidebar(props: SidebarProps) {
             {panelId === 'codex' && (
               <>
                 <Icon icon={Sparkles} size={16} />
-                {codex.pendingApprovalCount > 0 && (
+                {codexPendingCount > 0 && (
                   <span
                     className="wb-railbadge-count wb-railbadge-amber"
                     data-testid="codex-rail-badge"
-                    data-count={codex.pendingApprovalCount}
+                    data-count={codexPendingCount}
                     aria-label={t('sidebar.codexApprovals', {
-                      count: codex.pendingApprovalCount,
+                      count: codexPendingCount,
                     })}
                   >
-                    {codex.pendingApprovalCount}
+                    {codexPendingCount}
                   </span>
                 )}
               </>
@@ -894,13 +900,13 @@ export function Sidebar(props: SidebarProps) {
             {panelId === 'antigravity' && (
               <>
                 <AntigravityBadgeIcon size={16} />
-                {agy.pendingPermissions.length > 0 && (
+                {agyPendingCount > 0 && (
                   <span
                     className="wb-railbadge-agy-amber"
                     data-testid="antigravity-rail-badge"
-                    data-count={agy.pendingPermissions.length}
+                    data-count={agyPendingCount}
                     aria-label={t('sidebar.antigravityPending', {
-                      count: agy.pendingPermissions.length,
+                      count: agyPendingCount,
                     })}
                   />
                 )}

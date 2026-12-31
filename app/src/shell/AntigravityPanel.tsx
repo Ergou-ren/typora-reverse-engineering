@@ -1,7 +1,7 @@
 // Antigravity CLI (`agy acp`) Sidebar Panel — Plan B Native Arch-A Badge +
 // Scheme 1 Swiss Editorial + Empty State C (ADR 0025, Issue #332).
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { t } from '../i18n'
 import { platform } from '../platform'
 import type { AntigravityFileRef, Platform } from '../platform/types'
@@ -43,6 +43,7 @@ import {
   type AntigravityToolCallItem,
 } from './antigravityStore'
 import { AntigravityMarkdown } from './antigravityMarkdown'
+import { useAgentBackflowHandlers } from './useAgentBackflow'
 import { getUi, notifyInfo, notifySuccess, notifyWarning, subscribeUi } from './uiStore'
 
 export interface AntigravityPanelProps {
@@ -354,9 +355,14 @@ export function AntigravityPanel({
     })
   }
 
-  const handleOpenExternalUrl = (url: string) => {
-    void plat.openExternalUrl(url).catch(() => {})
-  }
+  const handleOpenExternalUrl = useCallback(
+    (url: string) => {
+      void plat.openExternalUrl(url).catch(() => {})
+    },
+    [plat],
+  )
+
+  const backflowHandlers = useAgentBackflowHandlers(manager, root, plat)
 
   const statusDotClass = isConnected
     ? 'is-connected'
@@ -698,7 +704,9 @@ export function AntigravityPanel({
                   {msg.text && (
                     <AntigravityMarkdown
                       text={msg.text}
+                      streaming={Boolean(msg.streaming)}
                       onOpenExternalUrl={handleOpenExternalUrl}
+                      backflow={backflowHandlers}
                     />
                   )}
 

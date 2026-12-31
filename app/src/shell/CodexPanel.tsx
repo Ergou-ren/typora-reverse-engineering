@@ -3,6 +3,8 @@
 // or paper outline tokens across all 4 themes.
 
 import {
+  memo,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -38,6 +40,8 @@ import { isMarkdownCard } from './markdownGuard'
 import { getGitState } from './gitStore'
 import { getUi, notifyWarning, subscribeUi } from './uiStore'
 import { CodexMarkdown } from './codexMarkdown'
+import type { AgentBackflowHandlers } from './agentMarkdown'
+import { useAgentBackflowHandlers } from './useAgentBackflow'
 import {
   CODEX_APPROVAL_POLICIES,
   CODEX_INSTALL_COMMANDS,
@@ -193,9 +197,11 @@ function ApprovalCard(props: { approval: CodexApprovalEntry; platform: Platform 
   )
 }
 
-function TurnView(props: {
+const TurnView = memo(function TurnView(props: {
   turn: CodexTurnEntry
   onOpenChangedFile: (file: CodexChangedFile) => void
+  onOpenExternalUrl: (url: string) => void
+  backflow: AgentBackflowHandlers
   platform: Platform
 }) {
   const { turn } = props
@@ -256,7 +262,12 @@ function TurnView(props: {
 
       {turn.assistantText && (
         <div className="wb-codex-assistant-body" data-testid="codex-assistant-body">
-          <CodexMarkdown text={turn.assistantText} />
+          <CodexMarkdown
+            text={turn.assistantText}
+            streaming={turn.status === 'streaming'}
+            onOpenExternalUrl={props.onOpenExternalUrl}
+            backflow={props.backflow}
+          />
         </div>
       )}
 
@@ -299,7 +310,7 @@ function TurnView(props: {
       )}
     </div>
   )
-}
+})
 
 export function CodexPanel(props: {
   manager: CardManager
@@ -512,26 +523,38 @@ export function CodexPanel(props: {
     }
   }
 
-  const handleOpenChangedFile = (file: CodexChangedFile) => {
-    const root = ui.workspaceRoot
-    if (!root) return
-    const relPath = toWorkspaceRelPath(file.path, root)
-    const git = getGitState()
-    if (git.status?.isRepo && git.workspaceRoot === root) {
-      void props.manager.openKind('git-diff', {
-        path: null,
-        gitDiffTarget: {
-          workspaceRoot: root,
-          relPath,
-          staged: false,
-        },
-      })
-    } else {
-      const sep = root.endsWith('/') ? '' : '/'
-      const fullPath = file.path.startsWith('/') ? file.path : `${root}${sep}${relPath}`
-      void props.manager.open(fullPath)
-    }
-  }
+  const handleOpenChangedFile = useCallback(
+    (file: CodexChangedFile) => {
+      const root = ui.workspaceRoot
+      if (!root) return
+      const relPath = toWorkspaceRelPath(file.path, root)
+      const git = getGitState()
+      if (git.status?.isRepo && git.workspaceRoot === root) {
+        void props.manager.openKind('git-diff', {
+          path: null,
+          gitDiffTarget: {
+            workspaceRoot: root,
+            relPath,
+            staged: false,
+          },
+        })
+      } else {
+        const sep = root.endsWith('/') ? '' : '/'
+        const fullPath = file.path.startsWith('/') ? file.path : `${root}${sep}${relPath}`
+        void props.manager.open(fullPath)
+      }
+    },
+    [props.manager, ui.workspaceRoot],
+  )
+
+  const handleOpenExternalUrl = useCallback(
+    (url: string) => {
+      void plat.openExternalUrl(url).catch(() => {})
+    },
+    [plat],
+  )
+
+  const backflowHandlers = useAgentBackflowHandlers(props.manager, ui.workspaceRoot, plat)
 
   // Empty State C — matches Git Empty State C & Sessions Scheme 6 quiet action rows.
   if (codex.status !== 'connected') {
@@ -853,6 +876,8 @@ export function CodexPanel(props: {
               key={turn.id}
               turn={turn}
               onOpenChangedFile={handleOpenChangedFile}
+              onOpenExternalUrl={handleOpenExternalUrl}
+              backflow={backflowHandlers}
               platform={plat}
             />
           ))
