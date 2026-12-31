@@ -12893,6 +12893,7 @@ body.wb-shelf-dragging {
 }
 
 .wb-agent-topbar {
+  position: relative;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -12996,8 +12997,7 @@ body.wb-shelf-dragging {
   top: calc(100% + 5px);
   left: 0;
   z-index: 40;
-  width: 244px;
-  max-width: calc(100vw - 24px);
+  width: min(240px, calc(100vw - 24px));
   padding: var(--space-1-5);
   border: 1px solid var(--ftmenu-border);
   border-radius: var(--radius-card);
@@ -13168,7 +13168,6 @@ body.wb-shelf-dragging {
 }
 
 .wb-agent-session-wrap {
-  position: relative;
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -13223,10 +13222,9 @@ body.wb-shelf-dragging {
 
 .wb-agent-session-popover {
   position: absolute;
-  top: calc(100% + 5px);
-  left: 0;
-  right: 0;
-  min-width: 180px;
+  top: calc(100% + 4px);
+  left: var(--space-2);
+  right: var(--space-2);
   max-height: 240px;
   overflow-y: auto;
   z-index: 40;

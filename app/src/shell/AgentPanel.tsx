@@ -115,38 +115,12 @@ function moveMenuFocus(container: HTMLElement | null, e: ReactKeyboardEvent<HTML
   return false
 }
 
-export function AgentPanel({
-  controller,
-  manager,
-  onNewTerminal,
-  onOpenTerminalInDir,
-  plat = platform,
-}: AgentPanelProps) {
-  const ui = useSyncExternalStore(subscribeUi, getUi)
+function AgentTopbar({ activeEngine, plat }: { activeEngine: AgentEngineId; plat: Platform }) {
+  const root = useSyncExternalStore(subscribeUi, () => getUi().workspaceRoot)
   const agy = useSyncExternalStore(subscribeAntigravity, getAntigravityState)
   const codex = useSyncExternalStore(subscribeCodex, getCodexState)
 
-  const activeEngine: AgentEngineId = ui.activeAgentEngine
   const inactiveEngine: AgentEngineId = activeEngine === 'antigravity' ? 'codex' : 'antigravity'
-  const root = ui.workspaceRoot
-
-  // Strict lazy-mount + 100% background keep-alive:
-  // Only mount an engine pane once it has been activated at least once, and keep it mounted
-  // (hidden via CSS) after switching so streaming, drafts, approvals, and child processes persist.
-  const [mountedEngines, setMountedEngines] = useState<{
-    antigravity: boolean
-    codex: boolean
-  }>(() => ({
-    antigravity: activeEngine === 'antigravity',
-    codex: activeEngine === 'codex',
-  }))
-
-  useEffect(() => {
-    return subscribeUi(() => {
-      const next = getUi().activeAgentEngine
-      setMountedEngines((prev) => (prev[next] ? prev : { ...prev, [next]: true }))
-    })
-  }, [])
 
   const [engineMenuOpen, setEngineMenuOpen] = useState(false)
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false)
@@ -274,277 +248,309 @@ export function AgentPanel({
       })}`
     : 'codex app-server'
 
+  return (
+    <div className="wb-agent-topbar" data-testid="agent-topbar">
+      <div className="wb-agent-engine-wrap" ref={engineWrapRef}>
+        <button
+          ref={engineBtnRef}
+          type="button"
+          className={`wb-agent-engine-pill${engineMenuOpen ? ' is-open' : ''}`}
+          data-testid="agent-engine-pill"
+          aria-haspopup="menu"
+          aria-expanded={engineMenuOpen}
+          title={t('agent.panel.switchEngineTip')}
+          onClick={() => {
+            setSessionMenuOpen(false)
+            setEngineMenuOpen((v) => !v)
+          }}
+        >
+          <span className="wb-agent-engine-icon" aria-hidden="true">
+            {activeEngine === 'antigravity' ? (
+              <AntigravityBadgeIcon size={14} />
+            ) : (
+              <Icon icon={Sparkles} size={14} />
+            )}
+          </span>
+          <span className="wb-agent-engine-name">
+            {activeEngine === 'antigravity' ? 'Antigravity' : 'Codex'}
+          </span>
+          <span className={`wb-agent-status-dot is-${activeStatus}`} aria-hidden="true" />
+          <Icon icon={ChevronDown} size={11} className="wb-agent-chev" />
+          {inactivePendingCount > 0 && (
+            <span
+              className="wb-agent-inactive-amber-dot"
+              data-testid="agent-inactive-pending-dot"
+              data-count={inactivePendingCount}
+              title={t('agent.panel.inactivePendingTip', {
+                engine: inactiveEngine === 'antigravity' ? 'Antigravity' : 'Codex',
+                count: inactivePendingCount,
+              })}
+              aria-label={t('agent.panel.inactivePendingTip', {
+                engine: inactiveEngine === 'antigravity' ? 'Antigravity' : 'Codex',
+                count: inactivePendingCount,
+              })}
+            />
+          )}
+        </button>
+
+        {engineMenuOpen && (
+          <div
+            ref={engineMenuRef}
+            className="wb-agent-engine-popover"
+            role="menu"
+            aria-label={t('agent.panel.engineMenuLabel')}
+            data-testid="agent-engine-popover"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault()
+                e.stopPropagation()
+                setEngineMenuOpen(false)
+                engineBtnRef.current?.focus({ preventScroll: true })
+                return
+              }
+              moveMenuFocus(engineMenuRef.current, e)
+            }}
+          >
+            <div className="wb-agent-popover-heading">{t('agent.panel.chooseEngine')}</div>
+
+            <button
+              type="button"
+              role="menuitem"
+              className={`wb-agent-engine-row${activeEngine === 'antigravity' ? ' is-active' : ''}`}
+              data-testid="agent-engine-option-antigravity"
+              onClick={() => handleSelectEngine('antigravity')}
+            >
+              <span className="wb-agent-engine-row-icon" aria-hidden="true">
+                <AntigravityBadgeIcon size={15} />
+              </span>
+              <span className="wb-agent-engine-row-body">
+                <span className="wb-agent-engine-row-head">
+                  <span className="wb-agent-engine-row-title">Antigravity</span>
+                  <span className={`wb-agent-engine-row-status is-${agyStatus}`}>
+                    <span className={`wb-agent-status-dot is-${agyStatus}`} aria-hidden="true" />
+                    <span>{statusLabel(agyStatus)}</span>
+                  </span>
+                </span>
+                <span className="wb-agent-engine-row-sub">{agySubtitle}</span>
+              </span>
+              {agyPendingCount > 0 && (
+                <span
+                  className="wb-agent-pending-pill"
+                  data-testid="agent-engine-pending-antigravity"
+                >
+                  {t('agent.panel.pendingCount', { count: agyPendingCount })}
+                </span>
+              )}
+              {activeEngine === 'antigravity' && (
+                <Icon icon={Check} size={13} className="wb-agent-engine-check" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              className={`wb-agent-engine-row${activeEngine === 'codex' ? ' is-active' : ''}`}
+              data-testid="agent-engine-option-codex"
+              onClick={() => handleSelectEngine('codex')}
+            >
+              <span className="wb-agent-engine-row-icon" aria-hidden="true">
+                <Icon icon={Sparkles} size={15} />
+              </span>
+              <span className="wb-agent-engine-row-body">
+                <span className="wb-agent-engine-row-head">
+                  <span className="wb-agent-engine-row-title">Codex</span>
+                  <span className={`wb-agent-engine-row-status is-${codexStatus}`}>
+                    <span className={`wb-agent-status-dot is-${codexStatus}`} aria-hidden="true" />
+                    <span>{statusLabel(codexStatus)}</span>
+                  </span>
+                </span>
+                <span className="wb-agent-engine-row-sub">{codexSubtitle}</span>
+              </span>
+              {codexPendingCount > 0 && (
+                <span className="wb-agent-pending-pill" data-testid="agent-engine-pending-codex">
+                  {t('agent.panel.pendingCount', { count: codexPendingCount })}
+                </span>
+              )}
+              {activeEngine === 'codex' && (
+                <Icon icon={Check} size={13} className="wb-agent-engine-check" />
+              )}
+            </button>
+
+            {(activeConnected || (Boolean(root) && activeStatus !== 'connecting')) && (
+              <div className="wb-agent-popover-footer">
+                {activeConnected ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="wb-agent-popover-action"
+                    data-testid="agent-disconnect-btn"
+                    onClick={() => void handleDisconnectActive()}
+                  >
+                    <Icon icon={X} size={12} />
+                    <span>
+                      {activeEngine === 'antigravity'
+                        ? t('antigravity.disconnect')
+                        : t('codex.disconnect')}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="wb-agent-popover-action"
+                    data-testid="agent-reconnect-btn"
+                    onClick={() => void handleReconnectActive()}
+                  >
+                    <Icon icon={RotateCw} size={12} />
+                    <span>{t('agent.panel.connectActive')}</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="wb-agent-session-wrap" ref={sessionWrapRef}>
+        <button
+          ref={sessionBtnRef}
+          type="button"
+          className={`wb-agent-session-pill${sessionMenuOpen ? ' is-open' : ''}`}
+          data-testid="agent-session-selector"
+          aria-haspopup="menu"
+          aria-expanded={sessionMenuOpen}
+          disabled={!canPickSession}
+          title={activeSessionTitle}
+          onClick={() => {
+            if (!canPickSession) return
+            setEngineMenuOpen(false)
+            setSessionMenuOpen((v) => !v)
+          }}
+        >
+          <span className="wb-agent-session-label">{activeSessionTitle}</span>
+          {canPickSession && <Icon icon={ChevronDown} size={11} className="wb-agent-chev" />}
+        </button>
+
+        {sessionMenuOpen && canPickSession && (
+          <div
+            ref={sessionMenuRef}
+            className="wb-agent-session-popover"
+            role="menu"
+            aria-label={t('agent.panel.sessionMenuLabel')}
+            data-testid="agent-session-popover"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault()
+                e.stopPropagation()
+                setSessionMenuOpen(false)
+                sessionBtnRef.current?.focus({ preventScroll: true })
+                return
+              }
+              moveMenuFocus(sessionMenuRef.current, e)
+            }}
+          >
+            {activeEngine === 'antigravity' ? (
+              agy.sessions.length === 0 ? (
+                <div className="wb-agent-session-empty">{t('agent.panel.noSessions')}</div>
+              ) : (
+                agy.sessions.map((session) => (
+                  <button
+                    key={session.sessionId}
+                    type="button"
+                    role="menuitem"
+                    className={`wb-agent-session-option${
+                      session.sessionId === agy.activeSessionId ? ' is-active' : ''
+                    }`}
+                    onClick={() => {
+                      selectAntigravitySession(session.sessionId)
+                      setSessionMenuOpen(false)
+                    }}
+                  >
+                    <span className="wb-agent-session-option-title">{session.title}</span>
+                    {session.sessionId === agy.activeSessionId && <Icon icon={Check} size={12} />}
+                  </button>
+                ))
+              )
+            ) : codex.threads.length === 0 ? (
+              <div className="wb-agent-session-empty">{t('codex.noThreads')}</div>
+            ) : (
+              codex.threads.map((thread) => (
+                <button
+                  key={thread.id}
+                  type="button"
+                  role="menuitem"
+                  className={`wb-agent-session-option${
+                    thread.id === codex.activeThreadId ? ' is-active' : ''
+                  }`}
+                  onClick={() => {
+                    selectCodexThread(thread.id)
+                    setSessionMenuOpen(false)
+                  }}
+                >
+                  <span className="wb-agent-session-option-title">{thread.title}</span>
+                  {thread.id === codex.activeThreadId && <Icon icon={Check} size={12} />}
+                </button>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+
+      <button
+        type="button"
+        className="wb-agent-new-btn"
+        data-testid="agent-new-session-btn"
+        title={activeEngine === 'antigravity' ? t('antigravity.newSession') : t('codex.newThread')}
+        aria-label={
+          activeEngine === 'antigravity' ? t('antigravity.newSession') : t('codex.newThread')
+        }
+        disabled={!canCreateNew}
+        onClick={() => void handleNewSession()}
+      >
+        <Icon icon={Plus} size={14} />
+      </button>
+    </div>
+  )
+}
+
+export function AgentPanel({
+  controller,
+  manager,
+  onNewTerminal,
+  onOpenTerminalInDir,
+  plat = platform,
+}: AgentPanelProps) {
+  // Subscribe ONLY to activeAgentEngine so streaming updates in either engine never
+  // re-render AgentPanel or the hidden sibling engine pane (Issue #352).
+  const activeEngine: AgentEngineId = useSyncExternalStore(
+    subscribeUi,
+    () => getUi().activeAgentEngine,
+  )
+
+  // Strict lazy-mount + 100% background keep-alive:
+  // Only mount an engine pane once it has been activated at least once, and keep it mounted
+  // (hidden via CSS) after switching so streaming, drafts, approvals, and child processes persist.
+  const [mountedEngines, setMountedEngines] = useState<{
+    antigravity: boolean
+    codex: boolean
+  }>(() => ({
+    antigravity: activeEngine === 'antigravity',
+    codex: activeEngine === 'codex',
+  }))
+
+  useEffect(() => {
+    return subscribeUi(() => {
+      const next = getUi().activeAgentEngine
+      setMountedEngines((prev) => (prev[next] ? prev : { ...prev, [next]: true }))
+    })
+  }, [])
+
   const mountAntigravity = mountedEngines.antigravity || activeEngine === 'antigravity'
   const mountCodex = mountedEngines.codex || activeEngine === 'codex'
 
   return (
     <div className="wb-agent-panel" data-testid="agent-panel" data-active-engine={activeEngine}>
-      <div className="wb-agent-topbar" data-testid="agent-topbar">
-        <div className="wb-agent-engine-wrap" ref={engineWrapRef}>
-          <button
-            ref={engineBtnRef}
-            type="button"
-            className={`wb-agent-engine-pill${engineMenuOpen ? ' is-open' : ''}`}
-            data-testid="agent-engine-pill"
-            aria-haspopup="menu"
-            aria-expanded={engineMenuOpen}
-            title={t('agent.panel.switchEngineTip')}
-            onClick={() => {
-              setSessionMenuOpen(false)
-              setEngineMenuOpen((v) => !v)
-            }}
-          >
-            <span className="wb-agent-engine-icon" aria-hidden="true">
-              {activeEngine === 'antigravity' ? (
-                <AntigravityBadgeIcon size={14} />
-              ) : (
-                <Icon icon={Sparkles} size={14} />
-              )}
-            </span>
-            <span className="wb-agent-engine-name">
-              {activeEngine === 'antigravity' ? 'Antigravity' : 'Codex'}
-            </span>
-            <span className={`wb-agent-status-dot is-${activeStatus}`} aria-hidden="true" />
-            <Icon icon={ChevronDown} size={11} className="wb-agent-chev" />
-            {inactivePendingCount > 0 && (
-              <span
-                className="wb-agent-inactive-amber-dot"
-                data-testid="agent-inactive-pending-dot"
-                data-count={inactivePendingCount}
-                title={t('agent.panel.inactivePendingTip', {
-                  engine: inactiveEngine === 'antigravity' ? 'Antigravity' : 'Codex',
-                  count: inactivePendingCount,
-                })}
-                aria-label={t('agent.panel.inactivePendingTip', {
-                  engine: inactiveEngine === 'antigravity' ? 'Antigravity' : 'Codex',
-                  count: inactivePendingCount,
-                })}
-              />
-            )}
-          </button>
-
-          {engineMenuOpen && (
-            <div
-              ref={engineMenuRef}
-              className="wb-agent-engine-popover"
-              role="menu"
-              aria-label={t('agent.panel.engineMenuLabel')}
-              data-testid="agent-engine-popover"
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  setEngineMenuOpen(false)
-                  engineBtnRef.current?.focus({ preventScroll: true })
-                  return
-                }
-                moveMenuFocus(engineMenuRef.current, e)
-              }}
-            >
-              <div className="wb-agent-popover-heading">{t('agent.panel.chooseEngine')}</div>
-
-              <button
-                type="button"
-                role="menuitem"
-                className={`wb-agent-engine-row${activeEngine === 'antigravity' ? ' is-active' : ''}`}
-                data-testid="agent-engine-option-antigravity"
-                onClick={() => handleSelectEngine('antigravity')}
-              >
-                <span className="wb-agent-engine-row-icon" aria-hidden="true">
-                  <AntigravityBadgeIcon size={15} />
-                </span>
-                <span className="wb-agent-engine-row-body">
-                  <span className="wb-agent-engine-row-head">
-                    <span className="wb-agent-engine-row-title">Antigravity</span>
-                    <span className={`wb-agent-engine-row-status is-${agyStatus}`}>
-                      <span className={`wb-agent-status-dot is-${agyStatus}`} aria-hidden="true" />
-                      <span>{statusLabel(agyStatus)}</span>
-                    </span>
-                  </span>
-                  <span className="wb-agent-engine-row-sub">{agySubtitle}</span>
-                </span>
-                {agyPendingCount > 0 && (
-                  <span
-                    className="wb-agent-pending-pill"
-                    data-testid="agent-engine-pending-antigravity"
-                  >
-                    {t('agent.panel.pendingCount', { count: agyPendingCount })}
-                  </span>
-                )}
-                {activeEngine === 'antigravity' && (
-                  <Icon icon={Check} size={13} className="wb-agent-engine-check" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                className={`wb-agent-engine-row${activeEngine === 'codex' ? ' is-active' : ''}`}
-                data-testid="agent-engine-option-codex"
-                onClick={() => handleSelectEngine('codex')}
-              >
-                <span className="wb-agent-engine-row-icon" aria-hidden="true">
-                  <Icon icon={Sparkles} size={15} />
-                </span>
-                <span className="wb-agent-engine-row-body">
-                  <span className="wb-agent-engine-row-head">
-                    <span className="wb-agent-engine-row-title">Codex</span>
-                    <span className={`wb-agent-engine-row-status is-${codexStatus}`}>
-                      <span
-                        className={`wb-agent-status-dot is-${codexStatus}`}
-                        aria-hidden="true"
-                      />
-                      <span>{statusLabel(codexStatus)}</span>
-                    </span>
-                  </span>
-                  <span className="wb-agent-engine-row-sub">{codexSubtitle}</span>
-                </span>
-                {codexPendingCount > 0 && (
-                  <span className="wb-agent-pending-pill" data-testid="agent-engine-pending-codex">
-                    {t('agent.panel.pendingCount', { count: codexPendingCount })}
-                  </span>
-                )}
-                {activeEngine === 'codex' && (
-                  <Icon icon={Check} size={13} className="wb-agent-engine-check" />
-                )}
-              </button>
-
-              {(activeConnected || (Boolean(root) && activeStatus !== 'connecting')) && (
-                <div className="wb-agent-popover-footer">
-                  {activeConnected ? (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="wb-agent-popover-action"
-                      data-testid="agent-disconnect-btn"
-                      onClick={() => void handleDisconnectActive()}
-                    >
-                      <Icon icon={X} size={12} />
-                      <span>
-                        {activeEngine === 'antigravity'
-                          ? t('antigravity.disconnect')
-                          : t('codex.disconnect')}
-                      </span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="wb-agent-popover-action"
-                      data-testid="agent-reconnect-btn"
-                      onClick={() => void handleReconnectActive()}
-                    >
-                      <Icon icon={RotateCw} size={12} />
-                      <span>{t('agent.panel.connectActive')}</span>
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="wb-agent-session-wrap" ref={sessionWrapRef}>
-          <button
-            ref={sessionBtnRef}
-            type="button"
-            className={`wb-agent-session-pill${sessionMenuOpen ? ' is-open' : ''}`}
-            data-testid="agent-session-selector"
-            aria-haspopup="menu"
-            aria-expanded={sessionMenuOpen}
-            disabled={!canPickSession}
-            title={activeSessionTitle}
-            onClick={() => {
-              if (!canPickSession) return
-              setEngineMenuOpen(false)
-              setSessionMenuOpen((v) => !v)
-            }}
-          >
-            <span className="wb-agent-session-label">{activeSessionTitle}</span>
-            {canPickSession && <Icon icon={ChevronDown} size={11} className="wb-agent-chev" />}
-          </button>
-
-          {sessionMenuOpen && canPickSession && (
-            <div
-              ref={sessionMenuRef}
-              className="wb-agent-session-popover"
-              role="menu"
-              aria-label={t('agent.panel.sessionMenuLabel')}
-              data-testid="agent-session-popover"
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  setSessionMenuOpen(false)
-                  sessionBtnRef.current?.focus({ preventScroll: true })
-                  return
-                }
-                moveMenuFocus(sessionMenuRef.current, e)
-              }}
-            >
-              {activeEngine === 'antigravity' ? (
-                agy.sessions.length === 0 ? (
-                  <div className="wb-agent-session-empty">{t('agent.panel.noSessions')}</div>
-                ) : (
-                  agy.sessions.map((session) => (
-                    <button
-                      key={session.sessionId}
-                      type="button"
-                      role="menuitem"
-                      className={`wb-agent-session-option${
-                        session.sessionId === agy.activeSessionId ? ' is-active' : ''
-                      }`}
-                      onClick={() => {
-                        selectAntigravitySession(session.sessionId)
-                        setSessionMenuOpen(false)
-                      }}
-                    >
-                      <span className="wb-agent-session-option-title">{session.title}</span>
-                      {session.sessionId === agy.activeSessionId && <Icon icon={Check} size={12} />}
-                    </button>
-                  ))
-                )
-              ) : codex.threads.length === 0 ? (
-                <div className="wb-agent-session-empty">{t('codex.noThreads')}</div>
-              ) : (
-                codex.threads.map((thread) => (
-                  <button
-                    key={thread.id}
-                    type="button"
-                    role="menuitem"
-                    className={`wb-agent-session-option${
-                      thread.id === codex.activeThreadId ? ' is-active' : ''
-                    }`}
-                    onClick={() => {
-                      selectCodexThread(thread.id)
-                      setSessionMenuOpen(false)
-                    }}
-                  >
-                    <span className="wb-agent-session-option-title">{thread.title}</span>
-                    {thread.id === codex.activeThreadId && <Icon icon={Check} size={12} />}
-                  </button>
-                ))
-              )}
-            </div>
-          )}
-        </div>
-
-        <button
-          type="button"
-          className="wb-agent-new-btn"
-          data-testid="agent-new-session-btn"
-          title={
-            activeEngine === 'antigravity' ? t('antigravity.newSession') : t('codex.newThread')
-          }
-          aria-label={
-            activeEngine === 'antigravity' ? t('antigravity.newSession') : t('codex.newThread')
-          }
-          disabled={!canCreateNew}
-          onClick={() => void handleNewSession()}
-        >
-          <Icon icon={Plus} size={14} />
-        </button>
-      </div>
+      <AgentTopbar activeEngine={activeEngine} plat={plat} />
 
       <div className="wb-agent-body">
         {mountAntigravity && (

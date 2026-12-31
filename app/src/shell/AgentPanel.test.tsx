@@ -4,6 +4,8 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import stylesCss from '../styles.css?raw'
+import agentPanelSource from './AgentPanel.tsx?raw'
 import { installDispatcher } from '../commands/dispatcher'
 import type { AntigravityEvent, CodexEvent, Platform } from '../platform/types'
 import { browserPlatform } from '../platform/browser'
@@ -419,5 +421,28 @@ describe('Unified AgentPanel (Issue #352)', () => {
     expect(mergedBadge).not.toBeNull()
     expect(mergedBadge?.getAttribute('data-count')).toBe('3')
     expect(mergedBadge?.textContent).toBe('3')
+  })
+
+  it('positions popovers within narrow 256px/260px sidebar bounds and isolates AgentPanel from engine streaming re-renders', () => {
+    const topbarBlock = stylesCss.match(/\.wb-agent-topbar\s*\{[^}]*\}/)?.[0] ?? ''
+    const enginePopoverBlock = stylesCss.match(/\.wb-agent-engine-popover\s*\{[^}]*\}/)?.[0] ?? ''
+    const sessionWrapBlock = stylesCss.match(/\.wb-agent-session-wrap\s*\{[^}]*\}/)?.[0] ?? ''
+    const sessionPopoverBlock = stylesCss.match(/\.wb-agent-session-popover\s*\{[^}]*\}/)?.[0] ?? ''
+
+    // Session popover anchors to .wb-agent-topbar (not .wb-agent-session-wrap) with symmetric inset so 256px drawers never clip it
+    expect(topbarBlock).toContain('position: relative')
+    expect(sessionWrapBlock).not.toContain('position: relative')
+    expect(sessionPopoverBlock).toContain('left: var(--space-2)')
+    expect(sessionPopoverBlock).toContain('right: var(--space-2)')
+    expect(sessionPopoverBlock).not.toContain('min-width:')
+    expect(enginePopoverBlock).toContain('width: min(240px, calc(100vw - 24px))')
+
+    // Outer AgentPanel must not subscribe to antigravityStore or codexStore (isolated in AgentTopbar)
+    const outerPanelBody = agentPanelSource.slice(
+      agentPanelSource.indexOf('export function AgentPanel('),
+    )
+    expect(outerPanelBody).not.toContain('subscribeAntigravity')
+    expect(outerPanelBody).not.toContain('subscribeCodex')
+    expect(outerPanelBody).toContain('<AgentTopbar')
   })
 })
