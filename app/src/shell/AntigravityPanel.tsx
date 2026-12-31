@@ -55,6 +55,10 @@ export interface AntigravityPanelProps {
   onNewTerminal?: () => void
   onOpenTerminalInDir?: (dir: string) => void
   plat?: Platform
+  /** When embedded inside unified AgentPanel, hides the standalone header bar (Issue #352). */
+  embedded?: boolean
+  /** Whether this engine pane is currently active inside AgentPanel (strict lazy connect). */
+  active?: boolean
 }
 
 function toWorkspaceRelPath(absPath: string, workspaceRoot: string): string | null {
@@ -126,6 +130,8 @@ export function AntigravityPanel({
   onNewTerminal,
   onOpenTerminalInDir,
   plat = platform,
+  embedded = false,
+  active = true,
 }: AntigravityPanelProps) {
   const ui = useSyncExternalStore(subscribeUi, getUi)
   const agy = useSyncExternalStore(subscribeAntigravity, getAntigravityState)
@@ -163,9 +169,9 @@ export function AntigravityPanel({
     }
   }, [needsWorkspaceSync, root, plat])
 
-  // Auto-probe & auto-connect once per workspace root when mounted and eligible (Issue #347).
+  // Auto-probe & auto-connect once per workspace root when mounted and active (Issues #347 & #352).
   useEffect(() => {
-    if (needsWorkspaceSync) return
+    if (!active || needsWorkspaceSync) return
     if (root) {
       if (
         agy.connectionStatus !== 'connected' &&
@@ -184,6 +190,7 @@ export function AntigravityPanel({
       void probeAntigravity(plat)
     }
   }, [
+    active,
     needsWorkspaceSync,
     root,
     agy.connectionStatus,
@@ -396,88 +403,90 @@ export function AntigravityPanel({
   return (
     <div className="wb-agy-panel" data-testid="antigravity-panel">
       {/* Top Bar: Status Dot + Session Dropdown + agy · ACP Tag + New Session */}
-      <div className="wb-agy-header">
-        <div className="wb-agy-session-wrap" ref={sessionPopoverRef}>
-          <button
-            type="button"
-            className="wb-agy-session-pill"
-            data-testid="agy-session-selector"
-            disabled={!isConnected || agy.sessions.length === 0}
-            aria-expanded={sessionMenuOpen}
-            onClick={() => setSessionMenuOpen((prev) => !prev)}
-            title={activeSession?.title ?? t('antigravity.title')}
-          >
-            <span className={`wb-agy-status-dot ${statusDotClass}`} aria-hidden="true" />
-            <span className="wb-agy-session-label">
-              {activeSession?.title ?? t('antigravity.title')}
-            </span>
-            {isConnected && agy.sessions.length > 0 && (
-              <Icon icon={ChevronDown} size={12} className="wb-agy-session-chev" />
+      {!embedded && (
+        <div className="wb-agy-header">
+          <div className="wb-agy-session-wrap" ref={sessionPopoverRef}>
+            <button
+              type="button"
+              className="wb-agy-session-pill"
+              data-testid="agy-session-selector"
+              disabled={!isConnected || agy.sessions.length === 0}
+              aria-expanded={sessionMenuOpen}
+              onClick={() => setSessionMenuOpen((prev) => !prev)}
+              title={activeSession?.title ?? t('antigravity.title')}
+            >
+              <span className={`wb-agy-status-dot ${statusDotClass}`} aria-hidden="true" />
+              <span className="wb-agy-session-label">
+                {activeSession?.title ?? t('antigravity.title')}
+              </span>
+              {isConnected && agy.sessions.length > 0 && (
+                <Icon icon={ChevronDown} size={12} className="wb-agy-session-chev" />
+              )}
+            </button>
+            {sessionMenuOpen && isConnected && (
+              <div className="wb-agy-session-menu" role="menu" data-testid="agy-session-menu">
+                {agy.sessions.map((sess) => {
+                  const isCurrent = sess.sessionId === agy.activeSessionId
+                  return (
+                    <button
+                      key={sess.sessionId}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={isCurrent}
+                      className={`wb-agy-session-item${isCurrent ? ' is-active' : ''}`}
+                      onClick={() => {
+                        selectAntigravitySession(sess.sessionId)
+                        setSessionMenuOpen(false)
+                      }}
+                    >
+                      <span className="wb-agy-session-item-title">{sess.title}</span>
+                      {isCurrent && <Icon icon={Check} size={12} />}
+                    </button>
+                  )
+                })}
+              </div>
             )}
-          </button>
-          {sessionMenuOpen && isConnected && (
-            <div className="wb-agy-session-menu" role="menu" data-testid="agy-session-menu">
-              {agy.sessions.map((sess) => {
-                const isCurrent = sess.sessionId === agy.activeSessionId
-                return (
-                  <button
-                    key={sess.sessionId}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={isCurrent}
-                    className={`wb-agy-session-item${isCurrent ? ' is-active' : ''}`}
-                    onClick={() => {
-                      selectAntigravitySession(sess.sessionId)
-                      setSessionMenuOpen(false)
-                    }}
-                  >
-                    <span className="wb-agy-session-item-title">{sess.title}</span>
-                    {isCurrent && <Icon icon={Check} size={12} />}
-                  </button>
-                )
-              })}
-            </div>
-          )}
-        </div>
+          </div>
 
-        <div className="wb-agy-header-right">
-          <span
-            className="wb-agy-acp-tag"
-            title={
-              agy.agentVersion
-                ? `${agy.agentName ?? 'agy'} ${agy.agentVersion}`
-                : (agy.probe?.version ?? 'agy acp')
-            }
-          >
-            agy · ACP
-          </span>
-          {isConnected && root && (
-            <button
-              type="button"
-              className="wb-agy-icon-btn"
-              data-testid="agy-new-session-btn"
-              title={t('antigravity.newSession')}
-              aria-label={t('antigravity.newSession')}
-              disabled={agy.busyAction === 'sessionNew'}
-              onClick={() => void createAntigravitySession(root, plat)}
+          <div className="wb-agy-header-right">
+            <span
+              className="wb-agy-acp-tag"
+              title={
+                agy.agentVersion
+                  ? `${agy.agentName ?? 'agy'} ${agy.agentVersion}`
+                  : (agy.probe?.version ?? 'agy acp')
+              }
             >
-              <Icon icon={Plus} size={14} />
-            </button>
-          )}
-          {isConnected && (
-            <button
-              type="button"
-              className="wb-agy-icon-btn"
-              data-testid="agy-disconnect-btn"
-              title={t('antigravity.disconnect')}
-              aria-label={t('antigravity.disconnect')}
-              onClick={() => void disconnectAntigravity(plat)}
-            >
-              <Icon icon={X} size={13} />
-            </button>
-          )}
+              agy · ACP
+            </span>
+            {isConnected && root && (
+              <button
+                type="button"
+                className="wb-agy-icon-btn"
+                data-testid="agy-new-session-btn"
+                title={t('antigravity.newSession')}
+                aria-label={t('antigravity.newSession')}
+                disabled={agy.busyAction === 'sessionNew'}
+                onClick={() => void createAntigravitySession(root, plat)}
+              >
+                <Icon icon={Plus} size={14} />
+              </button>
+            )}
+            {isConnected && (
+              <button
+                type="button"
+                className="wb-agy-icon-btn"
+                data-testid="agy-disconnect-btn"
+                title={t('antigravity.disconnect')}
+                aria-label={t('antigravity.disconnect')}
+                onClick={() => void disconnectAntigravity(plat)}
+              >
+                <Icon icon={X} size={13} />
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Body: Cold-Start Empty State C OR Connected Chat Stream */}
       {!root ? (

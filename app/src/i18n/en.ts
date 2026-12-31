@@ -1313,6 +1313,25 @@ const en: typeof zh = {
   'git.toast.copiedFullSha': 'Full SHA copied',
   'git.toast.copiedCommitMessage': 'Commit message copied',
 
+  // ---- Unified Agent Sidebar Entry (Issue #352) ----
+  'sidebar.agent': 'Agent',
+  'sidebar.agentPending': '{count} pending Agent approval(s)',
+  'cmd.agent.togglePanel': 'Toggle Agent Panel',
+  'cmd.agent.switchEngine': 'Agent: Switch Engine (Antigravity / Codex)',
+  'agent.panel.chooseEngine': 'Switch Agent Engine',
+  'agent.panel.switchEngineTip': 'Switch Agent Engine (Antigravity / Codex)',
+  'agent.panel.engineMenuLabel': 'Agent engine selector',
+  'agent.panel.sessionMenuLabel': 'Session selector',
+  'agent.panel.statusConnected': 'Connected',
+  'agent.panel.statusConnecting': 'Connecting…',
+  'agent.panel.statusDisconnected': 'Disconnected',
+  'agent.panel.statusError': 'Error',
+  'agent.panel.sessionCount': '{count} session(s)',
+  'agent.panel.pendingCount': '{count} pending',
+  'agent.panel.inactivePendingTip': '{engine} has {count} pending approval(s)',
+  'agent.panel.connectActive': 'Connect Active Engine',
+  'agent.panel.noSessions': 'No sessions yet',
+
   // ---- Antigravity CLI Panel Phase 1 (ADR 0025, Issue #332) ----
   'sidebar.antigravity': 'Antigravity CLI',
   'sidebar.antigravityPending': '{count} pending Antigravity approval(s)',

@@ -341,8 +341,14 @@ export function CodexPanel(props: {
   manager: CardManager
   onNewTerminal?: () => void
   platform?: Platform
+  /** When embedded inside unified AgentPanel, hides the standalone header bar (Issue #352). */
+  embedded?: boolean
+  /** Whether this engine pane is currently active inside AgentPanel (strict lazy connect). */
+  active?: boolean
 }) {
   const plat = props.platform ?? platform
+  const embedded = props.embedded ?? false
+  const active = props.active ?? true
   const ui = useSyncExternalStore(subscribeUi, getUi)
   const codex = useSyncExternalStore(subscribeCodex, getCodexState)
   const isGitRepo = useSyncExternalStore(subscribeGit, () => Boolean(getGitState().status?.isRepo))
@@ -383,8 +389,8 @@ export function CodexPanel(props: {
   }, [needsWorkspaceSync, root, plat])
 
   useEffect(() => {
-    // Auto-probe & auto-connect once per workspace root when mounted and eligible (Issue #347).
-    if (needsWorkspaceSync) return
+    // Auto-probe & auto-connect once per workspace root when mounted and active (Issues #347 & #352).
+    if (!active || needsWorkspaceSync) return
     if (root) {
       if (
         codex.status !== 'connected' &&
@@ -403,6 +409,7 @@ export function CodexPanel(props: {
       void probeCodex(plat)
     }
   }, [
+    active,
     needsWorkspaceSync,
     root,
     codex.status,
@@ -601,10 +608,12 @@ export function CodexPanel(props: {
 
     return (
       <div className="wb-codex-panel wb-codex-empty-wrap" data-testid="codex-panel-empty">
-        <div className="wb-codex-empty-header">
-          <span className="wb-codex-empty-brand">Codex</span>
-          <span className="wb-codex-empty-tag">App Server</span>
-        </div>
+        {!embedded && (
+          <div className="wb-codex-empty-header">
+            <span className="wb-codex-empty-brand">Codex</span>
+            <span className="wb-codex-empty-tag">App Server</span>
+          </div>
+        )}
         <div className="wb-codex-empty-body">
           <div className="wb-codex-empty-title">
             {isAutoConnecting
@@ -826,73 +835,75 @@ export function CodexPanel(props: {
 
   return (
     <div className="wb-codex-panel" data-testid="codex-panel-connected">
-      <div className="wb-codex-topbar">
-        <div className="wb-codex-thread-picker" ref={threadPopoverRef}>
-          <button
-            type="button"
-            className="wb-codex-thread-pill"
-            data-testid="codex-thread-pill"
-            aria-expanded={threadMenuOpen}
-            onClick={() => setThreadMenuOpen((v) => !v)}
-          >
-            <span
-              className={`wb-codex-status-dot${isStreaming ? ' is-streaming' : ''}`}
-              aria-hidden="true"
-            />
-            <span className="wb-codex-thread-pill-label">
-              {activeThread?.title ?? t('codex.newThreadTitle')}
-            </span>
-            <Icon icon={ChevronDown} size={12} />
-          </button>
-          {threadMenuOpen && (
-            <div className="wb-codex-thread-popover" role="menu">
-              {codex.threads.length === 0 ? (
-                <div className="wb-codex-thread-empty">{t('codex.noThreads')}</div>
-              ) : (
-                codex.threads.map((thread) => (
-                  <button
-                    key={thread.id}
-                    type="button"
-                    role="menuitem"
-                    className={`wb-codex-thread-option${
-                      thread.id === codex.activeThreadId ? ' is-active' : ''
-                    }`}
-                    onClick={() => {
-                      selectCodexThread(thread.id)
-                      setThreadMenuOpen(false)
-                    }}
-                  >
-                    <span className="wb-codex-thread-option-title">{thread.title}</span>
-                    {thread.id === codex.activeThreadId && <Icon icon={Check} size={12} />}
-                  </button>
-                ))
-              )}
-            </div>
-          )}
+      {!embedded && (
+        <div className="wb-codex-topbar">
+          <div className="wb-codex-thread-picker" ref={threadPopoverRef}>
+            <button
+              type="button"
+              className="wb-codex-thread-pill"
+              data-testid="codex-thread-pill"
+              aria-expanded={threadMenuOpen}
+              onClick={() => setThreadMenuOpen((v) => !v)}
+            >
+              <span
+                className={`wb-codex-status-dot${isStreaming ? ' is-streaming' : ''}`}
+                aria-hidden="true"
+              />
+              <span className="wb-codex-thread-pill-label">
+                {activeThread?.title ?? t('codex.newThreadTitle')}
+              </span>
+              <Icon icon={ChevronDown} size={12} />
+            </button>
+            {threadMenuOpen && (
+              <div className="wb-codex-thread-popover" role="menu">
+                {codex.threads.length === 0 ? (
+                  <div className="wb-codex-thread-empty">{t('codex.noThreads')}</div>
+                ) : (
+                  codex.threads.map((thread) => (
+                    <button
+                      key={thread.id}
+                      type="button"
+                      role="menuitem"
+                      className={`wb-codex-thread-option${
+                        thread.id === codex.activeThreadId ? ' is-active' : ''
+                      }`}
+                      onClick={() => {
+                        selectCodexThread(thread.id)
+                        setThreadMenuOpen(false)
+                      }}
+                    >
+                      <span className="wb-codex-thread-option-title">{thread.title}</span>
+                      {thread.id === codex.activeThreadId && <Icon icon={Check} size={12} />}
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+          <div className="wb-codex-topbar-actions">
+            <button
+              type="button"
+              className="wb-codex-icon-btn"
+              data-testid="codex-new-thread-btn"
+              title={t('codex.newThread')}
+              aria-label={t('codex.newThread')}
+              onClick={() => void handleNewThread()}
+            >
+              <Icon icon={Plus} size={14} />
+            </button>
+            <button
+              type="button"
+              className="wb-codex-icon-btn"
+              data-testid="codex-disconnect-btn"
+              title={t('codex.disconnect')}
+              aria-label={t('codex.disconnect')}
+              onClick={() => void disconnectCodex(plat)}
+            >
+              <Icon icon={X} size={13} />
+            </button>
+          </div>
         </div>
-        <div className="wb-codex-topbar-actions">
-          <button
-            type="button"
-            className="wb-codex-icon-btn"
-            data-testid="codex-new-thread-btn"
-            title={t('codex.newThread')}
-            aria-label={t('codex.newThread')}
-            onClick={() => void handleNewThread()}
-          >
-            <Icon icon={Plus} size={14} />
-          </button>
-          <button
-            type="button"
-            className="wb-codex-icon-btn"
-            data-testid="codex-disconnect-btn"
-            title={t('codex.disconnect')}
-            aria-label={t('codex.disconnect')}
-            onClick={() => void disconnectCodex(plat)}
-          >
-            <Icon icon={X} size={13} />
-          </button>
-        </div>
-      </div>
+      )}
 
       <div className="wb-codex-stream" data-testid="codex-stream">
         {turns.length === 0 ? (

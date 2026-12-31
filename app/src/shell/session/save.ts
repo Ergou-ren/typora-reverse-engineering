@@ -70,6 +70,7 @@ export function captureSession(
       rightOpen: ui.rightSidebarOpen,
       rightPanel: ui.rightSidebarPanel,
       rightWidth: ui.rightSidebarWidth,
+      activeAgentEngine: ui.activeAgentEngine,
     },
     stage: remapTree(manager.tree, persistedRef),
     shelf: manager.shelf.filter((ref) => Boolean(cards[ref])),

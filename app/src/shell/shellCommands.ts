@@ -65,6 +65,8 @@ export interface ShellCommandHooks {
   togglePalette?: () => void
   focusSearch?: () => void
   openSessionsPanel?: () => void
+  toggleAgentPanel?: () => void
+  switchAgentEngine?: () => void
   openAntigravityPanel?: () => void
   newAntigravitySession?: () => void
   checkForUpdates?: () => void
@@ -420,6 +422,32 @@ export function registerShellCommands(hooks: ShellCommandHooks): void {
     scope: 'global',
     run: () => {
       hooks.openSessionsPanel?.()
+      return true
+    },
+  })
+
+  registerCommand({
+    id: 'agent.togglePanel',
+    title: 'Toggle Agent Panel',
+    titleKey: 'cmd.agent.togglePanel',
+    palette: true,
+    keywords: ['agent', 'ai', 'antigravity', 'codex', 'zhushou', 'sidebar'],
+    scope: 'global',
+    run: () => {
+      hooks.toggleAgentPanel?.()
+      return true
+    },
+  })
+
+  registerCommand({
+    id: 'agent.switchEngine',
+    title: 'Agent: Switch Engine',
+    titleKey: 'cmd.agent.switchEngine',
+    palette: true,
+    keywords: ['agent', 'switch', 'engine', 'antigravity', 'codex', 'qiehuan', 'yinqing'],
+    scope: 'global',
+    run: () => {
+      hooks.switchAgentEngine?.()
       return true
     },
   })

@@ -48,9 +48,8 @@ import { SearchPanel } from './search/SearchPanel'
 import { SessionsPanel } from './SessionsPanel'
 import { GitPanel } from './GitPanel'
 import { getGitState, subscribeGit } from './gitStore'
-import { AntigravityPanel } from './AntigravityPanel'
+import { AgentPanel } from './AgentPanel'
 import { getAntigravityState, subscribeAntigravity } from './antigravityStore'
-import { CodexPanel } from './CodexPanel'
 import { getCodexState, subscribeCodex } from './codexStore'
 import { TasksWidget } from './TasksWidget'
 import { countRunningTerminals } from './sessionsModel'
@@ -60,7 +59,6 @@ import {
   defaultBottomWidgetsHeight,
 } from '../modules/calendar/calendarModel'
 import {
-  AntigravityBadgeIcon,
   Check,
   Copy,
   Download,
@@ -99,10 +97,8 @@ function panelLabel(panelId: RailPanelId): string {
       return t('sidebar.sessions')
     case 'git':
       return t('sidebar.git')
-    case 'codex':
-      return t('sidebar.codex')
-    case 'antigravity':
-      return t('sidebar.antigravity')
+    case 'agent':
+      return t('sidebar.agent')
   }
 }
 
@@ -194,6 +190,7 @@ export function Sidebar(props: SidebarProps) {
     subscribeCodex,
     () => getCodexState().pendingApprovalCount,
   )
+  const agentPendingCount = agyPendingCount + codexPendingCount
   const updater = useSyncExternalStore(subscribeUpdater, getUpdaterState)
   const [runningTerminals, setRunningTerminals] = useState(() =>
     countRunningTerminals(props.manager),
@@ -880,35 +877,20 @@ export function Sidebar(props: SidebarProps) {
                 )}
               </>
             )}
-            {panelId === 'codex' && (
+            {panelId === 'agent' && (
               <>
                 <Icon icon={Sparkles} size={16} />
-                {codexPendingCount > 0 && (
+                {agentPendingCount > 0 && (
                   <span
                     className="wb-railbadge-count wb-railbadge-amber"
-                    data-testid="codex-rail-badge"
-                    data-count={codexPendingCount}
-                    aria-label={t('sidebar.codexApprovals', {
-                      count: codexPendingCount,
+                    data-testid="agent-rail-badge"
+                    data-count={agentPendingCount}
+                    aria-label={t('sidebar.agentPending', {
+                      count: agentPendingCount,
                     })}
                   >
-                    {codexPendingCount}
+                    {agentPendingCount > 99 ? '99+' : agentPendingCount}
                   </span>
-                )}
-              </>
-            )}
-            {panelId === 'antigravity' && (
-              <>
-                <AntigravityBadgeIcon size={16} />
-                {agyPendingCount > 0 && (
-                  <span
-                    className="wb-railbadge-agy-amber"
-                    data-testid="antigravity-rail-badge"
-                    data-count={agyPendingCount}
-                    aria-label={t('sidebar.antigravityPending', {
-                      count: agyPendingCount,
-                    })}
-                  />
                 )}
               </>
             )}
@@ -983,13 +965,9 @@ export function Sidebar(props: SidebarProps) {
           <div className="wb-panelbody">
             <GitPanel controller={props.controller} manager={props.manager} />
           </div>
-        ) : activePanel === 'codex' ? (
+        ) : activePanel === 'agent' ? (
           <div className="wb-panelbody">
-            <CodexPanel manager={props.manager} onNewTerminal={openNewTerminal} />
-          </div>
-        ) : activePanel === 'antigravity' ? (
-          <div className="wb-panelbody">
-            <AntigravityPanel
+            <AgentPanel
               controller={props.controller}
               manager={props.manager}
               onNewTerminal={openNewTerminal}

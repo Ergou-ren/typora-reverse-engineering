@@ -3,11 +3,15 @@
 import { clampDualSidebarWidths, SIDEBAR_DEFAULT_WIDTH } from './sidebarResize'
 import {
   dualRailOrdersEqual,
+  isAgentEngineId,
   moveRailPanel,
   normalizeDualRailOrder,
+  readStoredAgentEngine,
   readStoredDualRailOrder,
   resolvePanelSide,
+  writeStoredAgentEngine,
   writeStoredDualRailOrder,
+  type AgentEngineId,
   type RailPanelId,
   type SidebarSide,
 } from './iconRailOrder'
@@ -84,6 +88,8 @@ export interface UiState {
   rightSidebarPanel: RailPanelId | null
   /** Expanded right sidebar width in px (Issue #325); preserved across collapses. */
   rightSidebarWidth: number
+  /** Active Agent engine inside the unified `'agent'` sidebar panel (Issue #352). */
+  activeAgentEngine: AgentEngineId
   /** Shelf docking position & floating coordinates (Issue #326); persisted via session.json + localStorage. */
   shelfDock: ShelfDockState
   /** Bumped to focus the search input (search.focus). */
@@ -133,6 +139,7 @@ let state: UiState = {
   rightSidebarOpen: false,
   rightSidebarPanel: initialDualRailOrder.right[0] ?? null,
   rightSidebarWidth: SIDEBAR_DEFAULT_WIDTH,
+  activeAgentEngine: readStoredAgentEngine(),
   shelfDock: readStoredShelfDockState(),
   searchFocusVersion: 0,
   workspaceRoot: null,
@@ -459,6 +466,15 @@ export function setUi(patch: Partial<UiState>): void {
       }
     }
   }
+  if (patch.activeAgentEngine !== undefined) {
+    if (!isAgentEngineId(patch.activeAgentEngine)) {
+      const rest = { ...patch }
+      delete rest.activeAgentEngine
+      patch = rest
+    } else if (patch.activeAgentEngine !== state.activeAgentEngine) {
+      writeStoredAgentEngine(patch.activeAgentEngine)
+    }
+  }
   if (patch.shelfDock !== undefined) {
     const normalized = normalizeShelfDockState(patch.shelfDock)
     if (shelfDockStatesEqual(state.shelfDock, normalized)) {
@@ -533,8 +549,30 @@ export function dockRailPanel(
   })
 }
 
-/** Activates and reveals a panel on whichever sidebar (left or right) currently hosts it. */
-export function activateSidebarPanel(panelId: RailPanelId, opts?: { focusSearch?: boolean }): void {
+/** Switches the active engine inside the unified Agent panel (Issue #352). */
+export function setActiveAgentEngine(engine: AgentEngineId): void {
+  if (!isAgentEngineId(engine)) return
+  setUi({ activeAgentEngine: engine })
+}
+
+/** Activates the unified `'agent'` sidebar panel and optionally selects an engine (Issue #352). */
+export function activateAgentPanel(engine?: AgentEngineId): void {
+  if (engine && isAgentEngineId(engine)) {
+    setUi({ activeAgentEngine: engine })
+  }
+  activateSidebarPanel('agent')
+}
+
+/** Activates and reveals a panel on whichever sidebar (left or right) currently hosts it.
+ * Legacy `'antigravity'` / `'codex'` panel IDs are seamlessly routed to the unified `'agent'` panel. */
+export function activateSidebarPanel(
+  panelId: RailPanelId | AgentEngineId,
+  opts?: { focusSearch?: boolean },
+): void {
+  if (isAgentEngineId(panelId)) {
+    activateAgentPanel(panelId)
+    return
+  }
   const side = resolvePanelSide(
     { left: state.sidebarRailOrder, right: state.rightRailOrder },
     panelId,

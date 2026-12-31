@@ -2,39 +2,53 @@
 // Unit tests for pure left icon rail order model & localStorage fallback (Issue #322).
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+  AGENT_ENGINE_STORAGE_KEY,
   computeRailDropSlot,
   DEFAULT_RAIL_ORDER,
+  extractLegacyAgentEngine,
+  mapLegacyRailPanelId,
   moveRailPanel,
   normalizeDualRailOrder,
   normalizeRailOrder,
   RAIL_ORDER_STORAGE_KEY,
+  readStoredAgentEngine,
   readStoredDualRailOrder,
   readStoredRailOrder,
   reorderRailItems,
   resolveRailDragTarget,
   RIGHT_RAIL_ORDER_STORAGE_KEY,
+  writeStoredAgentEngine,
   writeStoredDualRailOrder,
   writeStoredRailOrder,
   type RailItemRect,
   type RailPanelId,
 } from './iconRailOrder'
 
-describe('iconRailOrder pure model (Issues #322 & #325)', () => {
+describe('iconRailOrder pure model (Issues #322, #325 & #352)', () => {
   beforeEach(() => {
     window.localStorage.removeItem(RAIL_ORDER_STORAGE_KEY)
     window.localStorage.removeItem(RIGHT_RAIL_ORDER_STORAGE_KEY)
+    window.localStorage.removeItem(AGENT_ENGINE_STORAGE_KEY)
   })
 
-  it('normalizes empty, null, non-array, duplicate, unknown, and partial inputs', () => {
-    const expectedAll = ['home', 'search', 'sessions', 'git', 'codex', 'antigravity']
+  it('normalizes empty, null, non-array, duplicate, unknown, partial, and legacy inputs', () => {
+    const expectedAll = ['home', 'search', 'sessions', 'git', 'agent']
     expect(normalizeRailOrder(null)).toEqual(expectedAll)
     expect(normalizeRailOrder(undefined)).toEqual(expectedAll)
     expect(normalizeRailOrder('git')).toEqual(expectedAll)
     expect(normalizeRailOrder({})).toEqual(expectedAll)
     expect(normalizeRailOrder([])).toEqual(expectedAll)
 
-    // Legacy 4-panel input auto-appends newly introduced canonical panels (codex, antigravity)
+    // Legacy 4-panel input auto-appends unified 'agent'
     expect(normalizeRailOrder(['home', 'search', 'sessions', 'git'])).toEqual(expectedAll)
+
+    // Legacy 6-panel input collapses 'codex' + 'antigravity' into single deduplicated 'agent'
+    expect(
+      normalizeRailOrder(['home', 'search', 'sessions', 'git', 'codex', 'antigravity']),
+    ).toEqual(expectedAll)
+    expect(
+      normalizeRailOrder(['sessions', 'git', 'antigravity', 'search', 'home', 'codex']),
+    ).toEqual(['sessions', 'git', 'agent', 'search', 'home'])
 
     // Deduplicates, drops unknown values, appends missing canonical IDs in default order
     expect(normalizeRailOrder(['git', 'unknown', 'git', 42, 'search'])).toEqual([
@@ -42,23 +56,25 @@ describe('iconRailOrder pure model (Issues #322 & #325)', () => {
       'search',
       'home',
       'sessions',
-      'codex',
-      'antigravity',
+      'agent',
     ])
 
-    // Preserves valid full permutation
-    expect(
-      normalizeRailOrder(['sessions', 'git', 'antigravity', 'search', 'home', 'codex']),
-    ).toEqual(['sessions', 'git', 'antigravity', 'search', 'home', 'codex'])
+    // Preserves valid full 5-panel permutation
+    expect(normalizeRailOrder(['sessions', 'git', 'agent', 'search', 'home'])).toEqual([
+      'sessions',
+      'git',
+      'agent',
+      'search',
+      'home',
+    ])
 
-    // Backward-compatible with legacy 4-panel custom order (appends 'codex', 'antigravity')
+    // Backward-compatible with legacy 4-panel custom order (appends 'agent')
     expect(normalizeRailOrder(['sessions', 'git', 'search', 'home'])).toEqual([
       'sessions',
       'git',
       'search',
       'home',
-      'codex',
-      'antigravity',
+      'agent',
     ])
   })
 
@@ -67,18 +83,11 @@ describe('iconRailOrder pure model (Issues #322 & #325)', () => {
 
     // Move forward (home -> index 2)
     const movedForward = reorderRailItems(base, 'home', 2)
-    expect(movedForward).toEqual(['search', 'sessions', 'home', 'git', 'codex', 'antigravity'])
-    expect(base).toEqual(['home', 'search', 'sessions', 'git', 'codex', 'antigravity']) // original untouched
+    expect(movedForward).toEqual(['search', 'sessions', 'home', 'git', 'agent'])
+    expect(base).toEqual(['home', 'search', 'sessions', 'git', 'agent']) // original untouched
 
     // Move backward (git -> index 0)
-    expect(reorderRailItems(base, 'git', 0)).toEqual([
-      'git',
-      'home',
-      'search',
-      'sessions',
-      'codex',
-      'antigravity',
-    ])
+    expect(reorderRailItems(base, 'git', 0)).toEqual(['git', 'home', 'search', 'sessions', 'agent'])
 
     // Clamp negative & overflowing indices
     expect(reorderRailItems(base, 'sessions', -10)).toEqual([
@@ -86,22 +95,20 @@ describe('iconRailOrder pure model (Issues #322 & #325)', () => {
       'home',
       'search',
       'git',
-      'codex',
-      'antigravity',
+      'agent',
     ])
     expect(reorderRailItems(base, 'home', 99)).toEqual([
       'search',
       'sessions',
       'git',
-      'codex',
-      'antigravity',
+      'agent',
       'home',
     ])
 
     // Same-index no-op returns exact same array reference
     expect(reorderRailItems(base, 'search', 1)).toBe(base)
     expect(reorderRailItems(base, 'home', -5)).toBe(base)
-    expect(reorderRailItems(base, 'antigravity', 99)).toBe(base)
+    expect(reorderRailItems(base, 'agent', 99)).toBe(base)
 
     // Invalid ID or non-finite index returns exact same array reference
     expect(reorderRailItems(base, 'bogus' as RailPanelId, 0)).toBe(base)
@@ -149,70 +156,79 @@ describe('iconRailOrder pure model (Issues #322 & #325)', () => {
     })
   })
 
-  it('persists and recovers rail order via localStorage cleanly', () => {
-    expect(readStoredRailOrder()).toEqual([
-      'home',
-      'search',
-      'sessions',
-      'git',
-      'codex',
-      'antigravity',
-    ])
+  it('persists and recovers rail order and activeAgentEngine via localStorage cleanly (Issue #352)', () => {
+    expect(readStoredRailOrder()).toEqual(['home', 'search', 'sessions', 'git', 'agent'])
 
-    writeStoredRailOrder(['git', 'sessions', 'home', 'search', 'codex', 'antigravity'])
-    expect(readStoredRailOrder()).toEqual([
-      'git',
-      'sessions',
-      'home',
-      'search',
-      'codex',
-      'antigravity',
-    ])
+    writeStoredRailOrder(['git', 'sessions', 'home', 'search', 'agent'])
+    expect(readStoredRailOrder()).toEqual(['git', 'sessions', 'home', 'search', 'agent'])
 
     // Corrupt JSON gracefully falls back to default
     window.localStorage.setItem(RAIL_ORDER_STORAGE_KEY, '{corrupt')
-    expect(readStoredRailOrder()).toEqual([
-      'home',
-      'search',
-      'sessions',
-      'git',
-      'codex',
-      'antigravity',
-    ])
+    expect(readStoredRailOrder()).toEqual(['home', 'search', 'sessions', 'git', 'agent'])
+
+    // Active agent engine storage round-trip & invalid fallback
+    expect(readStoredAgentEngine()).toBe('antigravity')
+    writeStoredAgentEngine('codex')
+    expect(readStoredAgentEngine()).toBe('codex')
+    window.localStorage.setItem(AGENT_ENGINE_STORAGE_KEY, 'unknown-engine')
+    expect(readStoredAgentEngine()).toBe('antigravity')
+
+    // Legacy panel ID helpers
+    expect(mapLegacyRailPanelId('codex')).toBe('agent')
+    expect(mapLegacyRailPanelId('antigravity')).toBe('agent')
+    expect(mapLegacyRailPanelId('agent')).toBe('agent')
+    expect(mapLegacyRailPanelId('bogus')).toBeNull()
+    expect(extractLegacyAgentEngine('codex')).toBe('codex')
+    expect(extractLegacyAgentEngine('antigravity')).toBe('antigravity')
+    expect(extractLegacyAgentEngine('agent')).toBeNull()
   })
 
-  it('normalizes dual-sidebar orders deduplicating across left/right and preserving legacy single-rail storage (Issue #325)', () => {
-    // Legacy single-rail input (right undefined) keeps all 6 on left and empty right
+  it('normalizes dual-sidebar orders deduplicating across left/right and preserving right-docked legacy agents (Issues #325 & #352)', () => {
+    // Legacy single-rail input (right undefined) keeps all 5 on left and empty right
     expect(normalizeDualRailOrder(['git', 'home'], undefined)).toEqual({
-      left: ['git', 'home', 'search', 'sessions', 'codex', 'antigravity'],
+      left: ['git', 'home', 'search', 'sessions', 'agent'],
       right: [],
     })
 
-    // Legacy 4-panel dual split automatically appends newly added 'codex' & 'antigravity' to left
+    // Legacy 4-panel dual split automatically appends unified 'agent' to left
     expect(normalizeDualRailOrder(['home', 'search'], ['git', 'sessions'])).toEqual({
-      left: ['home', 'search', 'codex', 'antigravity'],
+      left: ['home', 'search', 'agent'],
       right: ['git', 'sessions'],
+    })
+
+    // Legacy right-docked codex/antigravity stays docked on the right rail instead of jumping left!
+    expect(
+      normalizeDualRailOrder(['home', 'search', 'sessions', 'git', 'antigravity'], ['codex']),
+    ).toEqual({
+      left: ['home', 'search', 'sessions', 'git'],
+      right: ['agent'],
+    })
+    expect(
+      normalizeDualRailOrder(['home', 'search', 'sessions'], ['git', 'antigravity', 'codex']),
+    ).toEqual({
+      left: ['home', 'search', 'sessions'],
+      right: ['git', 'agent'],
     })
 
     // Cross-side duplicate + unknown IDs + missing canonical IDs -> left wins duplicate, missing appended to left
     expect(normalizeDualRailOrder(['home', 'bogus'], ['home', 'git', 'nope', 'git'])).toEqual({
-      left: ['home', 'search', 'sessions', 'codex', 'antigravity'],
+      left: ['home', 'search', 'sessions', 'agent'],
       right: ['git'],
     })
 
     // localStorage dual round-trip + legacy single-key compatibility
     window.localStorage.setItem(RAIL_ORDER_STORAGE_KEY, JSON.stringify(['search', 'home']))
     expect(readStoredDualRailOrder()).toEqual({
-      left: ['search', 'home', 'sessions', 'git', 'codex', 'antigravity'],
+      left: ['search', 'home', 'sessions', 'git', 'agent'],
       right: [],
     })
 
     writeStoredDualRailOrder({
-      left: ['home', 'search', 'codex', 'antigravity'],
+      left: ['home', 'search', 'agent'],
       right: ['git', 'sessions'],
     })
     expect(readStoredDualRailOrder()).toEqual({
-      left: ['home', 'search', 'codex', 'antigravity'],
+      left: ['home', 'search', 'agent'],
       right: ['git', 'sessions'],
     })
   })
@@ -223,21 +239,21 @@ describe('iconRailOrder pure model (Issues #322 & #325)', () => {
     // Left -> Right
     const dockedRight = moveRailPanel(base, 'git', 'right')
     expect(dockedRight).toEqual({
-      left: ['home', 'search', 'sessions', 'codex', 'antigravity'],
+      left: ['home', 'search', 'sessions', 'agent'],
       right: ['git'],
     })
 
     // Second item Left -> Right at index 0
     const twoRight = moveRailPanel(dockedRight, 'sessions', 'right', 0)
     expect(twoRight).toEqual({
-      left: ['home', 'search', 'codex', 'antigravity'],
+      left: ['home', 'search', 'agent'],
       right: ['sessions', 'git'],
     })
 
     // Same-side reorder on right
     const reorderedRight = moveRailPanel(twoRight, 'sessions', 'right', 1)
     expect(reorderedRight).toEqual({
-      left: ['home', 'search', 'codex', 'antigravity'],
+      left: ['home', 'search', 'agent'],
       right: ['git', 'sessions'],
     })
 
@@ -247,7 +263,7 @@ describe('iconRailOrder pure model (Issues #322 & #325)', () => {
     // Right -> Left
     const backLeft = moveRailPanel(reorderedRight, 'git', 'left', 1)
     expect(backLeft).toEqual({
-      left: ['home', 'git', 'search', 'codex', 'antigravity'],
+      left: ['home', 'git', 'search', 'agent'],
       right: ['sessions'],
     })
 

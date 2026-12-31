@@ -3,7 +3,14 @@
 // sidebar state and window geometry. Pure — unit-tested without the shell.
 import type { StageNode } from '../stage/splitTree'
 import { clampSidebarWidth, SIDEBAR_DEFAULT_WIDTH } from '../sidebarResize'
-import { isRailPanelId, normalizeDualRailOrder, type RailPanelId } from '../iconRailOrder'
+import {
+  extractLegacyAgentEngine,
+  isAgentEngineId,
+  mapLegacyRailPanelId,
+  normalizeDualRailOrder,
+  type AgentEngineId,
+  type RailPanelId,
+} from '../iconRailOrder'
 import { normalizeShelfDockState, type ShelfDockState } from '../shelf/shelfModel'
 import { normalizeSplitLayout, type SplitLayout } from '../../modules/markdown/splitSync'
 
@@ -47,6 +54,8 @@ export interface Session {
     rightPanel?: RailPanelId | null
     /** Optional expanded right sidebar width in px (Issue #325). */
     rightWidth?: number
+    /** Active Agent engine inside the unified `'agent'` sidebar panel (Issue #352). */
+    activeAgentEngine?: AgentEngineId
   }
   stage: StageNode | null
   shelf: string[]
@@ -113,22 +122,38 @@ export function parseSession(text: string): Session | null {
     typeof sidebar.rightWidth === 'number' && Number.isFinite(sidebar.rightWidth)
       ? clampSidebarWidth(sidebar.rightWidth)
       : SIDEBAR_DEFAULT_WIDTH
-  const dualRail = normalizeDualRailOrder(
-    sidebar.railOrder ?? sidebar.leftRailOrder,
-    sidebar.rightRailOrder,
-  )
-  const rawLeftPanel: RailPanelId = isRailPanelId(sidebar.panel) ? sidebar.panel : 'home'
+  const rawLeftOrder = sidebar.railOrder ?? sidebar.leftRailOrder
+  const rawRightOrder = sidebar.rightRailOrder
+  const dualRail = normalizeDualRailOrder(rawLeftOrder, rawRightOrder)
+  const mappedLeftPanel = mapLegacyRailPanelId(sidebar.panel)
+  const rawLeftPanel: RailPanelId = mappedLeftPanel ?? 'home'
   const leftPanel: RailPanelId =
     dualRail.left.length === 0 || dualRail.left.includes(rawLeftPanel)
       ? rawLeftPanel
       : dualRail.left[0]
+  const mappedRightPanel = mapLegacyRailPanelId(sidebar.rightPanel)
   const rightPanel: RailPanelId | null =
     dualRail.right.length === 0
       ? null
-      : isRailPanelId(sidebar.rightPanel) && dualRail.right.includes(sidebar.rightPanel)
-        ? sidebar.rightPanel
+      : mappedRightPanel && dualRail.right.includes(mappedRightPanel)
+        ? mappedRightPanel
         : dualRail.right[0]
   const rightOpen = dualRail.right.length > 0 && sidebar.rightOpen === true
+
+  // Resolve persisted or migrated `activeAgentEngine` (Issue #352).
+  const legacyRightPanelEngine = extractLegacyAgentEngine(sidebar.rightPanel)
+  const legacyLeftPanelEngine = extractLegacyAgentEngine(sidebar.panel)
+  const legacyRightOrderEngine = Array.isArray(rawRightOrder)
+    ? (rawRightOrder.map(extractLegacyAgentEngine).find((e) => e !== null) ?? null)
+    : null
+  const activeAgentEngine: AgentEngineId = isAgentEngineId(sidebar.activeAgentEngine)
+    ? sidebar.activeAgentEngine
+    : rightOpen && legacyRightPanelEngine
+      ? legacyRightPanelEngine
+      : legacyLeftPanelEngine
+        ? legacyLeftPanelEngine
+        : (legacyRightPanelEngine ?? legacyRightOrderEngine ?? 'antigravity')
+
   return {
     version: 1,
     workspaceRoot: typeof s.workspaceRoot === 'string' ? s.workspaceRoot : null,
@@ -149,6 +174,7 @@ export function parseSession(text: string): Session | null {
       rightOpen,
       rightPanel,
       rightWidth: rightSidebarWidth,
+      activeAgentEngine,
     },
     stage: validateNode(s.stage) ?? null,
     shelf: Array.isArray(s.shelf)

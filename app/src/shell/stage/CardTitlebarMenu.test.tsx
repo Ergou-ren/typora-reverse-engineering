@@ -34,8 +34,9 @@ describe('Stage card titlebar "Send to Agent ▸" & ADR 0002 active-file command
       sidebarPanel: 'home',
       rightSidebarOpen: false,
       rightSidebarPanel: null,
-      sidebarRailOrder: ['home', 'search', 'sessions', 'git', 'codex', 'antigravity'],
+      sidebarRailOrder: ['home', 'search', 'sessions', 'git', 'agent'],
       rightRailOrder: [],
+      activeAgentEngine: 'antigravity',
       notifications: [],
       toast: null,
     })
@@ -286,7 +287,8 @@ describe('Stage card titlebar "Send to Agent ▸" & ADR 0002 active-file command
       await Promise.resolve()
     })
     expect(getUi().sidebarOpen).toBe(true)
-    expect(getUi().sidebarPanel).toBe('antigravity')
+    expect(getUi().sidebarPanel).toBe('agent')
+    expect(getUi().activeAgentEngine).toBe('antigravity')
     expect(getAntigravityState().composerAttachments).toEqual([{ relPath: 'docs/spec.md' }])
 
     // 2. agent.summarizeActiveFile & agent.proofreadActiveFile route via preferred Agent (Codex when configured)
@@ -297,7 +299,8 @@ describe('Stage card titlebar "Send to Agent ▸" & ADR 0002 active-file command
       proofreadCmd.run({ editor: null, card: null })
       await Promise.resolve()
     })
-    expect(getUi().sidebarPanel).toBe('codex')
+    expect(getUi().sidebarPanel).toBe('agent')
+    expect(getUi().activeAgentEngine).toBe('codex')
     expect(getCodexState().composerDraft).toBe(t('agent.prompt.proofreadFile'))
     expect(getCodexState().composerContexts).toEqual([
       { path: 'docs/spec.md', startLine: null, endLine: null, excerpt: null },

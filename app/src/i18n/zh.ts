@@ -1286,6 +1286,25 @@ const zh = {
   'git.toast.copiedFullSha': '已复制完整 SHA',
   'git.toast.copiedCommitMessage': '已复制提交信息',
 
+  // ---- Unified Agent Sidebar Entry (Issue #352) ----
+  'sidebar.agent': 'Agent',
+  'sidebar.agentPending': '{count} 项 Agent 待审批操作',
+  'cmd.agent.togglePanel': '切换 Agent 面板',
+  'cmd.agent.switchEngine': 'Agent：切换引擎（Antigravity / Codex）',
+  'agent.panel.chooseEngine': '切换 Agent 引擎',
+  'agent.panel.switchEngineTip': '切换 Agent 引擎（Antigravity / Codex）',
+  'agent.panel.engineMenuLabel': 'Agent 引擎选择',
+  'agent.panel.sessionMenuLabel': '会话选择',
+  'agent.panel.statusConnected': '已连接',
+  'agent.panel.statusConnecting': '连接中…',
+  'agent.panel.statusDisconnected': '未连接',
+  'agent.panel.statusError': '连接异常',
+  'agent.panel.sessionCount': '{count} 个会话',
+  'agent.panel.pendingCount': '{count} 待审批',
+  'agent.panel.inactivePendingTip': '{engine} 有 {count} 项待审批操作',
+  'agent.panel.connectActive': '立即连接当前引擎',
+  'agent.panel.noSessions': '暂无会话',
+
   // ---- Antigravity CLI Panel Phase 1 (ADR 0025, Issue #332) ----
   'sidebar.antigravity': 'Antigravity CLI',
   'sidebar.antigravityPending': '{count} 项 Antigravity 待审批操作',
