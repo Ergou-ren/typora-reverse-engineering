@@ -12454,3 +12454,166 @@ body.wb-shelf-dragging {
   font-size: var(--text-2xs);
   opacity: 0.78;
 }
+
+/* ============================================================================
+   Shared Agent Reply Backflow & Workspace `file:line` Jump Links (Issue #341)
+   Pure-paper micro-controls across all 4 themes (zero dark solid primary btns).
+   ============================================================================ */
+
+.wb-agent-fileref {
+  display: inline;
+  padding: 0 4px;
+  margin: 0 1px;
+  border: 1px solid var(--agy-accent-border);
+  border-radius: var(--radius-control);
+  background: var(--agy-accent-bg);
+  color: var(--agy-accent-fg);
+  font-family: var(--mono-font);
+  font-size: 0.88em;
+  line-height: 1.4;
+  cursor: pointer;
+  vertical-align: baseline;
+  transition:
+    background var(--dur-fast) ease,
+    border-color var(--dur-fast) ease;
+}
+
+.wb-agent-fileref:hover {
+  background: var(--agy-accent-hover-bg);
+}
+
+.wb-agent-fileref:focus-visible {
+  outline: 2px solid var(--agy-accent-fg);
+  outline-offset: 1px;
+}
+
+.wb-codex-codeblock-wrap {
+  border: 1px solid var(--sb-card-divider);
+  border-radius: var(--radius-md);
+  background: var(--codex-code-bg);
+  overflow: hidden;
+}
+
+.wb-codex-codeblock-wrap .wb-codex-codeblock {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.wb-codex-codeblock-lang {
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--sb-card-divider);
+  font-family: var(--mono-font);
+  font-size: var(--text-2xs);
+  color: var(--sb-ink-muted);
+  text-transform: uppercase;
+}
+
+.wb-agent-block-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.wb-agent-backflow-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.wb-agent-backflow-bar.is-codeblock {
+  padding: var(--space-1) var(--space-1-5);
+  border-top: 1px solid var(--sb-card-divider);
+  background: var(--sb-card-bg);
+}
+
+.wb-agent-backflow-bar.is-reply {
+  margin-top: var(--space-1);
+  padding-top: var(--space-1-5);
+  border-top: 1px solid var(--sb-card-divider);
+}
+
+.wb-agent-backflow-bar.is-para {
+  margin-top: 0;
+  max-height: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) ease;
+}
+
+.wb-agent-block-wrap:hover > .wb-agent-backflow-bar.is-para,
+.wb-agent-block-wrap:focus-within > .wb-agent-backflow-bar.is-para {
+  margin-top: var(--space-1);
+  max-height: 64px;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.wb-agent-backflow-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.wb-agent-bf-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--sb-card-border);
+  border-radius: var(--radius-control);
+  background: var(--sb-card-bg);
+  color: var(--sb-ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-agent-bf-btn:hover:not(.is-disabled) {
+  background: var(--sb-card-hover);
+  color: var(--sb-ink-strong);
+}
+
+.wb-agent-bf-btn:focus-visible {
+  outline: 2px solid var(--agy-accent-fg);
+  outline-offset: 1px;
+}
+
+.wb-agent-bf-btn-accent {
+  background: var(--agy-accent-bg);
+  border-color: var(--agy-accent-border);
+  color: var(--agy-accent-fg);
+  font-weight: 500;
+}
+
+.wb-agent-bf-btn-accent:hover:not(.is-disabled) {
+  background: var(--agy-accent-hover-bg);
+  color: var(--agy-accent-fg);
+}
+
+.wb-agent-bf-btn.is-disabled {
+  background: transparent;
+  border-color: var(--sb-card-divider);
+  color: var(--sb-ink-muted);
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+
+.wb-agent-bf-btn-copy {
+  margin-left: auto;
+}
+
+.wb-agent-bf-btn-copy.is-copied {
+  color: var(--agy-status-ok);
+  border-color: var(--agy-status-ok);
+}

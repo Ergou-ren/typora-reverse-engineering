@@ -38,6 +38,8 @@ import { isMarkdownCard } from './markdownGuard'
 import { getGitState } from './gitStore'
 import { getUi, notifyWarning, subscribeUi } from './uiStore'
 import { CodexMarkdown } from './codexMarkdown'
+import type { AgentBackflowHandlers } from './agentMarkdown'
+import { useAgentBackflowHandlers } from './useAgentBackflow'
 import {
   CODEX_APPROVAL_POLICIES,
   CODEX_INSTALL_COMMANDS,
@@ -192,6 +194,8 @@ function ApprovalCard(props: { approval: CodexApprovalEntry; platform: Platform 
 function TurnView(props: {
   turn: CodexTurnEntry
   onOpenChangedFile: (file: CodexChangedFile) => void
+  onOpenExternalUrl: (url: string) => void
+  backflow: AgentBackflowHandlers
   platform: Platform
 }) {
   const { turn } = props
@@ -252,7 +256,12 @@ function TurnView(props: {
 
       {turn.assistantText && (
         <div className="wb-codex-assistant-body" data-testid="codex-assistant-body">
-          <CodexMarkdown text={turn.assistantText} />
+          <CodexMarkdown
+            text={turn.assistantText}
+            streaming={turn.status === 'streaming'}
+            onOpenExternalUrl={props.onOpenExternalUrl}
+            backflow={props.backflow}
+          />
         </div>
       )}
 
@@ -483,6 +492,12 @@ export function CodexPanel(props: {
       void props.manager.open(fullPath)
     }
   }
+
+  const handleOpenExternalUrl = (url: string) => {
+    void plat.openExternalUrl(url).catch(() => {})
+  }
+
+  const backflowHandlers = useAgentBackflowHandlers(props.manager, ui.workspaceRoot, plat)
 
   // Empty State C — matches Git Empty State C & Sessions Scheme 6 quiet action rows.
   if (codex.status !== 'connected') {
@@ -775,6 +790,8 @@ export function CodexPanel(props: {
               key={turn.id}
               turn={turn}
               onOpenChangedFile={handleOpenChangedFile}
+              onOpenExternalUrl={handleOpenExternalUrl}
+              backflow={backflowHandlers}
               platform={plat}
             />
           ))

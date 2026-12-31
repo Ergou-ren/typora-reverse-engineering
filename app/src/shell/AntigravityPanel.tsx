@@ -40,6 +40,7 @@ import {
   type AntigravityToolCallItem,
 } from './antigravityStore'
 import { AntigravityMarkdown } from './antigravityMarkdown'
+import { useAgentBackflowHandlers } from './useAgentBackflow'
 import { getUi, notifyInfo, notifySuccess, notifyWarning, subscribeUi } from './uiStore'
 
 export interface AntigravityPanelProps {
@@ -311,6 +312,8 @@ export function AntigravityPanel({
   const handleOpenExternalUrl = (url: string) => {
     void plat.openExternalUrl(url).catch(() => {})
   }
+
+  const backflowHandlers = useAgentBackflowHandlers(manager, root, plat)
 
   const statusDotClass = isConnected
     ? 'is-connected'
@@ -630,7 +633,9 @@ export function AntigravityPanel({
                   {msg.text && (
                     <AntigravityMarkdown
                       text={msg.text}
+                      streaming={Boolean(msg.streaming)}
                       onOpenExternalUrl={handleOpenExternalUrl}
+                      backflow={backflowHandlers}
                     />
                   )}
 
