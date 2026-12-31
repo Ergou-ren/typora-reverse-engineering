@@ -43,10 +43,18 @@ import { registerShellCommands } from './shell/shellCommands'
 import { runTypingBench } from './perf/bench'
 import { WorkspaceController } from './shell/workspaceController'
 import { UpdaterController } from './shell/updaterController'
-import { Sidebar } from './shell/Sidebar'
+import { RightSidebar, Sidebar } from './shell/Sidebar'
 import { resolveTerminalCwd } from './shell/terminalCwd'
 import { Stage } from './shell/stage/Stage'
-import { getUi, notify, setUi, subscribeUi, openSshDialog } from './shell/uiStore'
+import {
+  activateSidebarPanel,
+  getUi,
+  notify,
+  openSshDialog,
+  setUi,
+  subscribeUi,
+  toggleRightSidebar,
+} from './shell/uiStore'
 import {
   formatTopbarTooltip,
   resolveTopbarShortcut,
@@ -250,7 +258,7 @@ registerShellModule({
 
 const gitHooks = {
   openPanel: () => {
-    setUi({ sidebarPanel: 'git', sidebarOpen: true })
+    activateSidebarPanel('git')
     const root = getUi().workspaceRoot
     if (root) void refreshGitStatus(root, platform)
   },
@@ -483,8 +491,12 @@ export default function App() {
       openFolder: () => void controller.openFolder(),
       toggleSidebar: () => {
         const ui = getUi()
+        if (ui.sidebarRailOrder.length === 0) return
         if (ui.focusMode) setUi({ focusMode: false, sidebarOpen: true })
         else setUi({ sidebarOpen: !ui.sidebarOpen })
+      },
+      toggleRightSidebar: () => {
+        toggleRightSidebar()
       },
       toggleFocusMode: () => {
         toggleFocusMode(manager)
@@ -497,19 +509,10 @@ export default function App() {
         setPaletteOpen(paletteOpenRef.current)
       },
       focusSearch: () => {
-        setUi({
-          focusMode: false,
-          sidebarOpen: true,
-          sidebarPanel: 'search',
-          searchFocusVersion: getUi().searchFocusVersion + 1,
-        })
+        activateSidebarPanel('search', { focusSearch: true })
       },
       openSessionsPanel: () => {
-        setUi({
-          focusMode: false,
-          sidebarOpen: true,
-          sidebarPanel: 'sessions',
-        })
+        activateSidebarPanel('sessions')
       },
       checkForUpdates: () => {
         void updater.checkForUpdates({ manual: true })
@@ -773,6 +776,16 @@ export default function App() {
             </div>
           )}
         </div>
+        {shell && (
+          <RightSidebar
+            controller={shell.controller}
+            manager={shell.manager}
+            onNewTerminal={() => openNewTerminal()}
+            onOpenTerminalInDir={(dir) => openNewTerminal({ cwd: dir })}
+            onConnectSsh={(target) => openNewSshConnection(target)}
+            onNewSsh={() => openSshDialog({ mode: 'connect' })}
+          />
+        )}
       </div>
       {shell && paletteOpen && (
         <Palette
@@ -803,8 +816,7 @@ export default function App() {
             newTerminal: (opts) => openNewTerminal(opts),
             connectSsh: (target, opts) => openNewSshConnection(target, opts),
             newSsh: () => openSshDialog({ mode: 'connect' }),
-            openPanel: (panel) =>
-              setUi({ focusMode: false, sidebarOpen: true, sidebarPanel: panel }),
+            openPanel: (panel) => activateSidebarPanel(panel),
           }}
         />
       )}

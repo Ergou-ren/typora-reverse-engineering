@@ -9,7 +9,9 @@ import { createRoot, type Root } from 'react-dom/client'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 import {
+  clampDualSidebarWidths,
   clampSidebarWidth,
+  ICON_RAIL_WIDTH,
   maxSidebarWidth,
   resolveSidebarDrag,
   SIDEBAR_COLLAPSE_THRESHOLD,
@@ -17,8 +19,9 @@ import {
   SIDEBAR_KEY_STEP,
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
+  STAGE_MIN_WIDTH,
 } from './sidebarResize'
-import { getUi, setUi, subscribeUi } from './uiStore'
+import { dockRailPanel, getUi, setUi, subscribeUi, toggleRightSidebar } from './uiStore'
 import { Sidebar } from './Sidebar'
 import { createTreeModel } from './fileTree'
 import type { WorkspaceController } from './workspaceController'
@@ -93,6 +96,67 @@ describe('sidebarResize pure helpers (Issue #138)', () => {
     expect(clampSidebarWidth(Number.POSITIVE_INFINITY)).toBe(256)
     expect(clampSidebarWidth(Number.NEGATIVE_INFINITY)).toBe(256)
     expect(resolveSidebarDrag(Number.NaN)).toEqual({ open: true, width: 256 })
+  })
+
+  it('protects stage >= 360px when both left and right sidebars are expanded (Issue #325)', () => {
+    const vp = 1000
+    // With right rail (44) + right drawer (260) occupied = 304 -> left max = 1000 - 44 - 304 - 360 = 292
+    expect(maxSidebarWidth(vp, ICON_RAIL_WIDTH + 260)).toBe(292)
+    expect(clampSidebarWidth(400, vp, ICON_RAIL_WIDTH + 260)).toBe(292)
+
+    // Joint clamp trims both drawers fairly so stage retains >= 360px
+    const joint = clampDualSidebarWidths(380, 380, {
+      viewportWidth: 1000,
+      leftOpen: true,
+      rightOpen: true,
+      rightRailVisible: true,
+    })
+    expect(joint.leftWidth).toBeGreaterThanOrEqual(SIDEBAR_MIN_WIDTH)
+    expect(joint.rightWidth).toBeGreaterThanOrEqual(SIDEBAR_MIN_WIDTH)
+    expect(1000 - ICON_RAIL_WIDTH * 2 - joint.leftWidth - joint.rightWidth).toBeGreaterThanOrEqual(
+      STAGE_MIN_WIDTH,
+    )
+
+    // Live store transition: docking a panel to the right while left is wide (420px)
+    // on a 1000px viewport IMMEDIATELY clamps both drawers so stage >= 360px
+    const prevInnerWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1000 })
+    try {
+      setUi({
+        sidebarOpen: true,
+        sidebarWidth: 420,
+        sidebarRailOrder: ['home', 'search', 'sessions', 'git'],
+        rightRailOrder: [],
+        rightSidebarOpen: false,
+        rightSidebarWidth: 256,
+      })
+      dockRailPanel('git', 'right')
+      const afterDock = getUi()
+      expect(afterDock.sidebarOpen).toBe(true)
+      expect(afterDock.rightSidebarOpen).toBe(true)
+      expect(
+        1000 - ICON_RAIL_WIDTH * 2 - afterDock.sidebarWidth - afterDock.rightSidebarWidth,
+      ).toBeGreaterThanOrEqual(STAGE_MIN_WIDTH)
+
+      // Expanding right sidebar via toggleRightSidebar() while left was widened also clamps immediately
+      toggleRightSidebar() // collapse right
+      setUi({ sidebarWidth: 440, rightSidebarWidth: 300 })
+      toggleRightSidebar() // re-open right
+      const afterReopen = getUi()
+      expect(afterReopen.rightSidebarOpen).toBe(true)
+      expect(
+        1000 - ICON_RAIL_WIDTH * 2 - afterReopen.sidebarWidth - afterReopen.rightSidebarWidth,
+      ).toBeGreaterThanOrEqual(STAGE_MIN_WIDTH)
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: prevInnerWidth })
+      setUi({
+        sidebarRailOrder: ['home', 'search', 'sessions', 'git'],
+        rightRailOrder: [],
+        rightSidebarOpen: false,
+        sidebarWidth: SIDEBAR_DEFAULT_WIDTH,
+        rightSidebarWidth: SIDEBAR_DEFAULT_WIDTH,
+      })
+    }
   })
 })
 
