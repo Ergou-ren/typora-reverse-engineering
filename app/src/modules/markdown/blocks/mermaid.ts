@@ -10,8 +10,10 @@ import type { EditorState } from '@codemirror/state'
 import { WidgetType, type EditorView } from '@codemirror/view'
 import { syntaxTree } from '@codemirror/language'
 import { registerBlockRenderer, type Block } from './registry'
+import { docPathField } from '../docState'
 import { renderMermaid, cachedMermaidSvg, debounce } from '../mermaidrender'
 import { scopeMermaidSvg } from '../mermaidSvg'
+import { sendMermaidDiagramToAgent } from './mermaidAgentHandoff'
 
 /** Info string extraction — exposed for tests. */
 export function mermaidInfoMatch(info: string): boolean {
@@ -67,10 +69,21 @@ function contentStartPos(state: EditorState, block: Block): number {
 }
 
 interface MermaidCodeTextRange {
+  fenceFrom: number
+  fenceTo: number
   from: number
   to: number
   text: string
   empty: boolean
+}
+
+export interface MermaidBlockMeta {
+  fenceFrom: number
+  fenceTo: number
+  startLine: number
+  endLine: number
+  source: string
+  docPath: string | null
 }
 
 function findMermaidCodeTextRange(
@@ -103,13 +116,33 @@ function findMermaidCodeTextRange(
       if (codeFrom >= 0 && codeTo >= codeFrom) {
         const text = state.doc.sliceString(codeFrom, codeTo)
         const dist = Math.abs(node.from - approxPos)
-        candidates.push({ dist, range: { from: codeFrom, to: codeTo, text, empty: false } })
+        candidates.push({
+          dist,
+          range: {
+            fenceFrom: node.from,
+            fenceTo: node.to,
+            from: codeFrom,
+            to: codeTo,
+            text,
+            empty: false,
+          },
+        })
       } else {
         // Empty mermaid fence (e.g. ```mermaid\n```): insert right after opening fence line
         const openLine = state.doc.lineAt(node.from)
         const insertPos = Math.min(openLine.to, node.to)
         const dist = Math.abs(node.from - approxPos)
-        candidates.push({ dist, range: { from: insertPos, to: insertPos, text: '', empty: true } })
+        candidates.push({
+          dist,
+          range: {
+            fenceFrom: node.from,
+            fenceTo: node.to,
+            from: insertPos,
+            to: insertPos,
+            text: '',
+            empty: true,
+          },
+        })
       }
       return false
     },
@@ -120,6 +153,30 @@ function findMermaidCodeTextRange(
   // Prefer an exact source match closest to the original block position
   const exact = candidates.find((c) => c.range.text === expectedSource)
   return (exact ?? candidates[0]).range
+}
+
+/**
+ * Resolves exact 1-based start/end lines, source, and owning document path for
+ * a Mermaid fenced block so Agent handoff carries precise location context (Issue #340).
+ */
+export function findMermaidBlockMeta(
+  state: EditorState,
+  approxPos: number,
+  expectedSource: string,
+): MermaidBlockMeta | null {
+  const range = findMermaidCodeTextRange(state, approxPos, expectedSource)
+  if (!range) return null
+  const startLine = state.doc.lineAt(range.fenceFrom).number
+  const endLine = state.doc.lineAt(range.fenceTo).number
+  const docPath = state.field(docPathField, false) ?? null
+  return {
+    fenceFrom: range.fenceFrom,
+    fenceTo: range.fenceTo,
+    startLine,
+    endLine,
+    source: range.text,
+    docPath,
+  }
 }
 
 /**
@@ -307,9 +364,13 @@ class MermaidWidget extends WidgetType {
         hoverBar.appendChild(
           makeHoverBtn(t('mermaid.hover.visualEdit'), 'visual-edit', true, () => {
             const approxPos = Math.max(0, view.posAtDOM(div))
+            const meta = findMermaidBlockMeta(view.state, approxPos, src)
             void import('./mermaidStudioHost').then((mod) => {
               mod.openMermaidVisualStudio({
                 initialSource: src,
+                docPath: meta?.docPath ?? null,
+                startLine: meta?.startLine ?? null,
+                endLine: meta?.endLine ?? null,
                 onApply: (nextSource) => {
                   replaceMermaidBlockSource(view, approxPos, src, nextSource)
                   view.focus()
@@ -323,6 +384,28 @@ class MermaidWidget extends WidgetType {
         )
         hoverBar.appendChild(makeSep())
       }
+
+      const optimizeBtn = makeHoverBtn(
+        t('mermaid.hover.agentOptimize'),
+        'agent-optimize',
+        true,
+        () => {
+          const approxPos = Math.max(0, view.posAtDOM(div))
+          const meta = findMermaidBlockMeta(view.state, approxPos, src)
+          void sendMermaidDiagramToAgent({
+            source: meta?.source ?? src,
+            docPath: meta?.docPath ?? view.state.field(docPathField, false) ?? null,
+            startLine:
+              meta?.startLine ??
+              view.state.doc.lineAt(Math.min(lineFrom, view.state.doc.length)).number,
+            endLine: meta?.endLine ?? null,
+            origin: 'mermaid-hover',
+          })
+        },
+      )
+      optimizeBtn.title = t('mermaid.agent.optimizeTip')
+      hoverBar.appendChild(optimizeBtn)
+      hoverBar.appendChild(makeSep())
 
       hoverBar.appendChild(makeHoverBtn(t('mermaid.hover.source'), 'source', false, revealSource))
       hoverBar.appendChild(makeSep())

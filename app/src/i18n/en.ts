@@ -1426,6 +1426,30 @@ const en: typeof zh = {
   'agentBackflow.toast.insertedAtCursor': 'Inserted at cursor (⌘Z to undo)',
   'agentBackflow.toast.createdDoc': 'Created new Markdown document',
   'agentBackflow.toast.copied': 'Copied to clipboard',
+
+  // ---- MindMap & Mermaid Agent Handoff (Issue #340) ----
+  'mermaid.hover.agentOptimize': '✦ Optimize with Agent',
+  'mermaid.studio.agentOptimize': '✦ Optimize with Agent',
+  'mermaid.agent.optimizeTip':
+    'Send this Mermaid diagram with file path, line range, and source to your preferred Agent',
+  'mermaid.agent.optimizePrompt':
+    'Optimize this Mermaid diagram’s layout and clarity, fill in any missing key branches or error-handling paths, and return a clean, valid Mermaid fenced code block ready to replace the original.',
+  'cmd.mindmap.agentExpandNode': 'Mind Map: Ask Agent to Expand Selected Node',
+  'cmd.mindmap.agentGenerateOutline': 'Mind Map: Ask Agent to Generate Markdown Article Outline',
+  'mindmap.agent.collabBtn': '✦ Ask Agent ▾',
+  'mindmap.agent.collabTip':
+    'Send this mind map structure and selected node to your preferred Agent',
+  'mindmap.agent.menuLabel': 'Mind Map Agent Collaboration Menu',
+  'mindmap.agent.expandNode': 'Expand Selected Node',
+  'mindmap.agent.expandNodeSub': 'Focus on “{node}” and brainstorm high-value child nodes',
+  'mindmap.agent.generateOutline': 'Generate Markdown Article Outline',
+  'mindmap.agent.generateOutlineSub': 'Draft a structured Markdown outline ready to open as a doc',
+  'mindmap.agent.fallbackRootHint':
+    'No specific node was selected — focused the root topic for Agent collaboration',
+  'mindmap.agent.expandPrompt':
+    'Using this mind map context, focus on node “{node}” (path: {path}) and propose 4–6 high-value child nodes with concise explanations in a clear nested list.',
+  'mindmap.agent.outlinePrompt':
+    'Based on this mind map about “{topic}”, generate a well-structured Markdown article outline and section talking points ready to open as a new Markdown document.',
 }
 
 export default en

@@ -1391,6 +1391,27 @@ const zh = {
   'agentBackflow.toast.insertedAtCursor': '已插入到光标处（可按 ⌘Z 撤销）',
   'agentBackflow.toast.createdDoc': '已新建 Markdown 文档',
   'agentBackflow.toast.copied': '已复制到剪贴板',
+
+  // ---- MindMap & Mermaid Agent Handoff (Issue #340) ----
+  'mermaid.hover.agentOptimize': '✦ Agent 优化图表',
+  'mermaid.studio.agentOptimize': '✦ Agent 优化图表',
+  'mermaid.agent.optimizeTip': '携带文件路径、代码块起止行号与 Mermaid 源码发给首选 Agent 优化',
+  'mermaid.agent.optimizePrompt':
+    '请优化这份 Mermaid 图表的结构布局，补全缺失的关键分支或异常处理，并直接输出一份可直接替换原图表的合法 Mermaid 代码块。',
+  'cmd.mindmap.agentExpandNode': '思维导图：让 Agent 扩展当前选中节点',
+  'cmd.mindmap.agentGenerateOutline': '思维导图：让 Agent 基于导图生成 Markdown 文章大纲',
+  'mindmap.agent.collabBtn': '✦ Agent 协作 ▾',
+  'mindmap.agent.collabTip': '把当前导图结构与选中节点送给首选 Agent 协作扩展或生文',
+  'mindmap.agent.menuLabel': '思维导图 Agent 协作菜单',
+  'mindmap.agent.expandNode': '扩展当前选中节点',
+  'mindmap.agent.expandNodeSub': '聚焦节点「{node}」并补充高价值子节点',
+  'mindmap.agent.generateOutline': '基于导图生成 Markdown 文章大纲',
+  'mindmap.agent.generateOutlineSub': '输出结构清晰、可直接新建文档的 Markdown 草稿',
+  'mindmap.agent.fallbackRootHint': '未检测到有效选中节点，已自动聚焦根节点发起协作',
+  'mindmap.agent.expandPrompt':
+    '请结合这份思维导图上下文，聚焦节点「{node}」（路径：{path}），为其补充 4–6 个高价值的子节点与简明说明，按清晰层级列表输出。',
+  'mindmap.agent.outlinePrompt':
+    '请基于这份以「{topic}」为主题的思维导图结构，生成一篇逻辑清晰、层级完整、可直接新建为 Markdown 文档的文章大纲与各节要点草稿。',
 }
 
 export default zh

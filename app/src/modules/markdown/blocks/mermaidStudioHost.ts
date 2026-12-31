@@ -8,6 +8,7 @@ import { t } from '../../../i18n'
 import { platform } from '../../../platform'
 import { notifyError, notifySuccess } from '../../../shell/uiStore'
 import { renderMermaid } from '../mermaidrender'
+import { sendMermaidDiagramToAgent } from './mermaidAgentHandoff'
 import { MermaidVisualStudio } from './MermaidVisualStudio'
 
 function fileBaseName(filePath: string): string {
@@ -48,8 +49,12 @@ let activeDispose: (() => void) | null = null
 
 export interface OpenMermaidStudioOptions {
   initialSource: string
+  docPath?: string | null
+  startLine?: number | null
+  endLine?: number | null
   onApply: (nextSource: string) => void
   onClose?: () => void
+  onAskAgentOptimize?: (source: string) => Promise<void> | void
 }
 
 /**
@@ -90,6 +95,20 @@ export function openMermaidVisualStudio(opts: OpenMermaidStudioOptions): () => v
       onClose: close,
       onExportSvg: async (src) => {
         await exportMermaidSvg(src)
+      },
+      onAskAgentOptimize: async (src) => {
+        if (opts.onAskAgentOptimize) {
+          await opts.onAskAgentOptimize(src)
+        } else {
+          await sendMermaidDiagramToAgent({
+            source: src,
+            docPath: opts.docPath ?? null,
+            startLine: opts.startLine ?? null,
+            endLine: opts.endLine ?? null,
+            origin: 'mermaid-studio',
+          })
+          close()
+        }
       },
     }),
   )
