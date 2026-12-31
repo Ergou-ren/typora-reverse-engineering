@@ -286,3 +286,4 @@
 | 0020 | Excalidraw 画图卡片（离线资产打包、按需懒加载与 Markdown SVG 嵌入） | v0.9（父任务 #47） | 已接受 |
 | 0021 | 思维导图卡片（零依赖清洁室引擎、`.mindmap` JSON 格式与 Markdown 单向互通） | v0.9（父任务 #47） | 已接受 |
 | 0022 | Mermaid 可视化编辑器（路线 A 方案 3 点阵双栏工作室、`flowchart` / `sequenceDiagram` 双向编辑与安全降级） | Issue #311（一期 Flowchart）/ Issue #313（二期 SequenceDiagram）两期交付 | 已接受 |
+| 0023 | Git 版本控制集成（嵌入式 `git2`/`libgit2`、侧栏 Git 面板、文件树状态微标与并排 Diff 卡片） | Issue #318（一期）→ 二期演进 | 已接受 |

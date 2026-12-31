@@ -41,6 +41,15 @@ const rust = cargo.packages
     if (!pkg.license) throw new Error(`Review license for ${pkg.id}`)
     return `${pkg.name}@${pkg.version}  ${pkg.license}`
   })
+const libgit2Sys = cargo.packages.find((pkg) => pkg.name === 'libgit2-sys')
+const libgit2Notice = libgit2Sys
+  ? `
+libgit2 (bundled via libgit2-sys ${libgit2Sys.version})
+Pica statically links libgit2 under GPL-2.0-only WITH GCC-exception-2.0 (the libgit2 linking exception, approved per ADR 0023).
+Upstream source code: https://github.com/libgit2/libgit2
+Rust bindings (git2 / libgit2-sys, MIT OR Apache-2.0): https://github.com/rust-lang/git2-rs
+`
+  : ''
 
 const notices = `Pica — Third-party software notices
 
@@ -61,7 +70,7 @@ Mermaid ${mermaidVersion}
 https://github.com/mermaid-js/mermaid
 
 ${read('node_modules/mermaid/LICENSE')}
-${read('node_modules/mermaid/THIRD_PARTY_NOTICES')}
+${read('node_modules/mermaid/THIRD_PARTY_NOTICES')}${libgit2Notice}
 Dependency inventory
 ====================
 

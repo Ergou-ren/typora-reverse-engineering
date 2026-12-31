@@ -87,6 +87,7 @@ describe('theme tokens', () => {
   const terminalStyles = css('./modules/terminal/styles.css')
   const mindmapStyles = css('./modules/mindmap/styles.css')
   const mermaidStudioStyles = css('./modules/markdown/blocks/mermaidStudio.css')
+  const gitDiffStyles = css('./modules/git/styles.css')
   const defined = definedVars(tokens)
 
   it('no undefined variables referenced in styles.css', () => {
@@ -154,6 +155,22 @@ describe('theme tokens', () => {
     expect(worldRule).not.toMatch(/\bheight\s*:\s*0\b/)
     expect(mermaidStudioStyles).toMatch(/\.wb-ms-fallback-svg\s+svg\s*\{[^}]*display\s*:\s*block/)
     expect(styles).toContain('.wb-mermaid-hoverbar')
+  })
+
+  it('no undefined variables or hardcoded tokens in modules/git/styles.css and Git commit button stays soft C1 tint (Issue #318)', () => {
+    const missing = new Set<string>()
+    for (const m of gitDiffStyles.matchAll(/var\((--[\w-]+)/g)) {
+      if (!defined.has(m[1])) missing.add(m[1])
+    }
+    expect([...missing]).toEqual([])
+    expect(findHardcodedColors(gitDiffStyles)).toEqual([])
+    expect(findLiteralFontSizes(gitDiffStyles)).toEqual([])
+    expect(findLiteralBorderRadii(gitDiffStyles)).toEqual([])
+    expect(findLiteralDurations(gitDiffStyles)).toEqual([])
+    expect(styles).toContain('.wb-git-commit-btn')
+    const commitBtnRule = styles.match(/\.wb-git-commit-btn\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(commitBtnRule).toContain('var(--git-commit-bg)')
+    expect(commitBtnRule).not.toContain('var(--sb-c1)')
   })
 
   it('all four theme blocks define the complete core token set (Issue #132)', () => {
@@ -573,6 +590,20 @@ describe('theme tokens', () => {
       '--ftmenu-danger-fg',
       '--ftmenu-danger-hover-bg',
       '--ftmenu-sep',
+      '--git-commit-bg',
+      '--git-commit-hover-bg',
+      '--git-commit-border',
+      '--git-commit-fg',
+      '--git-status-modified',
+      '--git-status-added',
+      '--git-status-deleted',
+      '--git-status-renamed',
+      '--git-diff-add-bg',
+      '--git-diff-del-bg',
+      '--git-diff-add-word',
+      '--git-diff-del-word',
+      '--git-diff-hunk-bg',
+      '--git-diff-hunk-fg',
     ]
 
     for (const [themeName, varSet] of blocks) {
@@ -1545,6 +1576,18 @@ describe('theme tokens', () => {
       ['--ftmenu-active-fg', '--ftmenu-active-bg', 4.5],
       ['--ftmenu-danger-fg', '--ftmenu-bg', 4.5],
       ['--ftmenu-danger-fg', '--ftmenu-danger-hover-bg', 4.5],
+      // Git Integration Phase 1 — Scheme 3 v2 + Style 1 Soft C1 Commit Bar (ADR 0023, Issue #318)
+      ['--git-commit-fg', '--git-commit-bg', 4.5, '--sidebar'],
+      ['--git-status-modified', '--sidebar', 4.5],
+      ['--git-status-added', '--sidebar', 4.5],
+      ['--git-status-deleted', '--sidebar', 4.5],
+      ['--git-status-renamed', '--sidebar', 4.5],
+      ['--git-status-modified', '--surface', 4.5],
+      ['--git-status-added', '--surface', 4.5],
+      ['--git-status-deleted', '--surface', 4.5],
+      ['--git-diff-hunk-fg', '--git-diff-hunk-bg', 4.5],
+      ['--ink', '--git-diff-add-word', 4.5, '--surface'],
+      ['--ink', '--git-diff-del-word', 4.5, '--surface'],
     ]
 
     // Polarity-aware terminal ANSI 7/15 semantic contrast guards (Issue #171):

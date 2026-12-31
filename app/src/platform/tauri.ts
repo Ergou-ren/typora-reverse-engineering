@@ -42,6 +42,11 @@ import type {
   TableQueryResult,
   TableMutateResult,
   TableSaveResult,
+  GitBranchInfo,
+  GitCommitSummary,
+  GitFileDiffResult,
+  GitStatusResult,
+  GitSyncResult,
 } from './types'
 import { detectPlatformOS } from './os'
 
@@ -530,6 +535,23 @@ export const tauriPlatform: Platform = {
       options: options ?? null,
     }),
   tableClose: (sessionId) => invoke<boolean>('table_close', { sessionId }),
+  gitStatus: (workspaceRoot) => invoke<GitStatusResult>('git_status', { workspaceRoot }),
+  gitInit: (workspaceRoot) => invoke<GitStatusResult>('git_init', { workspaceRoot }),
+  gitStage: (workspaceRoot, paths) => invoke<void>('git_stage', { workspaceRoot, paths }),
+  gitUnstage: (workspaceRoot, paths) => invoke<void>('git_unstage', { workspaceRoot, paths }),
+  gitDiscard: (workspaceRoot, paths) => invoke<void>('git_discard', { workspaceRoot, paths }),
+  gitCommit: (workspaceRoot, message, amend = false) =>
+    invoke<GitCommitSummary>('git_commit', { workspaceRoot, message, amend }),
+  gitBranches: (workspaceRoot) => invoke<GitBranchInfo[]>('git_branches', { workspaceRoot }),
+  gitCheckoutBranch: (workspaceRoot, name) =>
+    invoke<void>('git_checkout_branch', { workspaceRoot, name }),
+  gitCreateBranch: (workspaceRoot, name, checkout = true) =>
+    invoke<GitBranchInfo>('git_create_branch', { workspaceRoot, name, checkout }),
+  gitFetch: (workspaceRoot) => invoke<GitSyncResult>('git_fetch', { workspaceRoot }),
+  gitPull: (workspaceRoot) => invoke<GitSyncResult>('git_pull', { workspaceRoot }),
+  gitPush: (workspaceRoot) => invoke<GitSyncResult>('git_push', { workspaceRoot }),
+  gitFileDiff: (workspaceRoot, relPath, staged) =>
+    invoke<GitFileDiffResult>('git_file_diff', { workspaceRoot, relPath, staged }),
   onFsChanged: (cb) => {
     let active = true
     let unlisten: (() => void) | null = null

@@ -32,6 +32,8 @@ import { BacklinksPanel } from './BacklinksPanel'
 import { CalendarWidget } from './CalendarWidget'
 import { SearchPanel } from './search/SearchPanel'
 import { SessionsPanel } from './SessionsPanel'
+import { GitPanel } from './GitPanel'
+import { getGitState, subscribeGit } from './gitStore'
 import { TasksWidget } from './TasksWidget'
 import { countRunningTerminals } from './sessionsModel'
 import {
@@ -44,6 +46,7 @@ import {
   Copy,
   Download,
   Folder,
+  GitPullRequest,
   House,
   Icon,
   Plus,
@@ -89,6 +92,7 @@ export function Sidebar(props: {
   onUpdateAction?: () => void
 }) {
   const ui = useSyncExternalStore(subscribeUi, getUi)
+  const git = useSyncExternalStore(subscribeGit, getGitState)
   const updater = useSyncExternalStore(subscribeUpdater, getUpdaterState)
   const [runningTerminals, setRunningTerminals] = useState(() =>
     countRunningTerminals(props.manager),
@@ -434,6 +438,29 @@ export function Sidebar(props: {
             />
           )}
         </button>
+        <button
+          className={`wb-railbtn ${ui.sidebarOpen && ui.sidebarPanel === 'git' ? 'active' : ''}`}
+          data-rail-panel="git"
+          title={t('sidebar.git')}
+          aria-label={t('sidebar.git')}
+          onClick={() =>
+            ui.sidebarPanel === 'git'
+              ? setUi({ sidebarOpen: !ui.sidebarOpen })
+              : setUi({ sidebarPanel: 'git', sidebarOpen: true })
+          }
+        >
+          <Icon icon={GitPullRequest} size={16} />
+          {git.totalChanges > 0 && (
+            <span
+              className="wb-railbadge-count"
+              data-testid="git-rail-badge"
+              data-count={git.totalChanges}
+              aria-label={t('sidebar.gitChanges', { count: git.totalChanges })}
+            >
+              {git.totalChanges > 99 ? '99+' : git.totalChanges}
+            </span>
+          )}
+        </button>
         <div className="wb-iconrail-bottom">
           {showUpdateBtn && (
             <button
@@ -489,6 +516,10 @@ export function Sidebar(props: {
                 onConnectSsh={props.onConnectSsh}
                 onNewSsh={props.onNewSsh}
               />
+            </div>
+          ) : ui.sidebarPanel === 'git' ? (
+            <div className="wb-panelbody">
+              <GitPanel controller={props.controller} manager={props.manager} />
             </div>
           ) : (
             <>

@@ -536,6 +536,22 @@
   --ftmenu-danger-fg: #a63a32;
   --ftmenu-danger-hover-bg: #faecea;
   --ftmenu-sep: #e8e0d2;
+
+  /* Git integration Phase 1 — Scheme 3 v2 + Style 1 Soft C1 Commit Bar (ADR 0023, Issue #318) — Warm Paper Light */
+  --git-commit-bg: rgba(139, 83, 47, 0.11);
+  --git-commit-hover-bg: rgba(139, 83, 47, 0.18);
+  --git-commit-border: rgba(139, 83, 47, 0.24);
+  --git-commit-fg: #6b3b1e;
+  --git-status-modified: #8c5310;
+  --git-status-added: #2e6b3e;
+  --git-status-deleted: #a33730;
+  --git-status-renamed: #6b3b1e;
+  --git-diff-add-bg: rgba(66, 128, 82, 0.1);
+  --git-diff-del-bg: rgba(176, 56, 48, 0.09);
+  --git-diff-add-word: rgba(66, 128, 82, 0.24);
+  --git-diff-del-word: rgba(176, 56, 48, 0.22);
+  --git-diff-hunk-bg: #f4efe5;
+  --git-diff-hunk-fg: #5e5447;
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -974,6 +990,22 @@
   --ftmenu-danger-fg: #f08a82;
   --ftmenu-danger-hover-bg: #3e2826;
   --ftmenu-sep: #3d372d;
+
+  /* Git integration Phase 1 — Scheme 3 v2 + Style 1 Soft C1 Commit Bar (ADR 0023, Issue #318) — Warm Paper Dark */
+  --git-commit-bg: rgba(212, 149, 99, 0.15);
+  --git-commit-hover-bg: rgba(212, 149, 99, 0.24);
+  --git-commit-border: rgba(212, 149, 99, 0.3);
+  --git-commit-fg: #ecc097;
+  --git-status-modified: #e2b46d;
+  --git-status-added: #8bc494;
+  --git-status-deleted: #ee8c82;
+  --git-status-renamed: #e4aa7b;
+  --git-diff-add-bg: rgba(116, 179, 129, 0.13);
+  --git-diff-del-bg: rgba(235, 124, 110, 0.13);
+  --git-diff-add-word: rgba(116, 179, 129, 0.28);
+  --git-diff-del-word: rgba(235, 124, 110, 0.28);
+  --git-diff-hunk-bg: #332d25;
+  --git-diff-hunk-fg: #bfb4a2;
 }
 
 /* Pure White palette (Issue #132 — 1A / Issue #280 — Scheme 1): crisp neutral
@@ -1415,6 +1447,22 @@
   --ftmenu-danger-fg: #b91c1c;
   --ftmenu-danger-hover-bg: #fdf2f2;
   --ftmenu-sep: #ececf2;
+
+  /* Git integration Phase 1 — Scheme 3 v2 + Style 1 Soft C1 Commit Bar (ADR 0023, Issue #318) — Pure White */
+  --git-commit-bg: rgba(62, 99, 135, 0.1);
+  --git-commit-hover-bg: rgba(62, 99, 135, 0.17);
+  --git-commit-border: rgba(62, 99, 135, 0.22);
+  --git-commit-fg: #2b4d6e;
+  --git-status-modified: #8d5413;
+  --git-status-added: #2b6e44;
+  --git-status-deleted: #a83b3b;
+  --git-status-renamed: #2f5275;
+  --git-diff-add-bg: rgba(43, 110, 68, 0.085);
+  --git-diff-del-bg: rgba(180, 66, 66, 0.08);
+  --git-diff-add-word: rgba(43, 110, 68, 0.21);
+  --git-diff-del-word: rgba(180, 66, 66, 0.2);
+  --git-diff-hunk-bg: #f2f5f9;
+  --git-diff-hunk-fg: #3b5875;
 }
 
 /* True Black palette (Issue #132 — 1A): deep neutral obsidian dark layers
@@ -1851,4 +1899,20 @@
   --ftmenu-danger-fg: #f87171;
   --ftmenu-danger-hover-bg: #2d1b1e;
   --ftmenu-sep: #282a36;
+
+  /* Git integration Phase 1 — Scheme 3 v2 + Style 1 Soft C1 Commit Bar (ADR 0023, Issue #318) — True Black Dark */
+  --git-commit-bg: rgba(122, 163, 204, 0.16);
+  --git-commit-hover-bg: rgba(122, 163, 204, 0.24);
+  --git-commit-border: rgba(122, 163, 204, 0.3);
+  --git-commit-fg: #a8c9eb;
+  --git-status-modified: #e2b96f;
+  --git-status-added: #7ec999;
+  --git-status-deleted: #ed8e8e;
+  --git-status-renamed: #9ec3e8;
+  --git-diff-add-bg: rgba(126, 201, 153, 0.12);
+  --git-diff-del-bg: rgba(237, 142, 142, 0.12);
+  --git-diff-add-word: rgba(126, 201, 153, 0.26);
+  --git-diff-del-word: rgba(237, 142, 142, 0.26);
+  --git-diff-hunk-bg: #191d26;
+  --git-diff-hunk-fg: #9eb7d1;
 }

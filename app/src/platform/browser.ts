@@ -7,6 +7,11 @@ import type {
   AnnotationUpsertInput,
   EpubBookMeta,
   EpubChapterContent,
+  GitBranchInfo,
+  GitCommitSummary,
+  GitFileDiffResult,
+  GitFileStatus,
+  GitStatusResult,
   MdBacklinkItem,
   MdDateTaskCount,
   MdIndexedFileInfo,
@@ -96,6 +101,91 @@ export function registerBrowserMockEpub(
 
 export function clearBrowserMockEpubs(): void {
   browserMockEpubs.clear()
+}
+
+export interface BrowserMockGitRepo {
+  branch: string | null
+  detached?: boolean
+  headShort?: string | null
+  upstream?: string | null
+  ahead?: number
+  behind?: number
+  staged: GitFileStatus[]
+  unstaged: GitFileStatus[]
+  untracked: GitFileStatus[]
+  recentCommits: GitCommitSummary[]
+  branches?: GitBranchInfo[]
+  diffs?: Record<string, GitFileDiffResult>
+}
+
+const browserMockGitRepos = new Map<string, BrowserMockGitRepo>()
+let browserGitCommitSeq = 1
+
+/** Test helper: seeds an in-memory Git repo for `browserPlatform` (ADR 0023). */
+export function seedBrowserMockGitRepo(
+  workspaceRoot: string,
+  repo: Partial<BrowserMockGitRepo>,
+): void {
+  const clean = workspaceRoot.replace(/\/+$/, '') || '/'
+  const branch = repo.branch !== undefined ? repo.branch : 'main'
+  browserMockGitRepos.set(clean, {
+    branch,
+    detached: repo.detached ?? false,
+    headShort: repo.headShort ?? '395745d',
+    upstream: repo.upstream ?? (branch ? `origin/${branch}` : null),
+    ahead: repo.ahead ?? 0,
+    behind: repo.behind ?? 0,
+    staged: repo.staged ? repo.staged.map((f) => ({ ...f })) : [],
+    unstaged: repo.unstaged ? repo.unstaged.map((f) => ({ ...f })) : [],
+    untracked: repo.untracked ? repo.untracked.map((f) => ({ ...f })) : [],
+    recentCommits: repo.recentCommits ? repo.recentCommits.map((c) => ({ ...c })) : [],
+    branches: repo.branches
+      ? repo.branches.map((b) => ({ ...b }))
+      : branch
+        ? [{ name: branch, isCurrent: true, upstream: `origin/${branch}`, shortSha: '395745d' }]
+        : [],
+    diffs: repo.diffs ? { ...repo.diffs } : {},
+  })
+}
+
+export function clearBrowserMockGitRepos(): void {
+  browserMockGitRepos.clear()
+  browserGitCommitSeq = 1
+}
+
+function browserGitRepoKey(root: string): string {
+  return root.replace(/\/+$/, '') || '/'
+}
+
+function toBrowserGitStatus(repo: BrowserMockGitRepo | undefined): GitStatusResult {
+  if (!repo) {
+    return {
+      isRepo: false,
+      branch: null,
+      detached: false,
+      headShort: null,
+      upstream: null,
+      ahead: 0,
+      behind: 0,
+      staged: [],
+      unstaged: [],
+      untracked: [],
+      recentCommits: [],
+    }
+  }
+  return {
+    isRepo: true,
+    branch: repo.branch,
+    detached: Boolean(repo.detached),
+    headShort: repo.headShort ?? null,
+    upstream: repo.upstream ?? null,
+    ahead: repo.ahead ?? 0,
+    behind: repo.behind ?? 0,
+    staged: repo.staged.map((f) => ({ ...f })),
+    unstaged: repo.unstaged.map((f) => ({ ...f })),
+    untracked: repo.untracked.map((f) => ({ ...f })),
+    recentCommits: repo.recentCommits.map((c) => ({ ...c })),
+  }
 }
 let browserMetaSeq = 0
 let browserAnnotSeq = 0
@@ -1169,6 +1259,191 @@ export const browserPlatform: Platform = {
     }
   },
   tableClose: async (sessionId) => browserMockTableSessions.delete(sessionId),
+  gitStatus: async (workspaceRoot) =>
+    toBrowserGitStatus(browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))),
+  gitInit: async (workspaceRoot) => {
+    const key = browserGitRepoKey(workspaceRoot)
+    if (!browserMockGitRepos.has(key)) {
+      seedBrowserMockGitRepo(key, {
+        branch: 'main',
+        headShort: null,
+        upstream: null,
+        staged: [],
+        unstaged: [],
+        untracked: [],
+        recentCommits: [],
+        branches: [{ name: 'main', isCurrent: true, upstream: null, shortSha: null }],
+      })
+    }
+    return toBrowserGitStatus(browserMockGitRepos.get(key))
+  },
+  gitStage: async (workspaceRoot, paths) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    const all = paths.length === 0
+    const targetSet = new Set(paths)
+    const nextUnstaged: GitFileStatus[] = []
+    for (const item of repo.unstaged) {
+      if (all || targetSet.has(item.path)) {
+        if (!repo.staged.some((s) => s.path === item.path)) {
+          repo.staged.push({ ...item })
+        }
+      } else {
+        nextUnstaged.push(item)
+      }
+    }
+    repo.unstaged = nextUnstaged
+    const nextUntracked: GitFileStatus[] = []
+    for (const item of repo.untracked) {
+      if (all || targetSet.has(item.path)) {
+        if (!repo.staged.some((s) => s.path === item.path)) {
+          repo.staged.push({ path: item.path, code: 'A', oldPath: null })
+        }
+      } else {
+        nextUntracked.push(item)
+      }
+    }
+    repo.untracked = nextUntracked
+  },
+  gitUnstage: async (workspaceRoot, paths) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    const all = paths.length === 0
+    const targetSet = new Set(paths)
+    const nextStaged: GitFileStatus[] = []
+    for (const item of repo.staged) {
+      if (all || targetSet.has(item.path)) {
+        if (item.code === 'A') {
+          if (!repo.untracked.some((u) => u.path === item.path)) {
+            repo.untracked.push({ path: item.path, code: 'U', oldPath: null })
+          }
+        } else if (!repo.unstaged.some((u) => u.path === item.path)) {
+          repo.unstaged.push({ ...item })
+        }
+      } else {
+        nextStaged.push(item)
+      }
+    }
+    repo.staged = nextStaged
+  },
+  gitDiscard: async (workspaceRoot, paths) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    const all = paths.length === 0
+    const targetSet = new Set(paths)
+    repo.unstaged = all ? [] : repo.unstaged.filter((f) => !targetSet.has(f.path))
+    repo.untracked = all ? [] : repo.untracked.filter((f) => !targetSet.has(f.path))
+  },
+  gitCommit: async (workspaceRoot, message, amend = false) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    const trimmed = message.trim()
+    if (!trimmed) throw new Error('commit message cannot be empty')
+    if (!amend && repo.staged.length === 0) throw new Error('nothing staged to commit')
+    const shortSha = `c${String(browserGitCommitSeq++).padStart(6, '0')}`
+    const commit: GitCommitSummary = {
+      sha: `${shortSha}000000000000000000000000000000000`,
+      shortSha,
+      message: trimmed,
+      author: 'Pica',
+      timestamp: Math.floor(Date.now() / 1000),
+    }
+    if (amend && repo.recentCommits.length > 0) {
+      repo.recentCommits[0] = commit
+    } else {
+      repo.recentCommits.unshift(commit)
+      repo.recentCommits = repo.recentCommits.slice(0, 5)
+    }
+    repo.staged = []
+    repo.headShort = shortSha
+    repo.ahead = (repo.ahead ?? 0) + (amend ? 0 : 1)
+    return commit
+  },
+  gitBranches: async (workspaceRoot) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    return (repo.branches ?? []).map((b) => ({ ...b }))
+  },
+  gitCheckoutBranch: async (workspaceRoot, name) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    const target = (repo.branches ?? []).find((b) => b.name === name)
+    if (!target) throw new Error(`branch '${name}' not found`)
+    for (const b of repo.branches ?? []) b.isCurrent = b.name === name
+    repo.branch = name
+    repo.detached = false
+  },
+  gitCreateBranch: async (workspaceRoot, name, checkout = true) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    const trimmed = name.trim()
+    if (!trimmed) throw new Error('invalid branch name')
+    const created: GitBranchInfo = {
+      name: trimmed,
+      isCurrent: checkout,
+      upstream: null,
+      shortSha: repo.headShort ?? null,
+    }
+    repo.branches = repo.branches ?? []
+    if (checkout) {
+      for (const b of repo.branches) b.isCurrent = false
+      repo.branch = trimmed
+      repo.detached = false
+    }
+    repo.branches.push(created)
+    return { ...created }
+  },
+  gitFetch: async (workspaceRoot) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    return {
+      summary: `Fetched ${repo.branch ?? 'main'}`,
+      updated: true,
+      headShort: repo.headShort ?? null,
+    }
+  },
+  gitPull: async (workspaceRoot) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    const updated = (repo.behind ?? 0) > 0
+    repo.behind = 0
+    return {
+      summary: updated ? `Fast-forwarded ${repo.branch ?? 'main'}` : 'Already up to date',
+      updated,
+      headShort: repo.headShort ?? null,
+    }
+  },
+  gitPush: async (workspaceRoot) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    repo.ahead = 0
+    return {
+      summary: `Pushed ${repo.branch ?? 'main'}`,
+      updated: true,
+      headShort: repo.headShort ?? null,
+    }
+  },
+  gitFileDiff: async (workspaceRoot, relPath, staged) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    const key = `${staged ? 'staged' : 'working'}:${relPath}`
+    const seeded = repo.diffs?.[key] ?? repo.diffs?.[relPath]
+    if (seeded)
+      return { ...seeded, hunks: seeded.hunks.map((h) => ({ ...h, lines: [...h.lines] })) }
+    return {
+      path: relPath,
+      staged,
+      status: 'M',
+      isBinary: false,
+      isTooLarge: false,
+      added: 0,
+      deleted: 0,
+      headShort: repo.headShort ?? null,
+      oldLabel: staged ? 'HEAD' : 'Index',
+      newLabel: staged ? 'Staged' : 'Working Tree',
+      hunks: [],
+    }
+  },
 }
 
 export interface BrowserMockTableSheetFixture {

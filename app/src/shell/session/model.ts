@@ -31,7 +31,7 @@ export interface Session {
   workspaceRoot: string | null
   sidebar: {
     open: boolean
-    panel: 'home' | 'search' | 'sessions'
+    panel: 'home' | 'search' | 'sessions' | 'git'
     homeTab: 'files' | 'outline' | 'annotations' | 'backlinks'
     /** Optional expanded sidebar width in px (Issue #138); defaults to 256. */
     width?: number
@@ -61,8 +61,8 @@ export function parseSession(text: string): Session | null {
     const card = c as Record<string, unknown>
     if (typeof card.path !== 'string') continue
     const kind = typeof card.kind === 'string' && card.kind.length > 0 ? card.kind : 'markdown'
-    // Local terminal sessions are never resurrected across app restarts (ADR 0010 §2.3).
-    if (kind === 'terminal') continue
+    // Local terminal sessions and ephemeral Git diff cards are never resurrected across app restarts.
+    if (kind === 'terminal' || kind === 'git-diff') continue
     if (kind === 'markdown') {
       const mode: 'hybrid' | 'source' | 'split' =
         card.mode === 'source' ? 'source' : card.mode === 'split' ? 'split' : 'hybrid'
@@ -101,7 +101,13 @@ export function parseSession(text: string): Session | null {
     sidebar: {
       open: sidebar.open !== false,
       panel:
-        sidebar.panel === 'search' ? 'search' : sidebar.panel === 'sessions' ? 'sessions' : 'home',
+        sidebar.panel === 'search'
+          ? 'search'
+          : sidebar.panel === 'sessions'
+            ? 'sessions'
+            : sidebar.panel === 'git'
+              ? 'git'
+              : 'home',
       homeTab:
         sidebar.homeTab === 'outline'
           ? 'outline'
