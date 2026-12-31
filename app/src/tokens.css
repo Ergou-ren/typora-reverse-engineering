@@ -589,18 +589,6 @@
   --agy-error-bg: #faecea;
   --agy-error-border: #e6bdb8;
   --agy-error-fg: #8c2b24;
-
-  /* Markdown Selection Agent Floating Bar (Issue #336) — Warm Paper Light */
-  --agent-selbar-bg: #fffdf9;
-  --agent-selbar-border: rgba(44, 38, 32, 0.13);
-  --agent-selbar-shadow: 0 8px 24px rgba(44, 38, 32, 0.12), 0 1px 4px rgba(44, 38, 32, 0.06);
-  --agent-selbar-fg: #2c2620;
-  --agent-selbar-hover-bg: #f3ede2;
-  --agent-selbar-sep: #e6dfd2;
-  --agent-selbar-c1-bg: #f4ebe1;
-  --agent-selbar-c1-hover-bg: #ecdecb;
-  --agent-selbar-c1-border: rgba(139, 83, 47, 0.26);
-  --agent-selbar-c1-fg: #6b3b1e;
 }
 
 /* Dark theme — warm palette (§10: no cold blues). Applied via
@@ -1092,18 +1080,6 @@
   --agy-error-bg: #3b2624;
   --agy-error-border: #6b3b36;
   --agy-error-fg: #f3a49d;
-
-  /* Markdown Selection Agent Floating Bar (Issue #336) — Warm Paper Dark */
-  --agent-selbar-bg: #2c2720;
-  --agent-selbar-border: rgba(255, 245, 225, 0.14);
-  --agent-selbar-shadow: 0 10px 28px rgba(0, 0, 0, 0.52), 0 2px 6px rgba(0, 0, 0, 0.3);
-  --agent-selbar-fg: #ede5d8;
-  --agent-selbar-hover-bg: #383229;
-  --agent-selbar-sep: #3e372d;
-  --agent-selbar-c1-bg: #3b3025;
-  --agent-selbar-c1-hover-bg: #483a2c;
-  --agent-selbar-c1-border: rgba(212, 149, 99, 0.34);
-  --agent-selbar-c1-fg: #ecc097;
 }
 
 /* Pure White palette (Issue #132 — 1A / Issue #280 — Scheme 1): crisp neutral
@@ -1598,18 +1574,6 @@
   --agy-error-bg: #fdf2f2;
   --agy-error-border: #ecc6c6;
   --agy-error-fg: #992626;
-
-  /* Markdown Selection Agent Floating Bar (Issue #336) — Pure White Light */
-  --agent-selbar-bg: #ffffff;
-  --agent-selbar-border: rgba(24, 24, 27, 0.11);
-  --agent-selbar-shadow: 0 8px 24px rgba(15, 23, 42, 0.1), 0 1px 4px rgba(15, 23, 42, 0.05);
-  --agent-selbar-fg: #1c1c21;
-  --agent-selbar-hover-bg: #f3f4f6;
-  --agent-selbar-sep: #e5e7eb;
-  --agent-selbar-c1-bg: #edf2f7;
-  --agent-selbar-c1-hover-bg: #e0e9f2;
-  --agent-selbar-c1-border: rgba(62, 99, 135, 0.24);
-  --agent-selbar-c1-fg: #2b4d6e;
 }
 
 /* True Black palette (Issue #132 — 1A): deep neutral obsidian dark layers
@@ -2099,16 +2063,4 @@
   --agy-error-bg: #2c1b1e;
   --agy-error-border: #5e3138;
   --agy-error-fg: #f5a0a0;
-
-  /* Markdown Selection Agent Floating Bar (Issue #336) — True Black Dark */
-  --agent-selbar-bg: #18181f;
-  --agent-selbar-border: rgba(255, 255, 255, 0.13);
-  --agent-selbar-shadow: 0 12px 30px rgba(0, 0, 0, 0.62), 0 2px 6px rgba(0, 0, 0, 0.36);
-  --agent-selbar-fg: #ededf0;
-  --agent-selbar-hover-bg: #23242e;
-  --agent-selbar-sep: #2a2c38;
-  --agent-selbar-c1-bg: #1e2a3b;
-  --agent-selbar-c1-hover-bg: #26364d;
-  --agent-selbar-c1-border: rgba(122, 163, 204, 0.34);
-  --agent-selbar-c1-fg: #a8c9eb;
 }

@@ -18,7 +18,7 @@ import { refreshGitStatus } from './shell/gitStore'
 import { createAntigravitySession } from './shell/antigravityStore'
 import { codexCommands } from './shell/codexCommands'
 import { agentHandoffCommands } from './shell/agentHandoffCommands'
-import { AgentSelectionBar } from './shell/AgentSelectionBar'
+import { EditorContextMenu } from './shell/EditorContextMenu'
 import { connectCodex, createCodexThread, disconnectCodex } from './shell/codexStore'
 import { startTasksStore } from './modules/tasks/taskStore'
 import { platform } from './platform'
@@ -877,7 +877,7 @@ export default function App() {
         onConnect={(target) => openNewSshConnection(target)}
         onSaved={(name) => notify('success', t('ssh.bookmarkSaved', { name }))}
       />
-      {shell && <AgentSelectionBar manager={shell.manager} platform={platform} />}
+      {shell && <EditorContextMenu manager={shell.manager} platform={platform} />}
       <ConfirmDialog />
     </div>
   )

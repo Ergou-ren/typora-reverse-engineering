@@ -1706,21 +1706,20 @@ describe('theme tokens', () => {
     expect(codexApproveRule).toContain('var(--codex-send-bg)')
     expect(codexApproveRule).not.toContain('var(--sb-c1)')
 
-    // Guard Agent selection floating bar WCAG AA >= 4.5:1 & soft C1 tint (Issue #336).
+    // Guard Markdown Editor Scheme 1 context menu (`.wb-ftmenu` / `.wb-editor-ctx-menu`)
+    // WCAG AA >= 4.5:1 across all 4 themes with zero dark solid primary buttons (Issue #336).
     for (const [themeName, vars] of [
       ['warm-light', warmLightVars],
       ['warm-dark', warmDarkVars],
       ['pure-light', pureLightVars],
       ['pure-dark', pureDarkVars],
     ] as const) {
-      const textRatio = contrastRatio(vars, '--agent-selbar-fg', '--agent-selbar-bg')
-      expect(textRatio, `${themeName} agent-selbar fg/bg >= 4.5`).toBeGreaterThanOrEqual(4.5)
-      const c1Ratio = contrastRatio(vars, '--agent-selbar-c1-fg', '--agent-selbar-c1-bg')
-      expect(c1Ratio, `${themeName} agent-selbar c1 fg/bg >= 4.5`).toBeGreaterThanOrEqual(4.5)
+      const textRatio = contrastRatio(vars, '--ftmenu-fg', '--ftmenu-bg')
+      expect(textRatio, `${themeName} ftmenu fg/bg >= 4.5`).toBeGreaterThanOrEqual(4.5)
+      const activeRatio = contrastRatio(vars, '--ftmenu-active-fg', '--ftmenu-active-bg')
+      expect(activeRatio, `${themeName} ftmenu active fg/bg >= 4.5`).toBeGreaterThanOrEqual(4.5)
     }
-    const selbarPrimaryRule =
-      styles.match(/(?:^|\n)\.wb-agent-selbar-primary\s*\{([^}]+)\}/)?.[1] ?? ''
-    expect(selbarPrimaryRule).toContain('var(--agent-selbar-c1-bg)')
-    expect(selbarPrimaryRule).not.toContain('var(--sb-c1)')
+    expect(styles).toContain('.wb-editor-ctx-menu')
+    expect(styles).not.toContain('.wb-agent-selbar')
   })
 })

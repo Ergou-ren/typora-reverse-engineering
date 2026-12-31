@@ -1366,7 +1366,7 @@ const en: typeof zh = {
   'antigravity.toast.outsideWorkspace':
     'Active document is outside the granted workspace and cannot be attached',
 
-  // ---- Unified Agent Handoff & Markdown Selection Bar (Issue #336) ----
+  // ---- Unified Agent Handoff & Markdown Editor Context Menu (Issue #336) ----
   'prefs.agentDefaultTarget': 'Default Handoff Agent',
   'prefs.agentDefaultTarget.lastActive': 'Last Active',
   'prefs.agentDefaultTarget.antigravity': 'Antigravity',
@@ -1375,13 +1375,18 @@ const en: typeof zh = {
   'cmd.agent.polishSelection': 'Agent: Polish & Condense Selection',
   'cmd.agent.verifySelection': 'Agent: Verify Selection Against Source Code',
   'cmd.agent.explainSelection': 'Agent: Explain Selection',
-  'agent.selbar.ariaLabel': 'Selection Agent Quick Actions',
-  'agent.selbar.ask': 'Ask Agent',
-  'agent.selbar.polish': 'Polish',
-  'agent.selbar.verify': 'Verify Code',
-  'agent.selbar.explain': 'Explain',
-  'agent.selbar.switchTarget': 'Switch target Agent for this action',
-  'agent.selbar.targetMenuTitle': 'Send this action to',
+  'editor.menu.ariaLabel': 'Markdown Editor Context Menu',
+  'editor.menu.cut': 'Cut',
+  'editor.menu.copy': 'Copy',
+  'editor.menu.paste': 'Paste',
+  'editor.menu.selectAll': 'Select All',
+  'editor.menu.sendToAntigravity': 'Send to Antigravity',
+  'editor.menu.sendToCodex': 'Send to Codex',
+  'editor.menu.askAgentSubmenu': 'Ask Agent',
+  'editor.menu.presetPolish': 'Polish & Condense',
+  'editor.menu.presetVerify': 'Verify Against Source',
+  'editor.menu.presetExplain': 'Explain',
+  'editor.menu.clipboardUnavailable': 'Clipboard is unavailable — please use keyboard shortcuts',
   'agent.prompt.polish':
     'Polish and condense the selected passage while preserving technical accuracy and tone.',
   'agent.prompt.verify':

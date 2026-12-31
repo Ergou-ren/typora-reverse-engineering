@@ -48,60 +48,18 @@ export interface AgentHandoffResult {
 
 export type AgentSelectionPreset = 'ask' | 'polish' | 'verify' | 'explain'
 
-export interface SelectionBarCoords {
-  top: number
-  left: number
-  placement: 'above' | 'below'
-}
-
-const SELECTION_BAR_ESTIMATED_WIDTH = 344
-const SELECTION_BAR_ESTIMATED_HEIGHT = 36
-const SELECTION_BAR_VIEWPORT_MARGIN = 12
-const SELECTION_BAR_GAP = 8
-
 /**
- * Computes viewport-clamped `{ top, left, placement }` for the Markdown selection
- * floating action bar from start/end rects returned by CM6 `view.coordsAtPos`.
+ * Formats a compact right-aligned line range badge (`L12–L28` or `L12`) for editor menus.
  */
-export function computeSelectionBarPosition(
-  startRect: { left: number; right: number; top: number; bottom: number },
-  endRect: { left: number; right: number; top: number; bottom: number },
-  viewport: { width: number; height: number },
-): SelectionBarCoords {
-  const topEdge = Math.min(startRect.top, endRect.top)
-  const bottomEdge = Math.max(startRect.bottom, endRect.bottom)
-  const anchorCenterX = (startRect.left + endRect.right) / 2
-
-  const aboveTop = topEdge - SELECTION_BAR_ESTIMATED_HEIGHT - SELECTION_BAR_GAP
-  const belowTop = bottomEdge + SELECTION_BAR_GAP
-
-  let placement: 'above' | 'below' = 'above'
-  let top = aboveTop
-  if (
-    aboveTop < SELECTION_BAR_VIEWPORT_MARGIN &&
-    belowTop + SELECTION_BAR_ESTIMATED_HEIGHT <= viewport.height - SELECTION_BAR_VIEWPORT_MARGIN
-  ) {
-    placement = 'below'
-    top = belowTop
-  } else {
-    top = Math.max(
-      SELECTION_BAR_VIEWPORT_MARGIN,
-      Math.min(
-        aboveTop,
-        viewport.height - SELECTION_BAR_ESTIMATED_HEIGHT - SELECTION_BAR_VIEWPORT_MARGIN,
-      ),
-    )
-  }
-
-  const maxLeft = Math.max(
-    SELECTION_BAR_VIEWPORT_MARGIN,
-    viewport.width - SELECTION_BAR_ESTIMATED_WIDTH - SELECTION_BAR_VIEWPORT_MARGIN,
-  )
-  const left = Math.max(
-    SELECTION_BAR_VIEWPORT_MARGIN,
-    Math.min(anchorCenterX - SELECTION_BAR_ESTIMATED_WIDTH / 2, maxLeft),
-  )
-  return { top: Math.round(top), left: Math.round(left), placement }
+export function formatLineRangeBadge(
+  startLine: number | null | undefined,
+  endLine: number | null | undefined,
+): string | null {
+  const s = clampLine(startLine)
+  const e = clampLine(endLine)
+  if (s && e && e > s) return `L${s}–L${e}`
+  if (s) return `L${s}`
+  return null
 }
 
 const MAX_EXCERPT_CHARS = 4000
@@ -315,7 +273,7 @@ function targetDisplayName(target: AgentTarget): string {
 
 /**
  * Unified entry point for workbench -> Agent handoff (Issue #336).
- * Reusable by Markdown selection bar, File Tree, Git, Terminal, and MindMap/Mermaid touchpoints.
+ * Reusable by Markdown editor context menu, File Tree, Git, Terminal, and MindMap/Mermaid touchpoints.
  */
 export async function sendToAgent(
   req: AgentHandoffRequest,
