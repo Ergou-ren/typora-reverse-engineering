@@ -65,6 +65,7 @@ export function captureSession(
       panel: ui.sidebarPanel,
       homeTab: ui.homeTab,
       width: ui.sidebarWidth,
+      railOrder: [...ui.sidebarRailOrder],
     },
     stage: remapTree(manager.tree, persistedRef),
     shelf: manager.shelf.filter((ref) => Boolean(cards[ref])),

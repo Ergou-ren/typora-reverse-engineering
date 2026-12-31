@@ -3,6 +3,7 @@
 // sidebar state and window geometry. Pure — unit-tested without the shell.
 import type { StageNode } from '../stage/splitTree'
 import { clampSidebarWidth, SIDEBAR_DEFAULT_WIDTH } from '../sidebarResize'
+import { normalizeRailOrder, type RailPanelId } from '../iconRailOrder'
 import { normalizeSplitLayout, type SplitLayout } from '../../modules/markdown/splitSync'
 
 export interface SessionCardState {
@@ -31,10 +32,12 @@ export interface Session {
   workspaceRoot: string | null
   sidebar: {
     open: boolean
-    panel: 'home' | 'search' | 'sessions' | 'git'
+    panel: RailPanelId
     homeTab: 'files' | 'outline' | 'annotations' | 'backlinks'
     /** Optional expanded sidebar width in px (Issue #138); defaults to 256. */
     width?: number
+    /** Optional custom left icon rail order (Issue #322); normalized to canonical default. */
+    railOrder?: RailPanelId[]
   }
   stage: StageNode | null
   shelf: string[]
@@ -117,6 +120,7 @@ export function parseSession(text: string): Session | null {
               ? 'backlinks'
               : 'files',
       width: sidebarWidth,
+      railOrder: normalizeRailOrder(sidebar.railOrder),
     },
     stage: validateNode(s.stage) ?? null,
     shelf: Array.isArray(s.shelf)

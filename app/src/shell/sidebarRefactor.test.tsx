@@ -11,14 +11,16 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
+import { installDispatcher } from '../commands/dispatcher'
 import { getCommand, registerCommand } from '../commands/registry'
 import { classifyFileIcon, createTreeModel } from './fileTree'
 import { FileTreePanel } from './FileTreePanel'
+import { DEFAULT_RAIL_ORDER, RAIL_ORDER_STORAGE_KEY } from './iconRailOrder'
 import { OutlinePanel } from './OutlinePanel'
 import { Sidebar } from './Sidebar'
 import type { CardManager } from './cardManager'
 import type { CardEvent, CardInstance, CardLocation, StructureNode } from './types'
-import { setUi } from './uiStore'
+import { getUi, setUi } from './uiStore'
 import type { WorkspaceController } from './workspaceController'
 
 function makeMutableCard(opts: {
@@ -109,9 +111,11 @@ describe('Sidebar refactor (Issue #272)', () => {
       workspaceRoot: '/ws',
       sidebarOpen: true,
       sidebarPanel: 'home',
+      sidebarRailOrder: [...DEFAULT_RAIL_ORDER],
       homeTab: 'files',
       treeVersion: 0,
     })
+    window.localStorage.removeItem(RAIL_ORDER_STORAGE_KEY)
   })
 
   afterEach(() => {
@@ -300,5 +304,152 @@ describe('Sidebar refactor (Issue #272)', () => {
       host.querySelectorAll<HTMLElement>('.wb-outlinerow')[1].click()
     })
     expect(pdfLocate).toHaveBeenCalledWith({ page: 3 })
+  })
+
+  it('reorders left icon rail via Pointer Events (>= 6px threshold), suppresses trailing click, pins bottom tools, cancels on Escape/pointercancel, and restores persisted order (Issue #322)', () => {
+    const makePointer = (
+      type: string,
+      opts: { clientX?: number; clientY: number; button?: number; pointerId?: number },
+    ) => {
+      const ev = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: opts.clientX ?? 22,
+        clientY: opts.clientY,
+        button: opts.button ?? 0,
+      })
+      Object.defineProperty(ev, 'pointerId', { value: opts.pointerId ?? 1 })
+      return ev
+    }
+
+    const tree = createTreeModel(async () => [], '/ws')
+    const controller = { tree, openFolder: async () => {} } as unknown as WorkspaceController
+    const mgr = makeFakeManager([], null)
+
+    root = createRoot(host)
+    act(() => {
+      root!.render(<Sidebar controller={controller} manager={mgr as unknown as CardManager} />)
+    })
+
+    const rail = host.querySelector<HTMLElement>('.wb-iconrail')!
+    const getPanelOrder = () =>
+      Array.from(rail.querySelectorAll<HTMLButtonElement>('[data-rail-panel]')).map((b) =>
+        b.getAttribute('data-rail-panel'),
+      )
+
+    const mockRailRects = () => {
+      const btns = Array.from(rail.querySelectorAll<HTMLButtonElement>('[data-rail-panel]'))
+      btns.forEach((btn, idx) => {
+        const top = 10 + idx * 36
+        vi.spyOn(btn, 'getBoundingClientRect').mockReturnValue({
+          left: 7,
+          top,
+          width: 30,
+          height: 30,
+          right: 37,
+          bottom: top + 30,
+          x: 7,
+          y: top,
+          toJSON: () => ({}),
+        } as DOMRect)
+      })
+    }
+
+    // Zero HTML5 draggable attributes anywhere in the icon rail
+    expect(rail.querySelectorAll('[draggable="true"]')).toHaveLength(0)
+    expect(getPanelOrder()).toEqual(['home', 'search', 'sessions', 'git'])
+    // Bottom utility container remains last child in the rail
+    expect(rail.lastElementChild?.classList.contains('wb-iconrail-bottom')).toBe(true)
+
+    // 1. Short click (< 6px vertical move) keeps normal panel switch/toggle behavior
+    mockRailRects()
+    const searchBtn = rail.querySelector<HTMLButtonElement>('[data-rail-panel="search"]')!
+    act(() => {
+      searchBtn.dispatchEvent(makePointer('pointerdown', { clientY: 60 }))
+      window.dispatchEvent(makePointer('pointermove', { clientY: 63 }))
+      window.dispatchEvent(makePointer('pointerup', { clientY: 63 }))
+      searchBtn.click()
+    })
+    expect(getUi().sidebarPanel).toBe('search')
+    expect(getUi().sidebarOpen).toBe(true)
+    expect(getPanelOrder()).toEqual(['home', 'search', 'sessions', 'git'])
+
+    // 2. Dragging `git` upward past `home` (>= 6px) shows ghost + C1 indicator, reorders DOM,
+    //    persists to localStorage, keeps bottom tools pinned, and suppresses trailing click
+    mockRailRects()
+    const gitBtn = rail.querySelector<HTMLButtonElement>('[data-rail-panel="git"]')!
+    act(() => {
+      gitBtn.dispatchEvent(makePointer('pointerdown', { clientY: 132 }))
+      window.dispatchEvent(makePointer('pointermove', { clientY: 14 }))
+    })
+    expect(document.body.classList.contains('wb-rail-dragging')).toBe(true)
+    expect(document.querySelector('.wb-rail-drag-ghost')).not.toBeNull()
+    expect(gitBtn.classList.contains('wb-rail-drag-source')).toBe(true)
+    expect(
+      rail.querySelector('[data-rail-panel="home"]')?.classList.contains('wb-rail-drop-before'),
+    ).toBe(true)
+
+    act(() => {
+      window.dispatchEvent(makePointer('pointerup', { clientY: 14 }))
+      // Browser synthetic click immediately after pointerup MUST be suppressed
+      gitBtn.click()
+    })
+    expect(document.body.classList.contains('wb-rail-dragging')).toBe(false)
+    expect(document.querySelector('.wb-rail-drag-ghost')).toBeNull()
+    expect(getPanelOrder()).toEqual(['git', 'home', 'search', 'sessions'])
+    // Active panel and sidebarOpen MUST remain untouched (still 'search', open)
+    expect(getUi().sidebarPanel).toBe('search')
+    expect(getUi().sidebarOpen).toBe(true)
+    expect(rail.lastElementChild?.classList.contains('wb-iconrail-bottom')).toBe(true)
+    expect(JSON.parse(window.localStorage.getItem(RAIL_ORDER_STORAGE_KEY) ?? '[]')).toEqual([
+      'git',
+      'home',
+      'search',
+      'sessions',
+    ])
+
+    // 3. Escape routed via ADR 0002 dispatcher cancels active drag cleanly without mutating order
+    const uninstall = installDispatcher({
+      getTable: () => [],
+      getActiveScopes: () => ['global'],
+      getContext: () => ({ editor: null, card: null }),
+      getOS: () => 'mac',
+    })
+    try {
+      mockRailRects()
+      const sessionsBtn = rail.querySelector<HTMLButtonElement>('[data-rail-panel="sessions"]')!
+      act(() => {
+        sessionsBtn.dispatchEvent(makePointer('pointerdown', { clientY: 132 }))
+        window.dispatchEvent(makePointer('pointermove', { clientY: 14 }))
+      })
+      expect(document.querySelector('.wb-rail-drag-ghost')).not.toBeNull()
+      act(() => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+        )
+      })
+      expect(document.querySelector('.wb-rail-drag-ghost')).toBeNull()
+      expect(document.body.classList.contains('wb-rail-dragging')).toBe(false)
+      expect(getPanelOrder()).toEqual(['git', 'home', 'search', 'sessions'])
+    } finally {
+      uninstall()
+    }
+
+    // 4. pointercancel also reverts cleanly without mutating order
+    mockRailRects()
+    const homeBtn = rail.querySelector<HTMLButtonElement>('[data-rail-panel="home"]')!
+    act(() => {
+      homeBtn.dispatchEvent(makePointer('pointerdown', { clientY: 60 }))
+      window.dispatchEvent(makePointer('pointermove', { clientY: 140 }))
+      window.dispatchEvent(makePointer('pointercancel', { clientY: 140 }))
+    })
+    expect(document.querySelector('.wb-rail-drag-ghost')).toBeNull()
+    expect(getPanelOrder()).toEqual(['git', 'home', 'search', 'sessions'])
+
+    // 5. Restoring persisted custom order updates DOM immediately
+    act(() => {
+      setUi({ sidebarRailOrder: ['sessions', 'git', 'search', 'home'] })
+    })
+    expect(getPanelOrder()).toEqual(['sessions', 'git', 'search', 'home'])
   })
 })

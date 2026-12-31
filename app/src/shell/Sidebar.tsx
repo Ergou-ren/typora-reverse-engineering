@@ -2,6 +2,7 @@
 // panel exists in v0.3 step 2 — search/sessions/bookmarks land later.
 import { t } from '../i18n'
 import { activeScopes, runCommand } from '../commands'
+import { registerKeyInterceptor } from '../commands/dispatcher'
 import {
   useEffect,
   useRef,
@@ -9,9 +10,18 @@ import {
   useSyncExternalStore,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { getUi, setUi, subscribeUi } from './uiStore'
+import {
+  computeRailDropSlot,
+  RAIL_DRAG_THRESHOLD_PX,
+  reorderRailItems,
+  type RailDropSlot,
+  type RailItemRect,
+  type RailPanelId,
+} from './iconRailOrder'
 import {
   clampSidebarWidth,
   maxSidebarWidth,
@@ -161,12 +171,196 @@ export function Sidebar(props: {
   const iconRailRef = useRef<HTMLDivElement>(null)
   const sidebarRef = useRef<HTMLDivElement>(null)
   const resizerRef = useRef<HTMLDivElement>(null)
+  const [railDragVisual, setRailDragVisual] = useState<{
+    draggedId: RailPanelId
+    targetId: RailPanelId | null
+    position: 'before' | 'after' | null
+  } | null>(null)
+  const railSuppressClickRef = useRef<RailPanelId | null>(null)
+  const railSuppressTimerRef = useRef<number | null>(null)
+  const railCancelDragRef = useRef<(() => void) | null>(null)
   const dragRef = useRef<{
     pointerId: number
     originX: number
     open: boolean
     latestWidth: number | null
   } | null>(null)
+
+  useEffect(() => {
+    return () => {
+      railCancelDragRef.current?.()
+      if (railSuppressTimerRef.current !== null) {
+        window.clearTimeout(railSuppressTimerRef.current)
+        railSuppressTimerRef.current = null
+      }
+    }
+  }, [])
+
+  const onRailBtnPointerDown = (e: ReactPointerEvent<HTMLButtonElement>, panelId: RailPanelId) => {
+    if (e.button !== 0) return
+    railCancelDragRef.current?.()
+
+    const sourceBtn = e.currentTarget
+    const btnRect = sourceBtn.getBoundingClientRect()
+    const pointerId = e.pointerId
+    const startY = e.clientY
+    const offsetX = e.clientX - btnRect.left
+    const offsetY = e.clientY - btnRect.top
+    const baseLeft = btnRect.left
+
+    let active = false
+    let disposed = false
+    let ghostEl: HTMLDivElement | null = null
+    let currentDrop: RailDropSlot | null = null
+    let unregisterKey: (() => void) | null = null
+
+    const scheduleSuppressClick = (id: RailPanelId) => {
+      railSuppressClickRef.current = id
+      if (railSuppressTimerRef.current !== null) {
+        window.clearTimeout(railSuppressTimerRef.current)
+      }
+      railSuppressTimerRef.current = window.setTimeout(() => {
+        railSuppressTimerRef.current = null
+        if (railSuppressClickRef.current === id) {
+          railSuppressClickRef.current = null
+        }
+      }, 0)
+    }
+
+    const positionGhost = (clientX: number, clientY: number) => {
+      if (!ghostEl) return
+      const rawLeft = clientX - offsetX
+      const x = Math.round(Math.max(baseLeft - 12, Math.min(baseLeft + 12, rawLeft)))
+      const y = Math.round(clientY - offsetY)
+      ghostEl.style.transform = `translate3d(${x}px, ${y}px, 0)`
+    }
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('pointercancel', onPointerCancel)
+      window.removeEventListener('blur', onWindowBlur)
+      if (unregisterKey) {
+        unregisterKey()
+        unregisterKey = null
+      }
+      if (ghostEl) {
+        ghostEl.remove()
+        ghostEl = null
+      }
+      document.body.classList.remove('wb-rail-dragging')
+      setRailDragVisual(null)
+      if (railCancelDragRef.current === cancel) {
+        railCancelDragRef.current = null
+      }
+    }
+
+    const cancel = () => {
+      if (disposed) return
+      disposed = true
+      if (active) scheduleSuppressClick(panelId)
+      cleanup()
+    }
+
+    const onPointerMove = (ev: PointerEvent) => {
+      if (disposed || ev.pointerId !== pointerId) return
+      if (!active) {
+        if (Math.abs(ev.clientY - startY) < RAIL_DRAG_THRESHOLD_PX) return
+        active = true
+        document.body.classList.add('wb-rail-dragging')
+        const ghost = document.createElement('div')
+        ghost.className = 'wb-rail-drag-ghost'
+        ghost.setAttribute('aria-hidden', 'true')
+        ghost.dataset.dragPanel = panelId
+        const clone = sourceBtn.cloneNode(true) as HTMLElement
+        clone.removeAttribute('data-rail-panel')
+        clone.removeAttribute('id')
+        while (clone.firstChild) ghost.appendChild(clone.firstChild)
+        document.body.appendChild(ghost)
+        ghostEl = ghost
+        positionGhost(ev.clientX, ev.clientY)
+        unregisterKey = registerKeyInterceptor((keyEv) => {
+          if (keyEv.key === 'Escape') {
+            cancel()
+            return true
+          }
+          return false
+        })
+        setRailDragVisual({ draggedId: panelId, targetId: null, position: null })
+      }
+      positionGhost(ev.clientX, ev.clientY)
+      const railEl = iconRailRef.current
+      if (!railEl) return
+      const order = getUi().sidebarRailOrder
+      const rects: RailItemRect[] = []
+      for (const id of order) {
+        const btn = railEl.querySelector<HTMLElement>(`[data-rail-panel="${id}"]`)
+        if (!btn) continue
+        const r = btn.getBoundingClientRect()
+        rects.push({ id, top: r.top, height: r.height })
+      }
+      const nextDrop = computeRailDropSlot(rects, panelId, ev.clientY)
+      if (
+        nextDrop?.targetId !== currentDrop?.targetId ||
+        nextDrop?.position !== currentDrop?.position ||
+        nextDrop?.insertIndex !== currentDrop?.insertIndex
+      ) {
+        currentDrop = nextDrop
+        setRailDragVisual({
+          draggedId: panelId,
+          targetId: nextDrop?.targetId ?? null,
+          position: nextDrop?.position ?? null,
+        })
+      }
+    }
+
+    const onPointerUp = (ev: PointerEvent) => {
+      if (disposed || ev.pointerId !== pointerId) return
+      disposed = true
+      const wasActive = active
+      const drop = currentDrop
+      cleanup()
+      if (wasActive) {
+        scheduleSuppressClick(panelId)
+        if (drop) {
+          const curOrder = getUi().sidebarRailOrder
+          const nextOrder = reorderRailItems(curOrder, panelId, drop.insertIndex)
+          if (nextOrder !== curOrder) {
+            setUi({ sidebarRailOrder: nextOrder })
+          }
+        }
+      }
+    }
+
+    const onPointerCancel = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return
+      cancel()
+    }
+
+    const onWindowBlur = () => {
+      cancel()
+    }
+
+    railCancelDragRef.current = cancel
+    window.addEventListener('pointermove', onPointerMove)
+    window.addEventListener('pointerup', onPointerUp)
+    window.addEventListener('pointercancel', onPointerCancel)
+    window.addEventListener('blur', onWindowBlur)
+  }
+
+  const onRailBtnClick = (e: ReactMouseEvent<HTMLButtonElement>, panelId: RailPanelId) => {
+    if (railSuppressClickRef.current === panelId) {
+      railSuppressClickRef.current = null
+      e.preventDefault()
+      e.stopPropagation()
+      return
+    }
+    if (ui.sidebarPanel === panelId) {
+      setUi({ sidebarOpen: !ui.sidebarOpen })
+    } else {
+      setUi({ sidebarPanel: panelId, sidebarOpen: true })
+    }
+  }
 
   // Clamp persisted/expanded sidebar width when the window narrows so the stage
   // always keeps at least STAGE_MIN_WIDTH.
@@ -394,73 +588,75 @@ export function Sidebar(props: {
   return (
     <>
       <div ref={iconRailRef} className="wb-iconrail">
-        <button
-          className={`wb-railbtn ${ui.sidebarOpen && ui.sidebarPanel === 'home' ? 'active' : ''}`}
-          title={t('sidebar.home')}
-          aria-label={t('sidebar.home')}
-          onClick={() =>
-            ui.sidebarPanel === 'home'
-              ? setUi({ sidebarOpen: !ui.sidebarOpen })
-              : setUi({ sidebarPanel: 'home', sidebarOpen: true })
-          }
-        >
-          <Icon icon={House} size={16} />
-        </button>
-        <button
-          className={`wb-railbtn ${ui.sidebarOpen && ui.sidebarPanel === 'search' ? 'active' : ''}`}
-          title={t('sidebar.search')}
-          aria-label={t('sidebar.search')}
-          onClick={() =>
-            ui.sidebarPanel === 'search'
-              ? setUi({ sidebarOpen: !ui.sidebarOpen })
-              : setUi({ sidebarPanel: 'search', sidebarOpen: true })
-          }
-        >
-          <Icon icon={Search} size={16} />
-        </button>
-        <button
-          className={`wb-railbtn ${ui.sidebarOpen && ui.sidebarPanel === 'sessions' ? 'active' : ''}`}
-          data-rail-panel="sessions"
-          title={t('sidebar.sessions')}
-          aria-label={t('sidebar.sessions')}
-          onClick={() =>
-            ui.sidebarPanel === 'sessions'
-              ? setUi({ sidebarOpen: !ui.sidebarOpen })
-              : setUi({ sidebarPanel: 'sessions', sidebarOpen: true })
-          }
-        >
-          <Icon icon={Terminal} size={16} />
-          {runningTerminals > 0 && (
-            <span
-              className="wb-railbadge"
-              data-count={runningTerminals}
-              aria-label={t('sidebar.runningTerminals', { count: runningTerminals })}
-            />
-          )}
-        </button>
-        <button
-          className={`wb-railbtn ${ui.sidebarOpen && ui.sidebarPanel === 'git' ? 'active' : ''}`}
-          data-rail-panel="git"
-          title={t('sidebar.git')}
-          aria-label={t('sidebar.git')}
-          onClick={() =>
-            ui.sidebarPanel === 'git'
-              ? setUi({ sidebarOpen: !ui.sidebarOpen })
-              : setUi({ sidebarPanel: 'git', sidebarOpen: true })
-          }
-        >
-          <Icon icon={GitPullRequest} size={16} />
-          {git.totalChanges > 0 && (
-            <span
-              className="wb-railbadge-count"
-              data-testid="git-rail-badge"
-              data-count={git.totalChanges}
-              aria-label={t('sidebar.gitChanges', { count: git.totalChanges })}
+        {ui.sidebarRailOrder.map((panelId) => {
+          const isActive = ui.sidebarOpen && ui.sidebarPanel === panelId
+          const isDragSource = railDragVisual?.draggedId === panelId
+          const isDropBefore =
+            railDragVisual?.targetId === panelId && railDragVisual.position === 'before'
+          const isDropAfter =
+            railDragVisual?.targetId === panelId && railDragVisual.position === 'after'
+          const btnClass = [
+            'wb-railbtn',
+            isActive ? 'active' : '',
+            isDragSource ? 'wb-rail-drag-source' : '',
+            isDropBefore ? 'wb-rail-drop-before' : '',
+            isDropAfter ? 'wb-rail-drop-after' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')
+
+          const label =
+            panelId === 'home'
+              ? t('sidebar.home')
+              : panelId === 'search'
+                ? t('sidebar.search')
+                : panelId === 'sessions'
+                  ? t('sidebar.sessions')
+                  : t('sidebar.git')
+
+          return (
+            <button
+              key={panelId}
+              type="button"
+              className={btnClass}
+              data-rail-panel={panelId}
+              title={label}
+              aria-label={label}
+              onPointerDown={(e) => onRailBtnPointerDown(e, panelId)}
+              onClick={(e) => onRailBtnClick(e, panelId)}
             >
-              {git.totalChanges > 99 ? '99+' : git.totalChanges}
-            </span>
-          )}
-        </button>
+              {panelId === 'home' && <Icon icon={House} size={16} />}
+              {panelId === 'search' && <Icon icon={Search} size={16} />}
+              {panelId === 'sessions' && (
+                <>
+                  <Icon icon={Terminal} size={16} />
+                  {runningTerminals > 0 && (
+                    <span
+                      className="wb-railbadge"
+                      data-count={runningTerminals}
+                      aria-label={t('sidebar.runningTerminals', { count: runningTerminals })}
+                    />
+                  )}
+                </>
+              )}
+              {panelId === 'git' && (
+                <>
+                  <Icon icon={GitPullRequest} size={16} />
+                  {git.totalChanges > 0 && (
+                    <span
+                      className="wb-railbadge-count"
+                      data-testid="git-rail-badge"
+                      data-count={git.totalChanges}
+                      aria-label={t('sidebar.gitChanges', { count: git.totalChanges })}
+                    >
+                      {git.totalChanges > 99 ? '99+' : git.totalChanges}
+                    </span>
+                  )}
+                </>
+              )}
+            </button>
+          )
+        })}
         <div className="wb-iconrail-bottom">
           {showUpdateBtn && (
             <button
