@@ -14,9 +14,108 @@ import {
 } from './agentHandoff'
 import type { CardManager } from './cardManager'
 import { isMarkdownCard } from './markdownGuard'
+import type { CardInstance } from './types'
 import { getUi, notifyInfo } from './uiStore'
 
 const MAX_SELECTION_EXCERPT = 4000
+const MAX_UNSAVED_CARD_EXCERPT = 2000
+
+const AGENT_FILE_HANDOFF_KINDS = new Set(['markdown', 'pdf', 'epub', 'table', 'drawing', 'mindmap'])
+
+/**
+ * Returns true for document / reader / data cards eligible for the card titlebar
+ * "Send to Agent ▸" handoff entry (Issue #337). Excludes Terminal / Git Diff cards
+ * which have dedicated touchpoints (#338 / #339).
+ */
+export function isCardAgentHandoffEligible(card: CardInstance | null | undefined): boolean {
+  if (!card) return false
+  if (AGENT_FILE_HANDOFF_KINDS.has(card.kind)) return true
+  if (card.kind === 'terminal' || card.kind === 'git-diff') return false
+  return Boolean(card.path())
+}
+
+/**
+ * Builds a safe Agent context attachment from a stage card without ever touching disk.
+ * Saved workspace files attach their relative/absolute path; unsaved Markdown drafts
+ * attach only their title and a bounded in-memory excerpt (O(slice), never doc.toString()).
+ */
+export function extractCardFileAttachment(
+  card: CardInstance,
+  workspaceRoot: string | null,
+): AgentContextAttachment {
+  const absPath = card.path()
+  const label = card.title() || 'untitled.md'
+
+  let relPath: string | null = null
+  if (absPath && workspaceRoot) {
+    const normRoot = workspaceRoot.replace(/\\/g, '/').replace(/\/+$/, '')
+    const normFile = absPath.replace(/\\/g, '/')
+    if (normRoot && normFile.startsWith(`${normRoot}/`)) {
+      relPath = normFile.slice(normRoot.length + 1)
+    }
+  }
+
+  let excerpt: string | null = null
+  if (!absPath && isMarkdownCard(card)) {
+    const editor = card.activeEditor?.() ?? card.view
+    const docLen = editor.state.doc.length
+    if (docLen > 0) {
+      const sliced = editor.state.sliceDoc(0, Math.min(docLen, MAX_UNSAVED_CARD_EXCERPT))
+      if (sliced.trim().length > 0) excerpt = sliced
+    }
+  }
+
+  return {
+    kind: 'file',
+    relPath,
+    absPath,
+    startLine: null,
+    endLine: null,
+    excerpt,
+    label,
+  }
+}
+
+export type CardFileAgentAction = 'attach' | 'summarize' | 'proofread'
+
+export async function dispatchCardFileToAgent(opts: {
+  card: CardInstance | null | undefined
+  action: CardFileAgentAction
+  target?: AgentHandoffTarget
+  source?: string
+  platform?: Platform
+}): Promise<boolean> {
+  if (!opts.card || !isCardAgentHandoffEligible(opts.card)) {
+    notifyInfo(t('agent.handoff.noActiveFile'))
+    return false
+  }
+  const attachment = extractCardFileAttachment(opts.card, getUi().workspaceRoot)
+  if (opts.action === 'attach') {
+    await sendToAgent(
+      {
+        target: opts.target,
+        contexts: [attachment],
+        autoSend: false,
+        source: opts.source ?? 'card:attach',
+      },
+      opts.platform ?? defaultPlatform,
+    )
+    return true
+  }
+  const prompt =
+    opts.action === 'summarize' ? t('agent.prompt.summarizeFile') : t('agent.prompt.proofreadFile')
+  await sendToAgent(
+    {
+      target: opts.target,
+      contexts: [attachment],
+      prompt,
+      autoSend: true,
+      source: opts.source ?? `card:${opts.action}`,
+    },
+    opts.platform ?? defaultPlatform,
+  )
+  return true
+}
 
 /**
  * Extracts a safe context attachment from the focused (or last focused) Markdown card.
@@ -154,6 +253,23 @@ export function agentHandoffCommands(hooks: AgentHandoffCommandHooks): {
     return true
   }
 
+  const runCardFileAction = (action: CardFileAgentAction) => {
+    const mgr = hooks.getManager()
+    const card =
+      mgr?.focused && isCardAgentHandoffEligible(mgr.focused)
+        ? mgr.focused
+        : mgr?.lastMarkdownCard && isCardAgentHandoffEligible(mgr.lastMarkdownCard)
+          ? mgr.lastMarkdownCard
+          : null
+    void dispatchCardFileToAgent({
+      card,
+      action,
+      source: `command:${action}`,
+      platform: hooks.platform,
+    })
+    return true
+  }
+
   const commands: Command[] = [
     {
       id: 'agent.askSelection',
@@ -190,6 +306,33 @@ export function agentHandoffCommands(hooks: AgentHandoffCommandHooks): {
       palette: true,
       keywords: ['agent', 'explain', 'codex', 'antigravity', 'jieshi'],
       run: () => runPreset('explain'),
+    },
+    {
+      id: 'agent.attachActiveFile',
+      title: 'Agent: Attach Active File to Composer',
+      titleKey: 'cmd.agent.attachActiveFile',
+      scope: 'global',
+      palette: true,
+      keywords: ['agent', 'attach', 'file', 'document', 'codex', 'antigravity', 'fujia', 'wenjian'],
+      run: () => runCardFileAction('attach'),
+    },
+    {
+      id: 'agent.summarizeActiveFile',
+      title: 'Agent: Summarize Active Document',
+      titleKey: 'cmd.agent.summarizeActiveFile',
+      scope: 'global',
+      palette: true,
+      keywords: ['agent', 'summarize', 'summary', 'tldr', 'codex', 'antigravity', 'zongjie'],
+      run: () => runCardFileAction('summarize'),
+    },
+    {
+      id: 'agent.proofreadActiveFile',
+      title: 'Agent: Proofread Terms & Broken Links',
+      titleKey: 'cmd.agent.proofreadActiveFile',
+      scope: 'global',
+      palette: true,
+      keywords: ['agent', 'proofread', 'terms', 'links', 'wikilink', 'jiaodui', 'silian'],
+      run: () => runCardFileAction('proofread'),
     },
   ]
 

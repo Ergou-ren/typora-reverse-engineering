@@ -34,6 +34,7 @@ import {
   type FileTreeContextTarget,
   type FileTreeMenuAction,
 } from './FileTreeContextMenu'
+import { sendToAgent, type AgentContextAttachment } from './agentHandoff'
 import {
   BookOpen,
   Check,
@@ -649,6 +650,47 @@ export function FileTreePanel(props: {
             }),
           )
         }
+        return
+      }
+      case 'agent-attach':
+      case 'agent-summarize':
+      case 'agent-proofread': {
+        if (target.kind !== 'file' && target.kind !== 'folder') return
+        const rel = computeRelativePath(ui.workspaceRoot, target.path)
+        const attachment: AgentContextAttachment = {
+          kind: target.kind === 'folder' ? 'directory' : 'file',
+          relPath: rel !== target.path ? rel : null,
+          absPath: target.path,
+          startLine: null,
+          endLine: null,
+          excerpt: null,
+          label: target.name,
+        }
+        if (action.type === 'agent-attach') {
+          await sendToAgent(
+            {
+              target: action.target,
+              contexts: [attachment],
+              autoSend: false,
+              source: target.kind === 'folder' ? 'filetree:attach-dir' : 'filetree:attach-file',
+            },
+            platform,
+          )
+          return
+        }
+        const prompt =
+          action.type === 'agent-summarize'
+            ? t('agent.prompt.summarizeFile')
+            : t('agent.prompt.proofreadFile')
+        await sendToAgent(
+          {
+            contexts: [attachment],
+            prompt,
+            autoSend: true,
+            source: `filetree:${action.type}`,
+          },
+          platform,
+        )
         return
       }
     }

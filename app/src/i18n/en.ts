@@ -1402,6 +1402,25 @@ const en: typeof zh = {
     '{agent} is currently responding — kept context & prompt in composer for the next turn',
   'agent.handoff.sendFailed':
     'Could not dispatch to {agent} — preserved context & prompt in the composer',
+  'agent.handoff.noActiveFile': 'No active document or file card available to attach',
+
+  // ---- File Tree & Card Titlebar Send-to-Agent Handoff (Issue #337) ----
+  'fileTree.menu.sendToAgent': 'Send to Agent',
+  'fileTree.menu.agentAttachDir': 'Attach Folder Context',
+  'card.menu.ariaLabel': 'Card Titlebar Menu',
+  'card.menu.sendToAgent': 'Send to Agent',
+  'agent.menu.attachToComposer': 'Attach to Composer',
+  'agent.menu.summarizeFile': 'Summarize Key Points',
+  'agent.menu.proofreadFile': 'Proofread Terms & Links',
+  'agent.menu.targetAntigravity': 'Target: Antigravity',
+  'agent.menu.targetCodex': 'Target: Codex',
+  'agent.prompt.summarizeFile':
+    'Summarize the key points, main conclusions, and open questions from the attached document.',
+  'agent.prompt.proofreadFile':
+    'Proofread the attached document for terminology consistency, broken links, and Wikilink issues, listing exact locations and suggested fixes.',
+  'cmd.agent.attachActiveFile': 'Agent: Attach Active File to Composer',
+  'cmd.agent.summarizeActiveFile': 'Agent: Summarize Active Document',
+  'cmd.agent.proofreadActiveFile': 'Agent: Proofread Terms & Broken Links',
 }
 
 export default en

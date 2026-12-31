@@ -4373,7 +4373,8 @@ body.wb-resizing-row * {
   overflow: hidden;
 }
 
-.wb-card-collapse {
+.wb-card-collapse,
+.wb-card-agent-btn {
   border: none;
   background: transparent;
   width: 22px;
@@ -4389,7 +4390,9 @@ body.wb-resizing-row * {
     background-color var(--dur-fast) ease,
     color var(--dur-fast) ease;
 }
-.wb-card-collapse:hover {
+.wb-card-collapse:hover,
+.wb-card-agent-btn:hover,
+.wb-card-agent-btn.is-open {
   background: var(--sb-hover);
   color: var(--sb-ink-strong);
 }
