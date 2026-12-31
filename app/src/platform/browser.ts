@@ -5,6 +5,14 @@ import type {
   AnnotationAnchorV2,
   AnnotationRecord,
   AnnotationUpsertInput,
+  CodexApprovalDecision,
+  CodexConnectionInfo,
+  CodexEvent,
+  CodexInstallMethod,
+  CodexInstallStarted,
+  CodexModelInfo,
+  CodexProbeResult,
+  CodexThreadSummary,
   EpubBookMeta,
   EpubChapterContent,
   GitBranchInfo,
@@ -56,6 +64,107 @@ interface BrowserMockMdIndex {
 }
 const browserMockMdIndex = new Map<string, BrowserMockMdIndex>()
 const browserMdIndexListeners = new Set<(workspaceRoot: string) => void>()
+
+interface BrowserMockCodexState {
+  available: boolean
+  binaryPath: string | null
+  version: string | null
+  error: string | null
+  availableInstallers: CodexInstallMethod[]
+  connected: boolean
+  workspaceRoot: string | null
+  models: CodexModelInfo[]
+  threads: CodexThreadSummary[]
+  nextThreadSeq: number
+  nextTurnSeq: number
+  approvalDecisions: Array<{ requestId: string; decision: CodexApprovalDecision }>
+  interruptedTurns: Array<{ threadId: string; turnId?: string }>
+  installCalls: CodexInstallMethod[]
+  cancelInstallCount: number
+  onInstall?: (method: CodexInstallMethod) => void
+  onTurnStart?: (args: {
+    threadId: string
+    input: string
+    contextFiles: import('./types').CodexContextFile[]
+    model?: string
+    approvalPolicy?: import('./types').CodexApprovalPolicy
+    turnId: string
+  }) => void
+}
+
+const browserCodexListeners = new Set<(ev: CodexEvent) => void>()
+const browserMockCodex: BrowserMockCodexState = {
+  available: false,
+  binaryPath: null,
+  version: null,
+  error: 'codex CLI not found in browser mock',
+  availableInstallers: [],
+  connected: false,
+  workspaceRoot: null,
+  models: [],
+  threads: [],
+  nextThreadSeq: 1,
+  nextTurnSeq: 1,
+  approvalDecisions: [],
+  interruptedTurns: [],
+  installCalls: [],
+  cancelInstallCount: 0,
+}
+
+/** Test helper: configures in-memory Codex mock state for `browserPlatform`. */
+export function seedBrowserMockCodex(patch: Partial<BrowserMockCodexState>): void {
+  Object.assign(browserMockCodex, patch)
+  if (patch.models) {
+    browserMockCodex.models = patch.models.map((m) => ({ ...m }))
+  }
+  if (patch.threads) {
+    browserMockCodex.threads = patch.threads.map((t) => ({ ...t }))
+  }
+  if (patch.availableInstallers) {
+    browserMockCodex.availableInstallers = [...patch.availableInstallers]
+  }
+}
+
+/** Test helper: emits a synthetic `CodexEvent` to all browserPlatform listeners. */
+export function emitBrowserMockCodexEvent(event: CodexEvent): void {
+  for (const cb of browserCodexListeners) cb(event)
+}
+
+/** Test helper: reads recorded approval decisions / interrupts / install calls from the browser mock. */
+export function getBrowserMockCodexCalls(): {
+  approvalDecisions: Array<{ requestId: string; decision: CodexApprovalDecision }>
+  interruptedTurns: Array<{ threadId: string; turnId?: string }>
+  installCalls: CodexInstallMethod[]
+  cancelInstallCount: number
+} {
+  return {
+    approvalDecisions: [...browserMockCodex.approvalDecisions],
+    interruptedTurns: [...browserMockCodex.interruptedTurns],
+    installCalls: [...browserMockCodex.installCalls],
+    cancelInstallCount: browserMockCodex.cancelInstallCount,
+  }
+}
+
+/** Test helper: resets browserPlatform Codex mock state between tests. */
+export function clearBrowserMockCodex(): void {
+  browserMockCodex.available = false
+  browserMockCodex.binaryPath = null
+  browserMockCodex.version = null
+  browserMockCodex.error = 'codex CLI not found in browser mock'
+  browserMockCodex.availableInstallers = []
+  browserMockCodex.connected = false
+  browserMockCodex.workspaceRoot = null
+  browserMockCodex.models = []
+  browserMockCodex.threads = []
+  browserMockCodex.nextThreadSeq = 1
+  browserMockCodex.nextTurnSeq = 1
+  browserMockCodex.approvalDecisions = []
+  browserMockCodex.interruptedTurns = []
+  browserMockCodex.installCalls = []
+  browserMockCodex.cancelInstallCount = 0
+  browserMockCodex.onInstall = undefined
+  browserMockCodex.onTurnStart = undefined
+}
 
 /** Test helper: seeds in-memory v0.8 derived Markdown index data for `browserPlatform`. */
 export function seedBrowserMockMdIndex(
@@ -1444,6 +1553,114 @@ export const browserPlatform: Platform = {
       oldLabel: staged ? 'HEAD' : 'Index',
       newLabel: staged ? 'Staged' : 'Working Tree',
       hunks: [],
+    }
+  },
+  codexProbe: async (): Promise<CodexProbeResult> => ({
+    available: browserMockCodex.available,
+    binaryPath: browserMockCodex.binaryPath,
+    version: browserMockCodex.version,
+    error: browserMockCodex.available ? null : browserMockCodex.error,
+    availableInstallers: [...browserMockCodex.availableInstallers],
+  }),
+  codexInstall: async (method): Promise<CodexInstallStarted> => {
+    if (method !== 'npm' && method !== 'brew') {
+      throw new Error(`unsupported install method '${String(method)}'`)
+    }
+    if (!browserMockCodex.availableInstallers.includes(method)) {
+      throw new Error(`${method} was not found in browser mock`)
+    }
+    browserMockCodex.installCalls.push(method)
+    const commandPreview =
+      method === 'npm' ? 'npm install -g @openai/codex' : 'brew install --cask codex'
+    browserMockCodex.onInstall?.(method)
+    return { method, commandPreview }
+  },
+  codexCancelInstall: async () => {
+    browserMockCodex.cancelInstallCount += 1
+  },
+  codexConnect: async (workspaceRoot): Promise<CodexConnectionInfo> => {
+    if (!browserMockCodex.available) {
+      throw new Error(browserMockCodex.error ?? 'codex CLI not found')
+    }
+    browserMockCodex.connected = true
+    browserMockCodex.workspaceRoot = workspaceRoot
+    const info: CodexConnectionInfo = {
+      connected: true,
+      workspaceRoot,
+      binaryPath: browserMockCodex.binaryPath ?? '/mock/bin/codex',
+      serverName: 'codex-app-server',
+      serverVersion: browserMockCodex.version ?? '0.180.0-mock',
+    }
+    emitBrowserMockCodexEvent({
+      type: 'connectionState',
+      connected: true,
+      workspaceRoot,
+      serverVersion: info.serverVersion,
+      reason: null,
+    })
+    return info
+  },
+  codexDisconnect: async () => {
+    const prevRoot = browserMockCodex.workspaceRoot
+    browserMockCodex.connected = false
+    browserMockCodex.workspaceRoot = null
+    emitBrowserMockCodexEvent({
+      type: 'connectionState',
+      connected: false,
+      workspaceRoot: prevRoot,
+      serverVersion: null,
+      reason: 'disconnected',
+    })
+  },
+  codexModelList: async () => {
+    if (!browserMockCodex.connected) throw new Error('codex app-server is not connected')
+    return browserMockCodex.models.map((m) => ({ ...m }))
+  },
+  codexThreadList: async () => {
+    if (!browserMockCodex.connected) throw new Error('codex app-server is not connected')
+    return browserMockCodex.threads.map((t) => ({ ...t }))
+  },
+  codexThreadStart: async (workspaceRoot) => {
+    if (!browserMockCodex.connected) throw new Error('codex app-server is not connected')
+    const id = `thread-${browserMockCodex.nextThreadSeq++}`
+    const thread: CodexThreadSummary = {
+      id,
+      title: 'New thread',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      cwd: workspaceRoot,
+    }
+    browserMockCodex.threads.unshift(thread)
+    return { ...thread }
+  },
+  codexTurnStart: async (threadId, input, contextFiles, model, approvalPolicy) => {
+    if (!browserMockCodex.connected) throw new Error('codex app-server is not connected')
+    const turnId = `turn-${browserMockCodex.nextTurnSeq++}`
+    browserMockCodex.onTurnStart?.({
+      threadId,
+      input,
+      contextFiles,
+      model,
+      approvalPolicy,
+      turnId,
+    })
+    return { threadId, turnId, status: 'in_progress' }
+  },
+  codexTurnInterrupt: async (threadId, turnId) => {
+    browserMockCodex.interruptedTurns.push({ threadId, turnId })
+  },
+  codexRespondApproval: async (requestId, decision) => {
+    browserMockCodex.approvalDecisions.push({ requestId, decision })
+    emitBrowserMockCodexEvent({
+      type: 'approvalResolved',
+      requestId,
+      decision,
+    })
+  },
+  onCodexEvent: (cb) => {
+    browserCodexListeners.add(cb)
+    return () => {
+      browserCodexListeners.delete(cb)
     }
   },
   gitIgnoreAppend: async (workspaceRoot, pattern) => {

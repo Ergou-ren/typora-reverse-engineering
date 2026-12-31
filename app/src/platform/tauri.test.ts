@@ -942,6 +942,122 @@ describe('tauriPlatform terminal PTY bridge (ADR 0010)', () => {
     })
   })
 
+  it('invokes all 11 Codex app-server & installer commands and subscribes to codex-event (ADR 0024, Issue #324)', async () => {
+    harness.reset()
+    harness.invokeMock.mockClear()
+    harness.listenMock.mockClear()
+
+    harness.invokeMock.mockResolvedValueOnce({
+      available: true,
+      binaryPath: '/opt/homebrew/bin/codex',
+      version: '0.180.0',
+      error: null,
+      availableInstallers: ['npm', 'brew'],
+    })
+    const probe = await tauriPlatform.codexProbe()
+    expect(probe.available).toBe(true)
+    expect(probe.availableInstallers).toEqual(['npm', 'brew'])
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('codex_probe')
+
+    harness.invokeMock.mockResolvedValueOnce({
+      method: 'npm',
+      commandPreview: 'npm install -g @openai/codex',
+    })
+    const started = await tauriPlatform.codexInstall('npm')
+    expect(started.method).toBe('npm')
+    expect(started.commandPreview).toBe('npm install -g @openai/codex')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('codex_install', { method: 'npm' })
+
+    harness.invokeMock.mockResolvedValueOnce(undefined)
+    await tauriPlatform.codexCancelInstall()
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('codex_cancel_install')
+
+    harness.invokeMock.mockResolvedValueOnce({
+      connected: true,
+      workspaceRoot: '/ws',
+      binaryPath: '/opt/homebrew/bin/codex',
+      serverName: 'codex-app-server',
+      serverVersion: '0.180.0',
+    })
+    await tauriPlatform.codexConnect('/ws')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('codex_connect', { workspaceRoot: '/ws' })
+
+    harness.invokeMock.mockResolvedValueOnce([
+      {
+        id: 'gpt-5.3-codex',
+        displayName: 'GPT-5.3 Codex',
+        description: 'Default coding model',
+        isDefault: true,
+      },
+    ])
+    const models = await tauriPlatform.codexModelList()
+    expect(models).toHaveLength(1)
+    expect(models[0].id).toBe('gpt-5.3-codex')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('codex_model_list')
+
+    harness.invokeMock.mockResolvedValueOnce([])
+    await tauriPlatform.codexThreadList('/ws')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('codex_thread_list', {
+      workspaceRoot: '/ws',
+    })
+
+    harness.invokeMock.mockResolvedValueOnce({
+      id: 'thr-1',
+      title: 'New thread',
+      createdAt: null,
+      updatedAt: null,
+      cwd: '/ws',
+    })
+    await tauriPlatform.codexThreadStart('/ws')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('codex_thread_start', {
+      workspaceRoot: '/ws',
+    })
+
+    harness.invokeMock.mockResolvedValueOnce({
+      threadId: 'thr-1',
+      turnId: 'turn-1',
+      status: 'in_progress',
+    })
+    await tauriPlatform.codexTurnStart(
+      'thr-1',
+      'Polish section 2',
+      [{ path: 'design.md', startLine: 18, endLine: 32 }],
+      'gpt-5-codex',
+      'on-request',
+    )
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('codex_turn_start', {
+      threadId: 'thr-1',
+      input: 'Polish section 2',
+      contextFiles: [{ path: 'design.md', startLine: 18, endLine: 32 }],
+      model: 'gpt-5-codex',
+      approvalPolicy: 'on-request',
+    })
+
+    harness.invokeMock.mockResolvedValueOnce(undefined)
+    await tauriPlatform.codexTurnInterrupt('thr-1', 'turn-1')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('codex_turn_interrupt', {
+      threadId: 'thr-1',
+      turnId: 'turn-1',
+    })
+
+    harness.invokeMock.mockResolvedValueOnce(undefined)
+    await tauriPlatform.codexRespondApproval('approval-1', 'allow_once')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('codex_respond_approval', {
+      requestId: 'approval-1',
+      decision: 'allow_once',
+    })
+
+    harness.invokeMock.mockResolvedValueOnce(undefined)
+    await tauriPlatform.codexDisconnect()
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('codex_disconnect')
+
+    const events: string[] = []
+    const unsub = tauriPlatform.onCodexEvent((ev) => events.push(ev.type))
+    await Promise.resolve()
+    expect(harness.listenMock).toHaveBeenCalledWith('codex-event', expect.any(Function))
+    unsub()
+  })
+
   it('invokes git_ignore_append and git_undo_last_commit with exact args (Issue #330)', async () => {
     harness.reset()
     harness.invokeMock.mockClear()

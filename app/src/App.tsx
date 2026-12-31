@@ -15,6 +15,8 @@ import { tableCommands } from './modules/table/commands'
 import { mindmapCommands } from './modules/mindmap/commands'
 import { gitCommands } from './modules/git/commands'
 import { refreshGitStatus } from './shell/gitStore'
+import { codexCommands } from './shell/codexCommands'
+import { connectCodex, createCodexThread, disconnectCodex } from './shell/codexStore'
 import { startTasksStore } from './modules/tasks/taskStore'
 import { platform } from './platform'
 import { welcomeDocument } from './i18n/welcome'
@@ -364,6 +366,40 @@ const mindmapCmds = mindmapCommands(mindmapHooks)
 registerModule(mindmapCmds.commands, mindmapCmds.bindings)
 const gitCmds = gitCommands(gitHooks)
 registerModule(gitCmds.commands, gitCmds.bindings)
+const codexCmds = codexCommands({
+  togglePanel: () => {
+    const cur = getUi()
+    if (cur.rightRailOrder.includes('codex')) {
+      if (cur.rightSidebarOpen && cur.rightSidebarPanel === 'codex') {
+        setUi({ rightSidebarOpen: false })
+      } else {
+        activateSidebarPanel('codex')
+      }
+      return
+    }
+    if (cur.sidebarOpen && cur.sidebarPanel === 'codex') {
+      setUi({ sidebarOpen: false })
+    } else {
+      activateSidebarPanel('codex')
+    }
+  },
+  newThread: async () => {
+    activateSidebarPanel('codex')
+    const root = getUi().workspaceRoot
+    if (!root) return
+    await createCodexThread(root, platform)
+  },
+  connect: async () => {
+    activateSidebarPanel('codex')
+    const root = getUi().workspaceRoot
+    if (!root) return
+    await connectCodex(root, platform)
+  },
+  disconnect: async () => {
+    await disconnectCodex(platform)
+  },
+})
+registerModule(codexCmds.commands, codexCmds.bindings)
 
 export default function App() {
   const [shell, setShell] = useState<{
