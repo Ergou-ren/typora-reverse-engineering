@@ -10709,6 +10709,34 @@ body.wb-shelf-dragging {
   margin-top: var(--space-1);
 }
 
+.wb-codex-autoconnect-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2-5) var(--space-3);
+  background: var(--sb-card-bg);
+  border: 1px solid var(--sb-card-border);
+  border-radius: var(--radius-card);
+  color: var(--sb-ink);
+  font-size: var(--text-sm);
+  margin-top: var(--space-1);
+}
+
+.wb-codex-autoconnect-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--codex-send-fg);
+  flex: 0 0 auto;
+  animation: wb-agent-pulse var(--dur-flash) ease-in-out infinite alternate;
+}
+
+.wb-codex-autoconnect-text {
+  font-size: var(--text-sm);
+  color: var(--sb-ink);
+  line-height: 1.4;
+}
+
 .wb-codex-action-row {
   display: flex;
   align-items: center;
@@ -11529,29 +11557,39 @@ body.wb-shelf-dragging {
 
 .wb-codex-composer-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-1-5);
+  min-width: 0;
   padding-top: var(--space-1);
   border-top: 1px solid var(--sb-card-divider);
 }
 
 .wb-codex-composer-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
+  flex: 1 1 auto;
   min-width: 0;
+  max-width: 100%;
 }
 
 .wb-codex-select {
   height: 24px;
-  max-width: 148px;
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: min(148px, 100%);
   padding: 0 4px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--sb-ink-muted);
   font-size: var(--text-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -11568,12 +11606,14 @@ body.wb-shelf-dragging {
   justify-content: center;
   height: 26px;
   padding: 0 var(--space-2-5);
+  margin-left: auto;
   background: var(--codex-send-bg);
   border: 1px solid var(--codex-send-border);
   border-radius: var(--radius-md);
   color: var(--codex-send-fg);
   font-size: var(--text-xs);
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   flex: 0 0 auto;
 }
@@ -11589,6 +11629,8 @@ body.wb-shelf-dragging {
 
 .wb-codex-stop-btn {
   flex: 0 0 auto;
+  margin-left: auto;
+  white-space: nowrap;
 }
 
 /* ---- Antigravity CLI Panel — Plan B + Scheme 1 Swiss Editorial (ADR 0025, Issue #332) ---- */
@@ -11840,6 +11882,51 @@ body.wb-shelf-dragging {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+
+.wb-agy-autoconnect-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2-5) var(--space-3);
+  border: 1px solid var(--sb-card-border);
+  border-radius: var(--radius-card);
+  background: var(--sb-card-bg);
+  box-shadow: var(--sb-card-shadow);
+  color: var(--sb-ink);
+  font-size: var(--text-sm);
+}
+
+.wb-agy-autoconnect-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--agy-accent-fg);
+  flex: 0 0 auto;
+  animation: wb-agent-pulse var(--dur-flash) ease-in-out infinite alternate;
+}
+
+.wb-agy-autoconnect-text {
+  font-size: var(--text-sm);
+  color: var(--sb-ink);
+  line-height: 1.4;
+}
+
+@keyframes wb-agent-pulse {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wb-agy-autoconnect-dot,
+  .wb-codex-autoconnect-dot {
+    animation: none;
+    opacity: 0.85;
+  }
 }
 
 .wb-agy-action-row {
@@ -12512,9 +12599,21 @@ body.wb-shelf-dragging {
 
 .wb-agy-composer-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.wb-agy-composer-bar > .wb-agy-btn {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.wb-agy-composer-bar > :last-child {
+  margin-left: auto;
+  flex: 0 0 auto;
 }
 
 .wb-agy-kbd {
