@@ -1434,6 +1434,25 @@ const zh = {
   'git.agent.reviewDiffPrompt':
     '请审查 `{path}`（{scope}）的本次 Git Diff 变更：重点检查潜在回归、边界条件、错误处理以及文档错别字或表述歧义，并按严重程度给出简洁修改建议。',
   'git.agent.noActiveDiffCard': '请先打开并聚焦一张 Git Diff 卡片',
+
+  // ---- Terminal / SSH Card Agent Error Diagnosis (Issue #339) ----
+  'cmd.agent.diagnoseTerminal': 'Agent：诊断终端最近报错',
+  'terminal.diagnoseRecentError': '诊断最近报错',
+  'terminal.diagnoseRecentErrorTip': '抓取当前选区或最近 40 行终端输出，交由首选 AI Agent 诊断报错',
+  'terminal.diagnoseEmpty': '终端暂无可诊断的输出内容',
+  'terminal.diagnoseEmptySelection': '请先在终端中选中报错或输出片段',
+  'terminal.menu.ariaLabel': '终端右键菜单',
+  'terminal.menu.copy': '复制',
+  'terminal.menu.paste': '粘贴',
+  'terminal.menu.insertMarkdown': '插入到 Markdown',
+  'terminal.menu.sendSelectionToAgent': '发给 Agent 排查',
+  'terminal.menu.diagnoseRecentError': '诊断最近报错',
+  'agent.prompt.diagnoseTerminal':
+    '请诊断上述终端最近输出中的报错原因，定位相关文件与根因，并给出可执行的修复方案。',
+  'agent.prompt.diagnoseTerminalSelection':
+    '请结合上述选中的终端输出与工作目录，排查报错原因并给出具体修复建议。',
+  'agent.prompt.diagnoseSshTerminal':
+    '请结合上述远端 SSH 终端输出，排查报错原因并给出可执行的修复建议。',
 }
 
 export default zh

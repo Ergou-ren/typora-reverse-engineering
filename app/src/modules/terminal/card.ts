@@ -17,7 +17,8 @@ import {
 } from '../../settings/store'
 import type { CardContext, CardEvent, CardInput, CardInstance } from '../../shell/types'
 import type { SshTargetInput } from '../../platform/types'
-import { openConfirmDialog, type ConfirmDialogOptions } from '../../shell/uiStore'
+import { sendToAgent } from '../../shell/agentHandoff'
+import { getUi, openConfirmDialog, type ConfirmDialogOptions } from '../../shell/uiStore'
 import { createDomIcon } from '../../ui/domIcons'
 import { formatTerminalOutputBlock } from './ansiStrip'
 import { formatSshCardTitle, formatSshSessionTarget } from './sshTarget'
@@ -28,6 +29,11 @@ import {
 } from './backend'
 import type { TerminalControllableCard } from './commands'
 import { classifyTerminalKey, formatBracketedPaste, isSafeWebLinkUrl } from './keyPolicy'
+import {
+  TerminalContextMenuController,
+  type TerminalContextMenuAction,
+} from './terminalContextMenu'
+import { extractTerminalDiagnosticContext, type TerminalBufferLike } from './terminalDiagnostic'
 import {
   readTerminalColorScheme,
   readTerminalSurfaceTone,
@@ -41,6 +47,9 @@ import './styles.css'
 export interface TerminalLike {
   readonly cols: number
   readonly rows: number
+  readonly buffer?: {
+    readonly active: TerminalBufferLike
+  }
   options: {
     theme?: ITheme
     fontFamily?: string
@@ -143,6 +152,8 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
   private selectionBarEl: HTMLElement | null = null
   private viewportEl: HTMLElement | null = null
   private errorEl: HTMLElement | null = null
+  private contextMenu = new TerminalContextMenuController()
+  private onViewportContextMenu: ((e: MouseEvent) => void) | null = null
 
   private term: TerminalLike | null = null
   private fitAddon: FitAddonLike | null = null
@@ -343,6 +354,23 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     const viewport = document.createElement('div')
     viewport.className = 'wb-terminal-viewport'
 
+    this.onViewportContextMenu = (e: MouseEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const rawSel = this.term?.hasSelection() ? this.term.getSelection() : ''
+      const hasSelection = rawSel.trim().length > 0
+      const canPaste = !this.disposed && !this.exited && Boolean(this.sessionId)
+      this.contextMenu.open({
+        x: e.clientX,
+        y: e.clientY,
+        hasSelection,
+        canPaste,
+        onAction: (action) => this.handleContextMenuAction(action, rawSel),
+        onClose: () => this.focus(),
+      })
+    }
+    viewport.addEventListener('contextmenu', this.onViewportContextMenu)
+
     stage.append(selectionBar, viewport)
     root.append(exitBar, stage)
     container.appendChild(root)
@@ -403,6 +431,51 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     }
     this.syncExitBanner()
     this.syncSelectionBar()
+  }
+
+  /**
+   * Renders the compact pure-paper soft C1 "✦ Diagnose Recent Error" action pill
+   * inside the card titlebar (Issue #339, works on both local & SSH terminals).
+   */
+  mountTitleBarActions(el: HTMLElement): () => void {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'wb-term-diagnose-btn'
+    btn.dataset.terminalAction = 'diagnose-error'
+
+    const icon = createDomIcon('sparkles', { size: 12 })
+    const label = document.createElement('span')
+    label.className = 'wb-term-diagnose-label'
+    btn.append(icon, label)
+
+    const stopDragAndPreserveSelection = (e: Event) => {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    btn.addEventListener('pointerdown', (e) => {
+      e.stopPropagation()
+    })
+    btn.addEventListener('mousedown', stopDragAndPreserveSelection)
+    btn.addEventListener('click', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      void this.diagnoseRecentError()
+    })
+
+    const syncLabel = () => {
+      const text = t('terminal.diagnoseRecentError')
+      label.textContent = text
+      btn.title = t('terminal.diagnoseRecentErrorTip')
+      btn.setAttribute('aria-label', text)
+    }
+
+    syncLabel()
+    el.replaceChildren(btn)
+    const unsubLocale = onLocaleChange(syncLabel)
+    return () => {
+      unsubLocale()
+      el.replaceChildren()
+    }
   }
 
   /**
@@ -537,6 +610,11 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
   }
 
   private teardownView(): void {
+    this.contextMenu.close(false)
+    if (this.viewportEl && this.onViewportContextMenu) {
+      this.viewportEl.removeEventListener('contextmenu', this.onViewportContextMenu)
+    }
+    this.onViewportContextMenu = null
     if (this.resizeRaf !== null && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(this.resizeRaf)
       this.resizeRaf = null
@@ -629,6 +707,85 @@ export class TerminalCard implements CardInstance, TerminalControllableCard {
     this.syncSelectionBar()
     this.ctx.notify('success', t('terminal.insertedToMarkdown'))
     return true
+  }
+
+  /**
+   * Extracts diagnostic context (active selection first, else up to last 40 non-empty
+   * lines from xterm.js active buffer) and routes it into the preferred AI Agent via
+   * the unified Agent handoff bus (Issue #339).
+   */
+  async diagnoseRecentError(opts?: {
+    selectionOnly?: boolean
+    selectionOverride?: string
+  }): Promise<boolean> {
+    if (this.disposed) return false
+    const selection =
+      opts?.selectionOverride !== undefined
+        ? opts.selectionOverride
+        : this.term?.hasSelection()
+          ? this.term.getSelection()
+          : ''
+
+    const payload = extractTerminalDiagnosticContext({
+      selection,
+      buffer: this.term?.buffer?.active ?? null,
+      sessionKind: this.sessionKindValue,
+      cwd: this.cwd,
+      sshTarget: this.sshLabel,
+      shellName: this.shellName,
+      title: this.currentTitle,
+      workspaceRoot: getUi().workspaceRoot,
+      exitCode: this.exitCode,
+      exited: this.exited,
+      selectionOnly: opts?.selectionOnly,
+    })
+
+    if (!payload) {
+      this.ctx.notify(
+        'info',
+        opts?.selectionOnly ? t('terminal.diagnoseEmptySelection') : t('terminal.diagnoseEmpty'),
+      )
+      return false
+    }
+
+    await sendToAgent(
+      {
+        contexts: [payload.attachment],
+        prompt: payload.prompt,
+        autoSend: true,
+        source: payload.source === 'selection' ? 'terminal-selection' : 'terminal-diagnose',
+      },
+      this.ctx.platform,
+    )
+    return true
+  }
+
+  private handleContextMenuAction(
+    action: TerminalContextMenuAction,
+    capturedSelection: string,
+  ): void {
+    switch (action) {
+      case 'copy':
+        void this.copySelection()
+        break
+      case 'paste':
+        void this.pasteFromClipboard()
+        break
+      case 'insert-markdown':
+        this.insertSelectionToMarkdown()
+        break
+      case 'diagnose-selection':
+        void this.diagnoseRecentError({
+          selectionOnly: true,
+          selectionOverride: capturedSelection,
+        })
+        break
+      case 'diagnose-recent':
+        void this.diagnoseRecentError({
+          selectionOverride: capturedSelection,
+        })
+        break
+    }
   }
 
   /** Reattaches to an existing Rust PTY session and replays its 1 MiB ring buffer. */

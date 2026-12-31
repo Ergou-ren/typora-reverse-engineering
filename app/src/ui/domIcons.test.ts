@@ -25,6 +25,8 @@ describe('DOM SVG icon builder (Issue #68)', () => {
     'table-properties',
     'copy',
     'trash',
+    'sparkles',
+    'clipboard-paste',
   ]
 
   it('creates CSP-safe SVG elements with unified viewBox, currentColor, and 1.75 strokeWidth', () => {

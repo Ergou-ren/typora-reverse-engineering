@@ -1473,6 +1473,26 @@ const en: typeof zh = {
   'git.agent.reviewDiffPrompt':
     'Please review this Git diff for `{path}` ({scope}): check for regressions, edge cases, error handling, and prose/code typos, and list concise findings by priority.',
   'git.agent.noActiveDiffCard': 'Open and focus a Git Diff card first',
+
+  // ---- Terminal / SSH Card Agent Error Diagnosis (Issue #339) ----
+  'cmd.agent.diagnoseTerminal': 'Agent: Diagnose Recent Terminal Error',
+  'terminal.diagnoseRecentError': 'Diagnose Recent Error',
+  'terminal.diagnoseRecentErrorTip':
+    'Send active selection or last 40 lines of terminal output to the preferred AI Agent',
+  'terminal.diagnoseEmpty': 'No terminal output available to diagnose yet',
+  'terminal.diagnoseEmptySelection': 'Select terminal output first before sending to Agent',
+  'terminal.menu.ariaLabel': 'Terminal Context Menu',
+  'terminal.menu.copy': 'Copy',
+  'terminal.menu.paste': 'Paste',
+  'terminal.menu.insertMarkdown': 'Insert to Markdown',
+  'terminal.menu.sendSelectionToAgent': 'Send to Agent to Troubleshoot',
+  'terminal.menu.diagnoseRecentError': 'Diagnose Recent Error',
+  'agent.prompt.diagnoseTerminal':
+    'Diagnose the recent error in the terminal output above, pinpoint the root cause and relevant files, and provide an actionable fix.',
+  'agent.prompt.diagnoseTerminalSelection':
+    'Diagnose the error in the selected terminal output above (considering the working directory) and suggest a concrete fix.',
+  'agent.prompt.diagnoseSshTerminal':
+    'Diagnose the error in the remote SSH terminal output above and suggest an actionable fix.',
 }
 
 export default en
