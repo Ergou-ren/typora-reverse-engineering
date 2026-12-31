@@ -1,3 +1,4 @@
+mod antigravity;
 mod codex;
 mod epub;
 mod fs_ops;
@@ -1235,6 +1236,7 @@ pub fn run() {
         .manage(terminal::TerminalManager::new())
         .manage(std::sync::Arc::new(codex::CodexManager::new()))
         .manage(table::TableSessionManager::new())
+        .manage(antigravity::AntigravityManager::new())
         .invoke_handler(tauri::generate_handler![
             read_text_file,
             write_text_file,
@@ -1293,6 +1295,14 @@ pub fn run() {
             git::git_file_diff,
             git::git_ignore_append,
             git::git_undo_last_commit,
+            antigravity::antigravity_probe,
+            antigravity::antigravity_connect,
+            antigravity::antigravity_disconnect,
+            antigravity::antigravity_session_new,
+            antigravity::antigravity_session_list,
+            antigravity::antigravity_prompt_start,
+            antigravity::antigravity_prompt_cancel,
+            antigravity::antigravity_respond_permission,
             codex::codex_probe,
             codex::codex_install,
             codex::codex_cancel_install,
@@ -1453,6 +1463,8 @@ pub fn run() {
         }
         tauri::RunEvent::Exit => {
             app.state::<terminal::TerminalManager>().kill_all();
+            app.state::<antigravity::AntigravityManager>()
+                .shutdown_all();
             app.state::<std::sync::Arc<codex::CodexManager>>()
                 .disconnect_all();
         }
@@ -2446,6 +2458,9 @@ async fn finish_leave(
         app_for_cleanup
             .state::<terminal::TerminalManager>()
             .kill_all();
+        app_for_cleanup
+            .state::<antigravity::AntigravityManager>()
+            .shutdown_all();
     })
     .await;
     if kind == "quit" {

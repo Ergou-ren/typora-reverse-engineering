@@ -1,0 +1,723 @@
+// External reactive store for Antigravity CLI (`agy acp`) panel (ADR 0025, Issue #332).
+//
+// Event subscriptions are bound to the store/connection lifecycle — NEVER torn
+// down on panel unmount — so switching sidebar tabs keeps streaming deltas,
+// turn completion, and the icon-rail amber permission badge live.
+
+import { platform } from '../platform'
+import type {
+  AntigravityEvent,
+  AntigravityFileRef,
+  AntigravityModelInfo,
+  AntigravityPermissionDecision,
+  AntigravityPermissionOption,
+  AntigravityProbeResult,
+  AntigravitySessionSummary,
+  Platform,
+} from '../platform/types'
+
+export type AntigravityConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
+
+export interface AntigravityToolCallItem {
+  toolCallId: string
+  title: string
+  kind: string
+  status: string
+  input: string | null
+  output: string | null
+  locations: string[]
+}
+
+export interface AntigravityChangedFile {
+  relPath: string
+  status: string
+}
+
+export interface AntigravityMessage {
+  id: string
+  role: 'user' | 'assistant'
+  turnId?: string
+  text: string
+  fileRefs?: AntigravityFileRef[]
+  streaming?: boolean
+  toolCalls?: AntigravityToolCallItem[]
+  changedFiles?: AntigravityChangedFile[]
+  error?: string | null
+  authRequired?: boolean
+  createdAt: number
+}
+
+export interface AntigravityPendingPermission {
+  requestId: string
+  sessionId: string
+  turnId: string | null
+  toolCallId: string
+  title: string
+  kind: string
+  detail: string | null
+  locations: string[]
+  options: AntigravityPermissionOption[]
+}
+
+export interface AntigravityStoreState {
+  workspaceRoot: string | null
+  probe: AntigravityProbeResult | null
+  probing: boolean
+  connectionStatus: AntigravityConnectionStatus
+  connectionError: string | null
+  authRequired: boolean
+  agentName: string | null
+  agentVersion: string | null
+  sandboxEnabled: boolean
+  availableModels: AntigravityModelInfo[]
+  currentModelId: string | null
+  sessions: AntigravitySessionSummary[]
+  activeSessionId: string | null
+  messagesBySession: Record<string, AntigravityMessage[]>
+  activeTurnId: string | null
+  activeTurnSessionId: string | null
+  pendingPermissions: AntigravityPendingPermission[]
+  busyAction: string | null
+}
+
+function createInitialState(): AntigravityStoreState {
+  return {
+    workspaceRoot: null,
+    probe: null,
+    probing: false,
+    connectionStatus: 'disconnected',
+    connectionError: null,
+    authRequired: false,
+    agentName: null,
+    agentVersion: null,
+    sandboxEnabled: true,
+    availableModels: [],
+    currentModelId: null,
+    sessions: [],
+    activeSessionId: null,
+    messagesBySession: {},
+    activeTurnId: null,
+    activeTurnSessionId: null,
+    pendingPermissions: [],
+    busyAction: null,
+  }
+}
+
+let state: AntigravityStoreState = createInitialState()
+const listeners = new Set<() => void>()
+const completedTurnIds = new Set<string>()
+let msgSeq = 0
+let subscribedPlatform: Platform | null = null
+let unsubscribePlatformEvents: (() => void) | null = null
+
+function emit(): void {
+  for (const listener of listeners) listener()
+}
+
+function nextMessageId(prefix: string): string {
+  msgSeq += 1
+  return `${prefix}-${msgSeq}`
+}
+
+export function getAntigravityState(): AntigravityStoreState {
+  return state
+}
+
+export function subscribeAntigravity(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+/**
+ * Idempotently binds the `antigravity-event` listener to the store lifecycle
+ * (never unsubscribed on panel unmount). Safe to call repeatedly.
+ */
+export function ensureAntigravityEventsSubscribed(plat: Platform = platform): void {
+  if (subscribedPlatform === plat && unsubscribePlatformEvents) return
+  if (unsubscribePlatformEvents) {
+    unsubscribePlatformEvents()
+    unsubscribePlatformEvents = null
+  }
+  subscribedPlatform = plat
+  unsubscribePlatformEvents = plat.onAntigravityEvent((event) => {
+    applyAntigravityEvent(event)
+  })
+}
+
+function teardownEventSubscription(): void {
+  if (unsubscribePlatformEvents) {
+    unsubscribePlatformEvents()
+    unsubscribePlatformEvents = null
+  }
+  subscribedPlatform = null
+}
+
+function ensureAssistantMessage(
+  messagesBySession: Record<string, AntigravityMessage[]>,
+  sessionId: string,
+  turnId: string,
+): { list: AntigravityMessage[]; index: number } {
+  const existing = messagesBySession[sessionId] ? [...messagesBySession[sessionId]] : []
+  const idx = existing.findIndex((m) => m.role === 'assistant' && m.turnId === turnId)
+  if (idx >= 0) {
+    return { list: existing, index: idx }
+  }
+  const created: AntigravityMessage = {
+    id: nextMessageId('agy-asst'),
+    role: 'assistant',
+    turnId,
+    text: '',
+    streaming: true,
+    toolCalls: [],
+    changedFiles: [],
+    error: null,
+    createdAt: Date.now(),
+  }
+  existing.push(created)
+  return { list: existing, index: existing.length - 1 }
+}
+
+/** Pure-ish reducer entrypoint also exposed for deterministic unit tests. */
+export function applyAntigravityEvent(event: AntigravityEvent): void {
+  switch (event.type) {
+    case 'statusChanged': {
+      const disconnected = event.status === 'disconnected'
+      state = {
+        ...state,
+        connectionStatus: event.status,
+        connectionError: event.message,
+        ...(disconnected
+          ? {
+              activeTurnId: null,
+              activeTurnSessionId: null,
+              pendingPermissions: [],
+            }
+          : {}),
+      }
+      emit()
+      return
+    }
+    case 'sessionUpdated': {
+      if (!event.title) return
+      const nextSessions = state.sessions.map((s) =>
+        s.sessionId === event.sessionId ? { ...s, title: event.title! } : s,
+      )
+      state = { ...state, sessions: nextSessions }
+      emit()
+      return
+    }
+    case 'assistantDelta': {
+      const { list, index } = ensureAssistantMessage(
+        state.messagesBySession,
+        event.sessionId,
+        event.turnId,
+      )
+      const target = list[index]
+      list[index] = {
+        ...target,
+        text: target.text + event.delta,
+        streaming: !completedTurnIds.has(event.turnId),
+      }
+      state = {
+        ...state,
+        messagesBySession: {
+          ...state.messagesBySession,
+          [event.sessionId]: list,
+        },
+      }
+      emit()
+      return
+    }
+    case 'toolCall': {
+      const { list, index } = ensureAssistantMessage(
+        state.messagesBySession,
+        event.sessionId,
+        event.turnId,
+      )
+      const target = list[index]
+      const tools = [...(target.toolCalls ?? [])]
+      const existingIdx = tools.findIndex((tc) => tc.toolCallId === event.toolCallId)
+      const nextItem: AntigravityToolCallItem = {
+        toolCallId: event.toolCallId,
+        title: event.title,
+        kind: event.kind,
+        status: event.status,
+        input: event.input ?? (existingIdx >= 0 ? tools[existingIdx].input : null),
+        output: event.output ?? (existingIdx >= 0 ? tools[existingIdx].output : null),
+        locations:
+          event.locations.length > 0
+            ? event.locations
+            : existingIdx >= 0
+              ? tools[existingIdx].locations
+              : [],
+      }
+      if (existingIdx >= 0) tools[existingIdx] = nextItem
+      else tools.push(nextItem)
+
+      list[index] = { ...target, toolCalls: tools }
+      state = {
+        ...state,
+        messagesBySession: {
+          ...state.messagesBySession,
+          [event.sessionId]: list,
+        },
+      }
+      emit()
+      return
+    }
+    case 'fileChanged': {
+      const { list, index } = ensureAssistantMessage(
+        state.messagesBySession,
+        event.sessionId,
+        event.turnId,
+      )
+      const target = list[index]
+      const files = [...(target.changedFiles ?? [])]
+      const existingIdx = files.findIndex((f) => f.relPath === event.relPath)
+      if (existingIdx >= 0) {
+        files[existingIdx] = { relPath: event.relPath, status: event.status }
+      } else {
+        files.push({ relPath: event.relPath, status: event.status })
+      }
+      list[index] = { ...target, changedFiles: files }
+      state = {
+        ...state,
+        messagesBySession: {
+          ...state.messagesBySession,
+          [event.sessionId]: list,
+        },
+      }
+      emit()
+      return
+    }
+    case 'permissionRequest': {
+      const exists = state.pendingPermissions.some((p) => p.requestId === event.requestId)
+      if (exists) return
+      const nextPerms: AntigravityPendingPermission[] = [
+        ...state.pendingPermissions,
+        {
+          requestId: event.requestId,
+          sessionId: event.sessionId,
+          turnId: event.turnId,
+          toolCallId: event.toolCallId,
+          title: event.title,
+          kind: event.kind,
+          detail: event.detail,
+          locations: event.locations,
+          options: event.options,
+        },
+      ]
+      state = { ...state, pendingPermissions: nextPerms }
+      emit()
+      return
+    }
+    case 'turnCompleted': {
+      completedTurnIds.add(event.turnId)
+      const existing = state.messagesBySession[event.sessionId]
+      const nextMessagesBySession = existing
+        ? {
+            ...state.messagesBySession,
+            [event.sessionId]: existing.map((m) =>
+              m.role === 'assistant' && m.turnId === event.turnId ? { ...m, streaming: false } : m,
+            ),
+          }
+        : state.messagesBySession
+      const clearingActive = state.activeTurnId === event.turnId
+      state = {
+        ...state,
+        messagesBySession: nextMessagesBySession,
+        activeTurnId: clearingActive ? null : state.activeTurnId,
+        activeTurnSessionId: clearingActive ? null : state.activeTurnSessionId,
+        pendingPermissions: state.pendingPermissions.filter((p) => p.turnId !== event.turnId),
+      }
+      emit()
+      return
+    }
+    case 'turnError': {
+      if (event.turnId) completedTurnIds.add(event.turnId)
+      const targetTurnId = event.turnId ?? state.activeTurnId ?? nextMessageId('err')
+      const { list, index } = ensureAssistantMessage(
+        state.messagesBySession,
+        event.sessionId,
+        targetTurnId,
+      )
+      list[index] = {
+        ...list[index],
+        streaming: false,
+        error: event.message,
+        authRequired: event.authRequired,
+      }
+      const clearingActive = !event.turnId || state.activeTurnId === event.turnId
+      state = {
+        ...state,
+        authRequired: state.authRequired || event.authRequired,
+        messagesBySession: {
+          ...state.messagesBySession,
+          [event.sessionId]: list,
+        },
+        activeTurnId: clearingActive ? null : state.activeTurnId,
+        activeTurnSessionId: clearingActive ? null : state.activeTurnSessionId,
+        pendingPermissions: state.pendingPermissions.filter((p) => p.sessionId !== event.sessionId),
+      }
+      emit()
+    }
+  }
+}
+
+export async function probeAntigravity(plat: Platform = platform): Promise<AntigravityProbeResult> {
+  state = { ...state, probing: true }
+  emit()
+  try {
+    const result = await plat.antigravityProbe()
+    state = {
+      ...state,
+      probe: result,
+      probing: false,
+      authRequired: result.available ? !result.authenticated && state.authRequired : false,
+    }
+    emit()
+    return result
+  } catch (err) {
+    const fallback: AntigravityProbeResult = {
+      available: false,
+      binaryPath: null,
+      version: null,
+      authenticated: false,
+      installHint: 'npm install -g @google/antigravity-cli || brew install antigravity-cli',
+    }
+    state = {
+      ...state,
+      probe: fallback,
+      probing: false,
+      connectionError: err instanceof Error ? err.message : String(err),
+    }
+    emit()
+    return fallback
+  }
+}
+
+export async function connectAntigravity(
+  workspaceRoot: string,
+  plat: Platform = platform,
+): Promise<boolean> {
+  ensureAntigravityEventsSubscribed(plat)
+  const switchingWorkspace = state.workspaceRoot !== null && state.workspaceRoot !== workspaceRoot
+  state = {
+    ...state,
+    workspaceRoot,
+    connectionStatus: 'connecting',
+    connectionError: null,
+    authRequired: false,
+    busyAction: 'connect',
+    ...(switchingWorkspace
+      ? {
+          sessions: [],
+          activeSessionId: null,
+          messagesBySession: {},
+          activeTurnId: null,
+          activeTurnSessionId: null,
+          pendingPermissions: [],
+        }
+      : {}),
+  }
+  emit()
+
+  try {
+    const res = await plat.antigravityConnect(workspaceRoot)
+    const sessions =
+      res.sessions.length > 0
+        ? res.sessions
+        : [
+            {
+              sessionId: res.sessionId,
+              title: `Session ${res.sessionId.slice(0, 8)}`,
+              cwd: workspaceRoot,
+              updatedAt: null,
+            },
+          ]
+    state = {
+      ...state,
+      workspaceRoot: res.workspaceRoot,
+      connectionStatus: 'connected',
+      connectionError: null,
+      authRequired: false,
+      agentName: res.agentName,
+      agentVersion: res.agentVersion,
+      sandboxEnabled: res.sandboxEnabled,
+      availableModels: res.availableModels ?? [],
+      currentModelId: res.currentModelId ?? null,
+      sessions,
+      activeSessionId: res.sessionId,
+      busyAction: null,
+    }
+    emit()
+    return true
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    const lower = msg.toLowerCase()
+    const authRequired =
+      lower.includes('auth') ||
+      lower.includes('login') ||
+      lower.includes('unauthenticated') ||
+      lower.includes('credential')
+    state = {
+      ...state,
+      connectionStatus: 'error',
+      connectionError: msg,
+      authRequired,
+      busyAction: null,
+    }
+    emit()
+    return false
+  }
+}
+
+export async function disconnectAntigravity(plat: Platform = platform): Promise<void> {
+  state = { ...state, busyAction: 'disconnect' }
+  emit()
+  try {
+    if (typeof plat.antigravityDisconnect === 'function') {
+      await plat.antigravityDisconnect()
+    }
+  } finally {
+    teardownEventSubscription()
+    state = {
+      ...state,
+      connectionStatus: 'disconnected',
+      connectionError: null,
+      activeTurnId: null,
+      activeTurnSessionId: null,
+      pendingPermissions: [],
+      busyAction: null,
+    }
+    emit()
+  }
+}
+
+/**
+ * Tears down any active Antigravity ACP subprocess and resets workspace-bound
+ * sessions/messages/permissions whenever the workspace root changes or closes
+ * (`nextRoot === null`), even while `AntigravityPanel` is unmounted.
+ */
+export async function onAntigravityWorkspaceChange(
+  nextRoot: string | null,
+  plat: Platform = platform,
+): Promise<void> {
+  if (state.workspaceRoot === nextRoot) return
+  const hadLiveConnection =
+    state.connectionStatus === 'connected' ||
+    state.connectionStatus === 'connecting' ||
+    state.workspaceRoot !== null
+
+  teardownEventSubscription()
+  state = {
+    ...state,
+    workspaceRoot: nextRoot,
+    connectionStatus: 'disconnected',
+    connectionError: null,
+    authRequired: false,
+    agentName: null,
+    agentVersion: null,
+    availableModels: [],
+    currentModelId: null,
+    sessions: [],
+    activeSessionId: null,
+    messagesBySession: {},
+    activeTurnId: null,
+    activeTurnSessionId: null,
+    pendingPermissions: [],
+    busyAction: null,
+  }
+  emit()
+
+  if (hadLiveConnection && typeof plat.antigravityDisconnect === 'function') {
+    try {
+      await plat.antigravityDisconnect()
+    } catch {
+      /* best-effort subprocess cleanup on workspace switch/close */
+    }
+  }
+}
+
+export async function createAntigravitySession(
+  workspaceRoot: string,
+  plat: Platform = platform,
+): Promise<AntigravitySessionSummary | null> {
+  if (state.connectionStatus !== 'connected') {
+    const ok = await connectAntigravity(workspaceRoot, plat)
+    if (!ok) return null
+    return state.sessions.find((s) => s.sessionId === state.activeSessionId) ?? null
+  }
+  state = { ...state, busyAction: 'sessionNew' }
+  emit()
+  try {
+    const summary = await plat.antigravitySessionNew(workspaceRoot)
+    const deduped = [summary, ...state.sessions.filter((s) => s.sessionId !== summary.sessionId)]
+    state = {
+      ...state,
+      sessions: deduped,
+      activeSessionId: summary.sessionId,
+      availableModels:
+        summary.availableModels && summary.availableModels.length > 0
+          ? summary.availableModels
+          : state.availableModels,
+      currentModelId:
+        summary.currentModelId !== undefined ? summary.currentModelId : state.currentModelId,
+      busyAction: null,
+    }
+    emit()
+    return summary
+  } catch (err) {
+    state = {
+      ...state,
+      connectionError: err instanceof Error ? err.message : String(err),
+      busyAction: null,
+    }
+    emit()
+    return null
+  }
+}
+
+export function selectAntigravitySession(sessionId: string): void {
+  if (state.activeSessionId === sessionId) return
+  if (!state.sessions.some((s) => s.sessionId === sessionId)) return
+  state = { ...state, activeSessionId: sessionId }
+  emit()
+}
+
+export async function sendAntigravityPrompt(
+  workspaceRoot: string,
+  prompt: string,
+  fileRefs: AntigravityFileRef[] = [],
+  plat: Platform = platform,
+): Promise<boolean> {
+  const trimmed = prompt.trim()
+  if (!trimmed && fileRefs.length === 0) return false
+  ensureAntigravityEventsSubscribed(plat)
+
+  if (state.connectionStatus !== 'connected' || !state.activeSessionId) {
+    const ok = await connectAntigravity(workspaceRoot, plat)
+    if (!ok || !state.activeSessionId) return false
+  }
+
+  const sessionId = state.activeSessionId!
+  const userMsg: AntigravityMessage = {
+    id: nextMessageId('agy-user'),
+    role: 'user',
+    text: trimmed,
+    fileRefs: fileRefs.length > 0 ? [...fileRefs] : undefined,
+    createdAt: Date.now(),
+  }
+
+  const prevList = state.messagesBySession[sessionId] ?? []
+  state = {
+    ...state,
+    messagesBySession: {
+      ...state.messagesBySession,
+      [sessionId]: [...prevList, userMsg],
+    },
+    connectionError: null,
+  }
+  emit()
+
+  try {
+    const res = await plat.antigravityPromptStart(workspaceRoot, sessionId, trimmed, fileRefs)
+    // Fast-finish race guard: only mark `activeTurnId` if this turn has NOT already completed!
+    const alreadyDone = completedTurnIds.has(res.turnId)
+    const { list, index } = ensureAssistantMessage(state.messagesBySession, sessionId, res.turnId)
+    list[index] = {
+      ...list[index],
+      streaming: !alreadyDone,
+    }
+    state = {
+      ...state,
+      messagesBySession: {
+        ...state.messagesBySession,
+        [sessionId]: list,
+      },
+      activeTurnId: alreadyDone ? state.activeTurnId : res.turnId,
+      activeTurnSessionId: alreadyDone ? state.activeTurnSessionId : sessionId,
+    }
+    emit()
+    return true
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    const errTurnId = nextMessageId('agy-err')
+    const { list, index } = ensureAssistantMessage(state.messagesBySession, sessionId, errTurnId)
+    list[index] = {
+      ...list[index],
+      streaming: false,
+      error: msg,
+    }
+    state = {
+      ...state,
+      messagesBySession: {
+        ...state.messagesBySession,
+        [sessionId]: list,
+      },
+      activeTurnId: null,
+      activeTurnSessionId: null,
+    }
+    emit()
+    return false
+  }
+}
+
+export async function cancelAntigravityPrompt(plat: Platform = platform): Promise<void> {
+  const sessionId = state.activeTurnSessionId ?? state.activeSessionId
+  if (!sessionId) return
+  try {
+    await plat.antigravityPromptCancel(sessionId)
+  } finally {
+    const tid = state.activeTurnId
+    if (tid) completedTurnIds.add(tid)
+    const existing = state.messagesBySession[sessionId]
+    state = {
+      ...state,
+      messagesBySession: existing
+        ? {
+            ...state.messagesBySession,
+            [sessionId]: existing.map((m) =>
+              m.role === 'assistant' && m.turnId === tid ? { ...m, streaming: false } : m,
+            ),
+          }
+        : state.messagesBySession,
+      activeTurnId: null,
+      activeTurnSessionId: null,
+      pendingPermissions: state.pendingPermissions.filter((p) => p.sessionId !== sessionId),
+    }
+    emit()
+  }
+}
+
+export async function respondAntigravityPermission(
+  requestId: string,
+  decision: AntigravityPermissionDecision,
+  plat: Platform = platform,
+): Promise<void> {
+  const prevPerms = state.pendingPermissions
+  state = {
+    ...state,
+    pendingPermissions: prevPerms.filter((p) => p.requestId !== requestId),
+  }
+  emit()
+  try {
+    await plat.antigravityRespondPermission(requestId, decision)
+  } catch (err) {
+    // Restore permission card if IPC failed so user can retry.
+    state = {
+      ...state,
+      pendingPermissions: prevPerms,
+      connectionError: err instanceof Error ? err.message : String(err),
+    }
+    emit()
+  }
+}
+
+export function resetAntigravityStoreForTest(): void {
+  teardownEventSubscription()
+  completedTurnIds.clear()
+  msgSeq = 0
+  state = createInitialState()
+  emit()
+}

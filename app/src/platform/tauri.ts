@@ -49,6 +49,13 @@ import type {
   GitStatusResult,
   GitSyncResult,
   GitUndoCommitResult,
+  AntigravityConnectResult,
+  AntigravityEvent,
+  AntigravityFileRef,
+  AntigravityPermissionDecision,
+  AntigravityProbeResult,
+  AntigravityPromptResult,
+  AntigravitySessionSummary,
   CodexProbeResult,
   CodexInstallStarted,
   CodexConnectionInfo,
@@ -565,6 +572,25 @@ export const tauriPlatform: Platform = {
     invoke<GitIgnoreAppendResult>('git_ignore_append', { workspaceRoot, pattern }),
   gitUndoLastCommit: (workspaceRoot) =>
     invoke<GitUndoCommitResult>('git_undo_last_commit', { workspaceRoot }),
+  antigravityProbe: () => invoke<AntigravityProbeResult>('antigravity_probe'),
+  antigravityConnect: (workspaceRoot) =>
+    invoke<AntigravityConnectResult>('antigravity_connect', { workspaceRoot }),
+  antigravityDisconnect: () => invoke<void>('antigravity_disconnect'),
+  antigravitySessionNew: (workspaceRoot) =>
+    invoke<AntigravitySessionSummary>('antigravity_session_new', { workspaceRoot }),
+  antigravitySessionList: (workspaceRoot) =>
+    invoke<AntigravitySessionSummary[]>('antigravity_session_list', { workspaceRoot }),
+  antigravityPromptStart: (workspaceRoot, sessionId, prompt, fileRefs?: AntigravityFileRef[]) =>
+    invoke<AntigravityPromptResult>('antigravity_prompt_start', {
+      workspaceRoot,
+      sessionId,
+      prompt,
+      fileRefs: fileRefs ?? [],
+    }),
+  antigravityPromptCancel: (sessionId) => invoke<void>('antigravity_prompt_cancel', { sessionId }),
+  antigravityRespondPermission: (requestId, decision: AntigravityPermissionDecision) =>
+    invoke<void>('antigravity_respond_permission', { requestId, decision }),
+  onAntigravityEvent: (cb) => subscribeEvent<AntigravityEvent>('antigravity-event', cb),
   codexProbe: () => invoke<CodexProbeResult>('codex_probe'),
   codexInstall: (method) => invoke<CodexInstallStarted>('codex_install', { method }),
   codexCancelInstall: () => invoke<void>('codex_cancel_install'),

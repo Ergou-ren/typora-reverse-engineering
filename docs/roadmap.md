@@ -288,3 +288,4 @@
 | 0022 | Mermaid 可视化编辑器（路线 A 方案 3 点阵双栏工作室、`flowchart` / `sequenceDiagram` 双向编辑与安全降级） | Issue #311（一期 Flowchart）/ Issue #313（二期 SequenceDiagram）两期交付 | 已接受 |
 | 0023 | Git 版本控制集成（嵌入式 `git2`/`libgit2`、侧栏 Git 面板、文件树状态微标与并排 Diff 卡片） | Issue #318（一期）→ 二期演进 | 已接受 |
 | 0024 | Codex 原生侧栏集成（`codex app-server` 双向 stdio JSON-RPC 2.0、方案 1 瑞士编辑风对话流与内联审批卡） | Issue #324（一期）→ 二期演进 | 已接受 |
+| 0025 | Antigravity CLI（`agy acp`）独立侧栏面板集成（方案 B、原生拱形 A 徽标、stdio JSON-RPC 2.0 沙箱桥接） | Issue #332（一期）→ 二期演进 | 已接受 |

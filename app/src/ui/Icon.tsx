@@ -166,6 +166,34 @@ export function MarkdownBadgeIcon({ size = 14, className }: { size?: number; cla
   )
 }
 
+/** Approved Plan B native Arch-A wireframe badge for the Antigravity CLI rail entry (ADR 0025, Issue #332). */
+export function AntigravityBadgeIcon({
+  size = ICON_SIZE,
+  strokeWidth = ICON_STROKE_WIDTH,
+  className,
+}: {
+  size?: number
+  strokeWidth?: number
+  className?: string
+}) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className ? `wb-icon wb-agy-badge-icon ${className}` : 'wb-icon wb-agy-badge-icon'}
+      aria-hidden="true"
+    >
+      <path d="M4.6 19.6 C7.5 13.0 9.8 4.2 12 4.2 C14.2 4.2 16.5 13.0 19.4 19.6 C16.7 16.4 14.4 15.0 12 15.0 C9.6 15.0 7.3 16.4 4.6 19.6 Z" />
+    </svg>
+  )
+}
+
 export {
   ArrowDown,
   ArrowRight,

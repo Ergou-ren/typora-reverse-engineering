@@ -48,6 +48,8 @@ import { SearchPanel } from './search/SearchPanel'
 import { SessionsPanel } from './SessionsPanel'
 import { GitPanel } from './GitPanel'
 import { getGitState, subscribeGit } from './gitStore'
+import { AntigravityPanel } from './AntigravityPanel'
+import { getAntigravityState, subscribeAntigravity } from './antigravityStore'
 import { CodexPanel } from './CodexPanel'
 import { getCodexState, subscribeCodex } from './codexStore'
 import { TasksWidget } from './TasksWidget'
@@ -58,6 +60,7 @@ import {
   defaultBottomWidgetsHeight,
 } from '../modules/calendar/calendarModel'
 import {
+  AntigravityBadgeIcon,
   Check,
   Copy,
   Download,
@@ -98,6 +101,8 @@ function panelLabel(panelId: RailPanelId): string {
       return t('sidebar.git')
     case 'codex':
       return t('sidebar.codex')
+    case 'antigravity':
+      return t('sidebar.antigravity')
   }
 }
 
@@ -181,6 +186,7 @@ export function Sidebar(props: SidebarProps) {
   const isRight = side === 'right'
   const ui = useSyncExternalStore(subscribeUi, getUi)
   const git = useSyncExternalStore(subscribeGit, getGitState)
+  const agy = useSyncExternalStore(subscribeAntigravity, getAntigravityState)
   const codex = useSyncExternalStore(subscribeCodex, getCodexState)
   const updater = useSyncExternalStore(subscribeUpdater, getUpdaterState)
   const [runningTerminals, setRunningTerminals] = useState(() =>
@@ -885,6 +891,21 @@ export function Sidebar(props: SidebarProps) {
                 )}
               </>
             )}
+            {panelId === 'antigravity' && (
+              <>
+                <AntigravityBadgeIcon size={16} />
+                {agy.pendingPermissions.length > 0 && (
+                  <span
+                    className="wb-railbadge-agy-amber"
+                    data-testid="antigravity-rail-badge"
+                    data-count={agy.pendingPermissions.length}
+                    aria-label={t('sidebar.antigravityPending', {
+                      count: agy.pendingPermissions.length,
+                    })}
+                  />
+                )}
+              </>
+            )}
           </button>
         )
       })}
@@ -959,6 +980,15 @@ export function Sidebar(props: SidebarProps) {
         ) : activePanel === 'codex' ? (
           <div className="wb-panelbody">
             <CodexPanel manager={props.manager} onNewTerminal={openNewTerminal} />
+          </div>
+        ) : activePanel === 'antigravity' ? (
+          <div className="wb-panelbody">
+            <AntigravityPanel
+              controller={props.controller}
+              manager={props.manager}
+              onNewTerminal={openNewTerminal}
+              onOpenTerminalInDir={props.onOpenTerminalInDir}
+            />
           </div>
         ) : (
           <>

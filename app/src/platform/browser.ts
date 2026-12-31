@@ -1,5 +1,7 @@
 import { welcomeDocument } from '../i18n/welcome'
 import type {
+  AntigravityEvent,
+  AntigravitySessionSummary,
   AnnotationAnchor,
   AnnotationAnchorV1,
   AnnotationAnchorV2,
@@ -1723,6 +1725,89 @@ export const browserPlatform: Platform = {
       headShort: nextHead.shortSha,
     }
   },
+  antigravityProbe: async () => ({
+    available: false,
+    binaryPath: null,
+    version: null,
+    authenticated: false,
+    installHint: 'npm install -g @google/antigravity-cli || brew install antigravity-cli',
+  }),
+  antigravityConnect: async (workspaceRoot) => {
+    const summary: AntigravitySessionSummary = {
+      sessionId: 'mock-agy-session-1',
+      title: 'Session mock-agy',
+      cwd: workspaceRoot,
+      updatedAt: null,
+      availableModels: [],
+      currentModelId: null,
+    }
+    browserMockAntigravitySessions.set(summary.sessionId, summary)
+    emitBrowserAntigravityEvent({ type: 'statusChanged', status: 'connected', message: null })
+    return {
+      connected: true,
+      workspaceRoot,
+      protocolVersion: 1,
+      agentName: 'Antigravity ACP (Browser Mock)',
+      agentVersion: '1.6.1-mock',
+      sandboxEnabled: true,
+      sessionId: summary.sessionId,
+      sessions: Array.from(browserMockAntigravitySessions.values()),
+      availableModels: [],
+      currentModelId: null,
+    }
+  },
+  antigravityDisconnect: async () => {
+    emitBrowserAntigravityEvent({ type: 'statusChanged', status: 'disconnected', message: null })
+  },
+  antigravitySessionNew: async (workspaceRoot) => {
+    const id = `mock-agy-session-${++browserAntigravitySeq}`
+    const summary: AntigravitySessionSummary = {
+      sessionId: id,
+      title: `Session ${id.slice(-4)}`,
+      cwd: workspaceRoot,
+      updatedAt: null,
+      availableModels: [],
+      currentModelId: null,
+    }
+    browserMockAntigravitySessions.set(id, summary)
+    return summary
+  },
+  antigravitySessionList: async () => Array.from(browserMockAntigravitySessions.values()),
+  antigravityPromptStart: async (_workspaceRoot, sessionId, prompt) => {
+    const turnId = `mock-turn-${++browserAntigravityTurnSeq}`
+    queueMicrotask(() => {
+      emitBrowserAntigravityEvent({
+        type: 'assistantDelta',
+        sessionId,
+        turnId,
+        delta: `Mock Antigravity response to: ${prompt}`,
+      })
+      emitBrowserAntigravityEvent({
+        type: 'turnCompleted',
+        sessionId,
+        turnId,
+        stopReason: 'end_turn',
+      })
+    })
+    return { turnId, sessionId }
+  },
+  antigravityPromptCancel: async () => {},
+  antigravityRespondPermission: async () => {},
+  onAntigravityEvent: (cb) => {
+    browserAntigravityListeners.add(cb)
+    return () => browserAntigravityListeners.delete(cb)
+  },
+}
+
+const browserMockAntigravitySessions = new Map<string, AntigravitySessionSummary>()
+const browserAntigravityListeners = new Set<(event: AntigravityEvent) => void>()
+let browserAntigravitySeq = 1
+let browserAntigravityTurnSeq = 0
+
+function emitBrowserAntigravityEvent(event: AntigravityEvent): void {
+  for (const listener of browserAntigravityListeners) {
+    listener(event)
+  }
 }
 
 export interface BrowserMockTableSheetFixture {
