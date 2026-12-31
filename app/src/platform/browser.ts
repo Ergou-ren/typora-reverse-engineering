@@ -116,6 +116,7 @@ export interface BrowserMockGitRepo {
   recentCommits: GitCommitSummary[]
   branches?: GitBranchInfo[]
   diffs?: Record<string, GitFileDiffResult>
+  gitignore?: string[]
 }
 
 const browserMockGitRepos = new Map<string, BrowserMockGitRepo>()
@@ -145,6 +146,7 @@ export function seedBrowserMockGitRepo(
         ? [{ name: branch, isCurrent: true, upstream: `origin/${branch}`, shortSha: '395745d' }]
         : [],
     diffs: repo.diffs ? { ...repo.diffs } : {},
+    gitignore: repo.gitignore ? [...repo.gitignore] : [],
   })
 }
 
@@ -1442,6 +1444,66 @@ export const browserPlatform: Platform = {
       oldLabel: staged ? 'HEAD' : 'Index',
       newLabel: staged ? 'Staged' : 'Working Tree',
       hunks: [],
+    }
+  },
+  gitIgnoreAppend: async (workspaceRoot, pattern) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    if (/[\0\r\n]/.test(pattern)) {
+      throw new Error('invalid .gitignore pattern: control characters are not allowed')
+    }
+    const trimmed = pattern.replace(/\\/g, '/').trim()
+    if (!trimmed) throw new Error('invalid .gitignore pattern: pattern cannot be empty')
+    if (trimmed.startsWith('/') || /^[A-Za-z]:/.test(trimmed)) {
+      throw new Error('pattern must be relative to workspace root')
+    }
+    const trailingSlash = trimmed.endsWith('/')
+    let rest = trimmed
+    while (rest.startsWith('./')) rest = rest.slice(2)
+    const parts: string[] = []
+    for (const seg of rest.split('/')) {
+      if (!seg) continue
+      if (seg === '.' || seg === '..') {
+        throw new Error('path traversal is not allowed in .gitignore pattern')
+      }
+      if (parts.length === 0 && seg.toLowerCase() === '.git') {
+        throw new Error('cannot add .git internals to .gitignore')
+      }
+      parts.push(seg)
+    }
+    if (parts.length === 0) throw new Error('invalid .gitignore pattern')
+    const normalized = trailingSlash ? `${parts.join('/')}/` : parts.join('/')
+    repo.gitignore = repo.gitignore ?? []
+    if (repo.gitignore.some((line) => line.trim() === normalized)) {
+      return { added: false, pattern: normalized }
+    }
+    repo.gitignore.push(normalized)
+    if (trailingSlash) {
+      repo.untracked = repo.untracked.filter((f) => !f.path.startsWith(normalized))
+    } else {
+      repo.untracked = repo.untracked.filter((f) => f.path !== normalized)
+    }
+    return { added: true, pattern: normalized }
+  },
+  gitUndoLastCommit: async (workspaceRoot) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    if (repo.detached) throw new Error('cannot undo last commit while HEAD is detached')
+    if (repo.recentCommits.length === 0) {
+      throw new Error('cannot undo last commit: repository has no commits yet')
+    }
+    if (repo.recentCommits.length < 2) {
+      throw new Error('cannot undo initial commit: HEAD has no parent commit')
+    }
+    const undone = repo.recentCommits.shift()!
+    const nextHead = repo.recentCommits[0]
+    repo.headShort = nextHead.shortSha
+    if ((repo.ahead ?? 0) > 0) repo.ahead = (repo.ahead ?? 1) - 1
+    return {
+      undoneSha: undone.sha,
+      undoneShortSha: undone.shortSha,
+      undoneMessage: undone.message,
+      headShort: nextHead.shortSha,
     }
   },
 }

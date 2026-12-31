@@ -941,4 +941,35 @@ describe('tauriPlatform terminal PTY bridge (ADR 0010)', () => {
       path: '/ws/guides',
     })
   })
+
+  it('invokes git_ignore_append and git_undo_last_commit with exact args (Issue #330)', async () => {
+    harness.reset()
+    harness.invokeMock.mockClear()
+
+    harness.invokeMock.mockResolvedValueOnce({ added: true, pattern: 'notes/drafts/' })
+    expect(await tauriPlatform.gitIgnoreAppend('/ws', 'notes/drafts/')).toEqual({
+      added: true,
+      pattern: 'notes/drafts/',
+    })
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('git_ignore_append', {
+      workspaceRoot: '/ws',
+      pattern: 'notes/drafts/',
+    })
+
+    harness.invokeMock.mockResolvedValueOnce({
+      undoneSha: 'abcdef1234567890',
+      undoneShortSha: 'abcdef1',
+      undoneMessage: 'feat: draft',
+      headShort: '1234567',
+    })
+    expect(await tauriPlatform.gitUndoLastCommit('/ws')).toEqual({
+      undoneSha: 'abcdef1234567890',
+      undoneShortSha: 'abcdef1',
+      undoneMessage: 'feat: draft',
+      headShort: '1234567',
+    })
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('git_undo_last_commit', {
+      workspaceRoot: '/ws',
+    })
+  })
 })

@@ -1289,6 +1289,8 @@ pub fn run() {
             git::git_pull,
             git::git_push,
             git::git_file_diff,
+            git::git_ignore_append,
+            git::git_undo_last_commit,
             workspace::check_disk_change,
             workspace::check_disk_change_detail,
             workspace::watch_workspace,
