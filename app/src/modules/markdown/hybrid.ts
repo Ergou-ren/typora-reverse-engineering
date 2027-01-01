@@ -151,7 +151,7 @@ export function computeHybridDecorations(
   // QuoteMark positions that belong to the first line of an alert blockquote
   // and are covered by an alertHeader widget — handleQuoteMark skips them.
   const alertFirstQuoteMarks = new Set<number>()
-  // Line start offsets whose leading prose `\t` marks were already emitted.
+  // Line start offsets whose leading prose `\t` line class was already emitted.
   const decoratedTabLines = new Set<number>()
 
   function lineTouched(pos: number): boolean {
@@ -495,10 +495,11 @@ export function computeHybridDecorations(
   }
 
   /**
-   * Marks leading real `\t` characters on the first line of a document-level or
-   * blockquote paragraph with `.wb-para-tab` (`2em` wide in CSS) so Chinese
-   * first-line indentation scales with `--editor-font-size` without hiding the
-   * underlying `\t` character (ADR 0012 §2.5, Issue #191).
+   * Marks the first line of a document-level or blockquote paragraph that has
+   * leading real `\t` characters with `.wb-para-tab-line` (`tab-size: 2em` in
+   * CSS) so Chinese first-line indentation scales with `--editor-font-size`
+   * without wrapping `\t` in an `inline-block` `<span>` or hiding the
+   * underlying `\t` character (ADR 0012 §2.5, Issue #191, #356).
    */
   function handleParagraphIndent(n: SyntaxNode): void {
     const parentName = n.parent?.name
@@ -512,20 +513,18 @@ export function computeHybridDecorations(
       if (m) tabOffset = m[0].length
     }
     if (tabOffset >= prefix.length || prefix.charCodeAt(tabOffset) !== 9) return
+    let tabEnd = tabOffset
+    while (tabEnd < prefix.length && prefix.charCodeAt(tabEnd) === 9) tabEnd++
+    if (inSkip(firstLine.from + tabOffset, firstLine.from + tabEnd)) return
     decoratedTabLines.add(firstLine.from)
-    for (let i = tabOffset; i < prefix.length && prefix.charCodeAt(i) === 9; i++) {
-      const from = firstLine.from + i
-      const to = from + 1
-      if (!inSkip(from, to)) {
-        marks.push({ from, to, class: 'wb-para-tab' })
-      }
-    }
+    pushLine(firstLine.from, 'wb-para-tab-line')
   }
 
   /**
-   * Marks inline tabs in visible prose and whitespace-only lines containing `\t`
-   * within the visible viewport so pressing `Tab` on an empty line immediately
-   * positions the caret at `2em` before the user types the first character.
+   * Marks inline tabs in visible prose with `.wb-para-tab` and whitespace-only
+   * lines containing leading `\t` with `.wb-para-tab-line` within the visible
+   * viewport so pressing `Tab` on an empty line immediately positions the caret
+   * at `2em` before the user types the first character.
    */
   function decorateVisibleTabLines(range: SelRange): void {
     const firstLineNum = state.doc.lineAt(range.from).number
@@ -560,9 +559,7 @@ export function computeHybridDecorations(
       }
       if (excluded) continue
       decoratedTabLines.add(line.from)
-      for (let pos = tabStart; pos < tabEnd; pos++) {
-        marks.push({ from: pos, to: pos + 1, class: 'wb-para-tab' })
-      }
+      pushLine(line.from, 'wb-para-tab-line')
     }
   }
 
