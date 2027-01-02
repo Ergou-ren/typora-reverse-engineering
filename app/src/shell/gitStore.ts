@@ -57,6 +57,14 @@ let state: GitStoreState = {
 
 const listeners = new Set<() => void>()
 let refreshTimer: ReturnType<typeof setTimeout> | null = null
+let inFlightRefresh: Promise<GitStatusResult | null> | null = null
+let pendingScheduledRefresh: { workspaceRoot: string | null; plat: Platform } | null = null
+
+function takePendingScheduledRefresh(): { workspaceRoot: string | null; plat: Platform } | null {
+  const next = pendingScheduledRefresh
+  pendingScheduledRefresh = null
+  return next
+}
 let requestSeq = 0
 
 function emit(): void {
@@ -130,9 +138,11 @@ export async function refreshGitStatus(
     clearTimeout(refreshTimer)
     refreshTimer = null
   }
+  pendingScheduledRefresh = null
   const seq = ++requestSeq
 
   if (!workspaceRoot) {
+    inFlightRefresh = null
     state = {
       ...state,
       workspaceRoot: null,
@@ -156,35 +166,50 @@ export async function refreshGitStatus(
   }
   emit()
 
+  const runPromise = (async (): Promise<GitStatusResult | null> => {
+    try {
+      const res = await plat.gitStatus(workspaceRoot)
+      if (seq !== requestSeq) return res
+      const maps = buildGitBadgeMaps(workspaceRoot, res)
+      state = {
+        ...state,
+        workspaceRoot,
+        status: res,
+        loading: false,
+        error: null,
+        fileBadges: maps.fileBadges,
+        dirtyFolders: maps.dirtyFolders,
+        totalChanges: maps.totalChanges,
+        revision: state.revision + 1,
+      }
+      emit()
+      return res
+    } catch (err) {
+      if (seq !== requestSeq) return null
+      const message = err instanceof Error ? err.message : String(err)
+      state = {
+        ...state,
+        workspaceRoot,
+        loading: false,
+        error: message,
+        revision: state.revision + 1,
+      }
+      emit()
+      return null
+    }
+  })()
+
+  inFlightRefresh = runPromise
   try {
-    const res = await plat.gitStatus(workspaceRoot)
-    if (seq !== requestSeq) return res
-    const maps = buildGitBadgeMaps(workspaceRoot, res)
-    state = {
-      ...state,
-      workspaceRoot,
-      status: res,
-      loading: false,
-      error: null,
-      fileBadges: maps.fileBadges,
-      dirtyFolders: maps.dirtyFolders,
-      totalChanges: maps.totalChanges,
-      revision: state.revision + 1,
+    return await runPromise
+  } finally {
+    if (inFlightRefresh === runPromise) {
+      inFlightRefresh = null
+      const trailing = takePendingScheduledRefresh()
+      if (trailing) {
+        void refreshGitStatus(trailing.workspaceRoot, trailing.plat)
+      }
     }
-    emit()
-    return res
-  } catch (err) {
-    if (seq !== requestSeq) return null
-    const message = err instanceof Error ? err.message : String(err)
-    state = {
-      ...state,
-      workspaceRoot,
-      loading: false,
-      error: message,
-      revision: state.revision + 1,
-    }
-    emit()
-    return null
   }
 }
 
@@ -196,6 +221,10 @@ export function scheduleGitRefresh(
   if (refreshTimer !== null) clearTimeout(refreshTimer)
   refreshTimer = setTimeout(() => {
     refreshTimer = null
+    if (inFlightRefresh !== null) {
+      pendingScheduledRefresh = { workspaceRoot, plat }
+      return
+    }
     void refreshGitStatus(workspaceRoot, plat)
   }, delayMs)
 }
@@ -205,6 +234,8 @@ export function resetGitStoreForTests(): void {
     clearTimeout(refreshTimer)
     refreshTimer = null
   }
+  inFlightRefresh = null
+  pendingScheduledRefresh = null
   requestSeq += 1
   state = {
     workspaceRoot: null,
