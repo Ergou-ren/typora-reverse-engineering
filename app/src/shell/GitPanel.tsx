@@ -1,10 +1,18 @@
 // Git Sidebar Panel — Scheme 3 v2 (Tree/List toggle + Icon Branch Pill +
 // Style 1 Soft C1 Commit Bar + Empty State C) (ADR 0023, Issue #318).
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import '../modules/git/styles.css'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { t } from '../i18n'
 import { platform } from '../platform'
-import type { GitBranchInfo, GitFileStatus, Platform } from '../platform/types'
+import type {
+  GitBranchInfo,
+  GitCommitFileEntry,
+  GitFileStatus,
+  GitLogEntry,
+  GitStashEntry,
+  Platform,
+} from '../platform/types'
 import {
   ArrowDown,
   ArrowRight,
@@ -30,6 +38,7 @@ import {
   RotateCw,
   Sparkles,
   Table,
+  TriangleAlert,
   Undo2,
 } from '../ui/Icon'
 import { classifyFileIcon } from './fileTree'
@@ -51,8 +60,10 @@ import {
   setGitBusyAction,
   setGitCommitDraft,
   setGitCommitDraftRequestActive,
+  setGitPanelTab,
   setGitViewMode,
   subscribeGit,
+  type GitPanelTab,
 } from './gitStore'
 import { requestAgentCommitMessage, requestAgentReviewFileDiff } from './gitAgentHandoff'
 import {
@@ -130,6 +141,18 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
   const [newBranchName, setNewBranchName] = useState('')
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>({})
   const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null)
+  // Phase 2: History & Stashes state
+  const [historyCommits, setHistoryCommits] = useState<GitLogEntry[]>([])
+  const [historyHasMore, setHistoryHasMore] = useState(false)
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [expandedCommitSha, setExpandedCommitSha] = useState<string | null>(null)
+  const [commitFilesMap, setCommitFilesMap] = useState<Record<string, GitCommitFileEntry[]>>({})
+  const [loadingCommitSha, setLoadingCommitSha] = useState<string | null>(null)
+  const [stashes, setStashes] = useState<GitStashEntry[]>([])
+  const [stashesLoading, setStashesLoading] = useState(false)
+  const [stashMsg, setStashMsg] = useState('')
+  const [stashIncludeUntracked, setStashIncludeUntracked] = useState(false)
+  const stashComposingRef = useRef(false)
   const [contextMenu, setContextMenu] = useState<{
     seq: number
     x: number
@@ -177,6 +200,7 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
   }, [branchMenuOpen])
 
   const status = git.status
+  const conflictedFiles = useMemo<GitFileStatus[]>(() => status?.conflicted ?? [], [status])
   const workingFiles = useMemo<GitFileStatus[]>(
     () => (status ? [...status.unstaged, ...status.untracked] : []),
     [status],
@@ -186,6 +210,79 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
 
   const busy = git.busyAction !== null
 
+  const HISTORY_PAGE_SIZE = 30
+
+  const loadHistoryPage = useCallback(
+    async (skip: number, append: boolean) => {
+      if (!root) return
+      setHistoryLoading(true)
+      try {
+        const res = await plat.gitLog(root, skip, HISTORY_PAGE_SIZE)
+        setHistoryCommits((prev) => (append ? [...prev, ...res.commits] : res.commits))
+        setHistoryHasMore(res.hasMore)
+      } catch (err) {
+        notifyError(err instanceof Error ? err.message : String(err))
+      } finally {
+        setHistoryLoading(false)
+      }
+    },
+    [root, plat],
+  )
+
+  const loadStashes = useCallback(async () => {
+    if (!root) return
+    setStashesLoading(true)
+    try {
+      const list = await plat.gitStashList(root)
+      setStashes(list)
+    } catch (err) {
+      notifyError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setStashesLoading(false)
+    }
+  }, [root, plat])
+
+  useEffect(() => {
+    if (!root || !status?.isRepo) return
+    if (git.activeTab === 'history') {
+      let cancelled = false
+      void plat
+        .gitLog(root, 0, HISTORY_PAGE_SIZE)
+        .then((res) => {
+          if (cancelled) return
+          setHistoryCommits(res.commits)
+          setHistoryHasMore(res.hasMore)
+          setHistoryLoading(false)
+        })
+        .catch((err) => {
+          if (cancelled) return
+          setHistoryLoading(false)
+          notifyError(err instanceof Error ? err.message : String(err))
+        })
+      return () => {
+        cancelled = true
+      }
+    }
+    if (git.activeTab === 'stashes') {
+      let cancelled = false
+      void plat
+        .gitStashList(root)
+        .then((list) => {
+          if (cancelled) return
+          setStashes(list)
+          setStashesLoading(false)
+        })
+        .catch((err) => {
+          if (cancelled) return
+          setStashesLoading(false)
+          notifyError(err instanceof Error ? err.message : String(err))
+        })
+      return () => {
+        cancelled = true
+      }
+    }
+  }, [root, status?.isRepo, git.activeTab, git.revision, plat])
+
   const openDiff = (relPath: string, staged: boolean) => {
     if (!root) return
     setSelectedRowKey(`${staged ? 'staged' : 'working'}:${relPath}`)
@@ -193,6 +290,112 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
       path: null,
       gitDiffTarget: { workspaceRoot: root, relPath, staged },
     })
+  }
+
+  const openCommitFileDiff = (commit: GitLogEntry, relPath: string) => {
+    if (!root) return
+    void manager.openKind('git-diff', {
+      path: null,
+      gitDiffTarget: {
+        workspaceRoot: root,
+        relPath,
+        staged: false,
+        commitSha: commit.sha,
+        commitTitle: commit.title,
+      },
+    })
+  }
+
+  const handleToggleHistoryCommit = async (commit: GitLogEntry) => {
+    if (!root) return
+    if (expandedCommitSha === commit.sha) {
+      setExpandedCommitSha(null)
+      return
+    }
+    setExpandedCommitSha(commit.sha)
+    if (commitFilesMap[commit.sha]) return
+    setLoadingCommitSha(commit.sha)
+    try {
+      const res = await plat.gitCommitDiff(root, commit.sha)
+      setCommitFilesMap((prev) => ({ ...prev, [commit.sha]: res.files }))
+    } catch (err) {
+      notifyError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setLoadingCommitSha((cur) => (cur === commit.sha ? null : cur))
+    }
+  }
+
+  const handleStashSave = async () => {
+    if (!root || busy) return
+    setGitBusyAction('stash-save')
+    try {
+      const entry = await plat.gitStashSave(root, stashMsg.trim() || null, stashIncludeUntracked)
+      setStashMsg('')
+      await refreshGitStatus(root, plat)
+      await controller.refreshTree()
+      await loadStashes()
+      notifySuccess(t('git.toast.stashSaved', { sha: entry.shortSha }))
+    } catch (err) {
+      notifyError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setGitBusyAction(null)
+    }
+  }
+
+  const handleStashApply = async (entry: GitStashEntry) => {
+    if (!root || busy) return
+    setGitBusyAction('stash-apply')
+    try {
+      await plat.gitStashApply(root, entry.index)
+      await refreshGitStatus(root, plat)
+      await controller.refreshTree()
+      notifySuccess(t('git.toast.stashApplied', { index: entry.index }))
+    } catch (err) {
+      notifyError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setGitBusyAction(null)
+    }
+  }
+
+  const handleStashPop = async (entry: GitStashEntry) => {
+    if (!root || busy) return
+    setGitBusyAction('stash-pop')
+    try {
+      await plat.gitStashPop(root, entry.index)
+      await refreshGitStatus(root, plat)
+      await controller.refreshTree()
+      await loadStashes()
+      notifySuccess(t('git.toast.stashPopped', { index: entry.index }))
+    } catch (err) {
+      notifyError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setGitBusyAction(null)
+    }
+  }
+
+  const handleStashDrop = async (entry: GitStashEntry) => {
+    if (!root || busy) return
+    const confirmed = await openConfirmDialog({
+      title: t('git.stash.dropConfirmTitle'),
+      message: t('git.stash.dropConfirmMessage', {
+        index: entry.index,
+        message: entry.message,
+      }),
+      confirmLabel: t('git.stash.dropConfirmAction'),
+      cancelLabel: t('dialog.cancel'),
+      tone: 'danger',
+    })
+    if (!confirmed) return
+    setGitBusyAction('stash-drop')
+    try {
+      await plat.gitStashDrop(root, entry.index)
+      await loadStashes()
+      notifyInfo(t('git.toast.stashDropped', { index: entry.index }))
+    } catch (err) {
+      notifyError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setGitBusyAction(null)
+    }
   }
 
   const handleInitRepo = async () => {
@@ -894,11 +1097,17 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
       ? `@${status.headShort}`
       : 'HEAD'
     : (status?.branch ?? 'main')
-  const isClean = Boolean(status && status.staged.length === 0 && workingFiles.length === 0)
+  const isClean = Boolean(
+    status &&
+    conflictedFiles.length === 0 &&
+    status.staged.length === 0 &&
+    workingFiles.length === 0,
+  )
   const canCommit =
     !busy &&
     commitMsg.trim().length > 0 &&
     Boolean(status && (amend ? status.recentCommits.length > 0 : status.staged.length > 0))
+  const activeTab: GitPanelTab = git.activeTab
 
   return (
     <div className="wb-git-panel" data-testid="git-panel">
@@ -1049,245 +1258,546 @@ export function GitPanel({ controller, manager, plat = platform }: GitPanelProps
             title={t('git.action.refresh')}
             aria-label={t('git.action.refresh')}
             disabled={busy || git.loading}
-            onClick={() => void refreshGitStatus(root, plat)}
+            onClick={() => {
+              void refreshGitStatus(root, plat)
+              if (activeTab === 'history') void loadHistoryPage(0, false)
+              else if (activeTab === 'stashes') void loadStashes()
+            }}
           >
             <Icon icon={RotateCw} size={13} />
           </button>
         </div>
       </div>
 
-      {/* Style 1 Commit Bar: input + Soft C1 "✦ 生成提交信息" + Soft C1 "✓ 提交" + hairline Amend */}
-      <div className="wb-git-commitbar" data-testid="git-commit-bar">
-        <input
-          ref={commitInputRef}
-          type="text"
-          className="wb-git-commit-input"
-          data-testid="git-commit-input"
-          placeholder={amend ? t('git.commit.amendPlaceholder') : t('git.commit.placeholder')}
-          aria-label={t('git.commit.aria')}
-          value={commitMsg}
-          onChange={(e) => setGitCommitDraft(e.target.value)}
-          onCompositionStart={() => {
-            composingRef.current = true
-          }}
-          onCompositionEnd={() => {
-            composingRef.current = false
-          }}
-          onKeyDown={(e) => {
-            if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault()
-              if (canCommit) void handleCommit()
-            }
-          }}
-        />
-        <div className="wb-git-commit-actions">
-          <button
-            type="button"
-            className="wb-git-gen-btn"
-            data-action="git-generate-commit-msg"
-            disabled={busy || generatingCommit || !status || isClean}
-            title={
-              !status || isClean
-                ? t('git.agent.generateCommitEmptyTooltip')
-                : t('git.agent.generateCommitTooltip')
-            }
-            onClick={() => void handleGenerateCommitMessage()}
-          >
-            <Icon icon={Sparkles} size={11} />
-            <span>{t('git.agent.generateCommitBtn')}</span>
-          </button>
-          <div className="wb-git-commit-submit-group">
-            <button
-              type="button"
-              className="wb-git-commit-btn"
-              data-action="git-commit"
-              disabled={!canCommit}
-              onClick={() => void handleCommit()}
-            >
-              <Icon icon={Check} size={12} />
-              <span>{t('git.commit.submit')}</span>
-            </button>
-            <button
-              type="button"
-              className={`wb-git-amend-btn${amend ? ' is-active' : ''}`}
-              data-action="git-toggle-amend"
-              aria-pressed={amend}
-              title={t('git.commit.amendTooltip')}
-              aria-label={t('git.commit.amendTooltip')}
-              onClick={() => {
-                setAmend((prev) => {
-                  const next = !prev
-                  if (next && !commitMsg.trim() && status?.recentCommits[0]?.message) {
-                    setGitCommitDraft(status.recentCommits[0].message)
-                  }
-                  return next
-                })
-              }}
-            >
-              <Icon icon={Pencil} size={12} />
-            </button>
-          </div>
-        </div>
+      {/* Compact Pure-Paper 3-View Switcher (Changes / History / Stashes, Issue #359) */}
+      <div
+        className="wb-git-tabs"
+        role="tablist"
+        aria-label={t('git.tabs.aria')}
+        data-testid="git-panel-tabs"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'changes'}
+          className={`wb-git-tab${activeTab === 'changes' ? ' is-active' : ''}`}
+          data-git-tab="changes"
+          onClick={() => setGitPanelTab('changes')}
+        >
+          <span>{t('git.tabs.changes')}</span>
+          {git.totalChanges > 0 && <span className="wb-git-tab-count">{git.totalChanges}</span>}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'history'}
+          className={`wb-git-tab${activeTab === 'history' ? ' is-active' : ''}`}
+          data-git-tab="history"
+          onClick={() => setGitPanelTab('history')}
+        >
+          <span>{t('git.tabs.history')}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'stashes'}
+          className={`wb-git-tab${activeTab === 'stashes' ? ' is-active' : ''}`}
+          data-git-tab="stashes"
+          onClick={() => setGitPanelTab('stashes')}
+        >
+          <span>{t('git.tabs.stashes')}</span>
+          {stashes.length > 0 && <span className="wb-git-tab-count">{stashes.length}</span>}
+        </button>
       </div>
 
-      {/* Changes Scroll Area */}
-      <div className="wb-git-scroll">
-        {git.error && (
-          <div className="wb-git-error-banner" role="alert">
-            {git.error}
-          </div>
-        )}
-
-        {status && status.staged.length > 0 && (
-          <div className="wb-git-section" data-testid="git-staged-section">
-            <div
-              className={`wb-git-sec-head${
-                contextMenu?.target.kind === 'section' && contextMenu.target.staged
-                  ? ' is-context-target'
-                  : ''
-              }`}
-              data-git-section-head="staged"
-              onContextMenu={(e) => {
-                e.preventDefault()
-                e.stopPropagation()
-                openMenuAt(e.clientX, e.clientY, {
-                  kind: 'section',
-                  staged: true,
-                  viewMode: git.viewMode,
-                  hasFolders: collectAllFolderPaths(stagedTree).length > 0,
-                  trackedCount: status.staged.length,
-                })
+      {activeTab === 'changes' && (
+        <>
+          {/* Style 1 Commit Bar: input + Soft C1 "✦ 生成提交信息" + Soft C1 "✓ 提交" + hairline Amend */}
+          <div className="wb-git-commitbar" data-testid="git-commit-bar">
+            <input
+              ref={commitInputRef}
+              type="text"
+              className="wb-git-commit-input"
+              data-testid="git-commit-input"
+              placeholder={amend ? t('git.commit.amendPlaceholder') : t('git.commit.placeholder')}
+              aria-label={t('git.commit.aria')}
+              value={commitMsg}
+              onChange={(e) => setGitCommitDraft(e.target.value)}
+              onCompositionStart={() => {
+                composingRef.current = true
               }}
-            >
-              <span className="wb-git-sec-title">
-                {t('git.section.staged', { count: status.staged.length })}
-              </span>
+              onCompositionEnd={() => {
+                composingRef.current = false
+              }}
+              onKeyDown={(e) => {
+                if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                  e.preventDefault()
+                  if (canCommit) void handleCommit()
+                }
+              }}
+            />
+            <div className="wb-git-commit-actions">
               <button
                 type="button"
-                className="wb-git-sec-action"
-                data-action="git-unstage-all"
-                disabled={busy}
-                onClick={() => void handleUnstage([])}
+                className="wb-git-gen-btn"
+                data-action="git-generate-commit-msg"
+                disabled={busy || generatingCommit || !status || isClean}
+                title={
+                  !status || isClean
+                    ? t('git.agent.generateCommitEmptyTooltip')
+                    : t('git.agent.generateCommitTooltip')
+                }
+                onClick={() => void handleGenerateCommitMessage()}
               >
-                {t('git.action.unstageAll')}
+                <Icon icon={Sparkles} size={11} />
+                <span>{t('git.agent.generateCommitBtn')}</span>
               </button>
-            </div>
-            <div className="wb-git-sec-body">
-              {git.viewMode === 'tree'
-                ? renderTreeNodes(stagedTree, true)
-                : status.staged.map((f) => renderFileRow(f, true, 0))}
-            </div>
-          </div>
-        )}
-
-        {workingFiles.length > 0 && (
-          <div className="wb-git-section" data-testid="git-working-section">
-            <div
-              className={`wb-git-sec-head${
-                contextMenu?.target.kind === 'section' && !contextMenu.target.staged
-                  ? ' is-context-target'
-                  : ''
-              }`}
-              data-git-section-head="working"
-              onContextMenu={(e) => {
-                e.preventDefault()
-                e.stopPropagation()
-                openMenuAt(e.clientX, e.clientY, {
-                  kind: 'section',
-                  staged: false,
-                  viewMode: git.viewMode,
-                  hasFolders: collectAllFolderPaths(workingTree).length > 0,
-                  trackedCount: status?.unstaged.length ?? 0,
-                })
-              }}
-            >
-              <span className="wb-git-sec-title">
-                {t('git.section.working', { count: workingFiles.length })}
-              </span>
-              <span className="wb-git-sec-actions">
+              <div className="wb-git-commit-submit-group">
                 <button
                   type="button"
-                  className="wb-git-iconbtn"
-                  data-action="git-discard-all"
-                  title={t('git.action.discardAll')}
-                  aria-label={t('git.action.discardAll')}
-                  disabled={busy}
-                  onClick={() => void handleDiscard([])}
+                  className="wb-git-commit-btn"
+                  data-action="git-commit"
+                  disabled={!canCommit}
+                  onClick={() => void handleCommit()}
                 >
-                  <Icon icon={Undo2} size={12} />
+                  <Icon icon={Check} size={12} />
+                  <span>{t('git.commit.submit')}</span>
                 </button>
                 <button
                   type="button"
-                  className="wb-git-sec-action"
-                  data-action="git-stage-all"
-                  disabled={busy}
-                  onClick={() => void handleStage([])}
+                  className={`wb-git-amend-btn${amend ? ' is-active' : ''}`}
+                  data-action="git-toggle-amend"
+                  aria-pressed={amend}
+                  title={t('git.commit.amendTooltip')}
+                  aria-label={t('git.commit.amendTooltip')}
+                  onClick={() => {
+                    setAmend((prev) => {
+                      const next = !prev
+                      if (next && !commitMsg.trim() && status?.recentCommits[0]?.message) {
+                        setGitCommitDraft(status.recentCommits[0].message)
+                      }
+                      return next
+                    })
+                  }}
                 >
-                  {t('git.action.stageAll')}
+                  <Icon icon={Pencil} size={12} />
                 </button>
-              </span>
-            </div>
-            <div className="wb-git-sec-body">
-              {git.viewMode === 'tree'
-                ? renderTreeNodes(workingTree, false)
-                : workingFiles.map((f) => renderFileRow(f, false, 0))}
+              </div>
             </div>
           </div>
-        )}
 
-        {isClean && (
-          <div className="wb-git-clean" data-testid="git-clean-state">
-            <span className="wb-git-clean-icon">
-              <Icon icon={CircleCheck} size={16} />
-            </span>
-            <div className="wb-git-clean-body">
-              <div className="wb-git-clean-title">{t('git.clean.title')}</div>
-              <div className="wb-git-clean-sub">{t('git.clean.sub')}</div>
-            </div>
-          </div>
-        )}
-      </div>
+          {/* Changes Scroll Area */}
+          <div className="wb-git-scroll">
+            {git.error && (
+              <div className="wb-git-error-banner" role="alert">
+                {git.error}
+              </div>
+            )}
 
-      {/* Compact Recent Commits Footer */}
-      {status && status.recentCommits.length > 0 && (
-        <div className="wb-git-commits" data-testid="git-recent-commits">
-          <div className="wb-git-commits-head">
-            <span>{t('git.commits.title')}</span>
-            <span className="wb-git-commits-head-ref">HEAD · {branchDisplay}</span>
-          </div>
-          <div className="wb-git-commits-list">
-            {status.recentCommits.map((c, idx) => {
-              const isContextTarget =
-                contextMenu?.target.kind === 'commit' && contextMenu.target.commit.sha === c.sha
-              return (
+            {conflictedFiles.length > 0 && (
+              <div className="wb-git-section is-conflict" data-testid="git-conflicted-section">
+                <div className="wb-git-sec-head is-conflict" data-git-section-head="conflicted">
+                  <span className="wb-git-sec-title wb-git-conflict-title">
+                    <Icon icon={TriangleAlert} size={12} />
+                    <span>{t('git.section.conflicted', { count: conflictedFiles.length })}</span>
+                  </span>
+                </div>
+                <div className="wb-git-sec-body">
+                  {conflictedFiles.map((file) => {
+                    const { name, dirHint } = splitGitRelPath(file.path)
+                    return (
+                      <div
+                        key={`conflict:${file.path}`}
+                        className="wb-git-row"
+                        data-git-row={file.path}
+                        data-git-section="conflicted"
+                        data-git-code="C"
+                        title={`${file.path} — ${t('git.conflict.openHint')}`}
+                        onClick={() => {
+                          void manager.open(joinRepoPath(root, file.path, plat.os))
+                        }}
+                      >
+                        <GitFileIcon name={name} />
+                        <span className="wb-git-row-name">{name}</span>
+                        {dirHint && <span className="wb-git-row-dir">{dirHint}</span>}
+                        <span className="wb-git-row-actions">
+                          <button
+                            type="button"
+                            className="wb-git-iconbtn"
+                            data-git-action="mark-resolved"
+                            title={t('git.conflict.markResolved')}
+                            aria-label={t('git.conflict.markResolved')}
+                            disabled={busy}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void handleStage([file.path])
+                            }}
+                          >
+                            <Icon icon={Check} size={12} />
+                          </button>
+                        </span>
+                        <span className="wb-git-code is-c">C</span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {status && status.staged.length > 0 && (
+              <div className="wb-git-section" data-testid="git-staged-section">
                 <div
-                  key={c.sha}
-                  className={`wb-git-commit-row${isContextTarget ? ' is-context-target' : ''}`}
-                  data-git-commit-sha={c.sha}
-                  data-git-commit-index={idx}
-                  title={`${c.shortSha} ${c.message}`}
+                  className={`wb-git-sec-head${
+                    contextMenu?.target.kind === 'section' && contextMenu.target.staged
+                      ? ' is-context-target'
+                      : ''
+                  }`}
+                  data-git-section-head="staged"
                   onContextMenu={(e) => {
                     e.preventDefault()
                     e.stopPropagation()
                     openMenuAt(e.clientX, e.clientY, {
-                      kind: 'commit',
-                      commit: c,
-                      index: idx,
-                      canUndo: idx === 0 && !status.detached,
+                      kind: 'section',
+                      staged: true,
+                      viewMode: git.viewMode,
+                      hasFolders: collectAllFolderPaths(stagedTree).length > 0,
+                      trackedCount: status.staged.length,
                     })
                   }}
                 >
-                  <span className="wb-git-commit-sha">{c.shortSha}</span>
-                  <span className="wb-git-commit-msg">{c.message}</span>
-                  <span className="wb-git-commit-time">
-                    {formatRelativeCommitTime(c.timestamp)}
+                  <span className="wb-git-sec-title">
+                    {t('git.section.staged', { count: status.staged.length })}
+                  </span>
+                  <button
+                    type="button"
+                    className="wb-git-sec-action"
+                    data-action="git-unstage-all"
+                    disabled={busy}
+                    onClick={() => void handleUnstage([])}
+                  >
+                    {t('git.action.unstageAll')}
+                  </button>
+                </div>
+                <div className="wb-git-sec-body">
+                  {git.viewMode === 'tree'
+                    ? renderTreeNodes(stagedTree, true)
+                    : status.staged.map((f) => renderFileRow(f, true, 0))}
+                </div>
+              </div>
+            )}
+
+            {workingFiles.length > 0 && (
+              <div className="wb-git-section" data-testid="git-working-section">
+                <div
+                  className={`wb-git-sec-head${
+                    contextMenu?.target.kind === 'section' && !contextMenu.target.staged
+                      ? ' is-context-target'
+                      : ''
+                  }`}
+                  data-git-section-head="working"
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    openMenuAt(e.clientX, e.clientY, {
+                      kind: 'section',
+                      staged: false,
+                      viewMode: git.viewMode,
+                      hasFolders: collectAllFolderPaths(workingTree).length > 0,
+                      trackedCount: status?.unstaged.length ?? 0,
+                    })
+                  }}
+                >
+                  <span className="wb-git-sec-title">
+                    {t('git.section.working', { count: workingFiles.length })}
+                  </span>
+                  <span className="wb-git-sec-actions">
+                    <button
+                      type="button"
+                      className="wb-git-iconbtn"
+                      data-action="git-discard-all"
+                      title={t('git.action.discardAll')}
+                      aria-label={t('git.action.discardAll')}
+                      disabled={busy}
+                      onClick={() => void handleDiscard([])}
+                    >
+                      <Icon icon={Undo2} size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className="wb-git-sec-action"
+                      data-action="git-stage-all"
+                      disabled={busy}
+                      onClick={() => void handleStage([])}
+                    >
+                      {t('git.action.stageAll')}
+                    </button>
                   </span>
                 </div>
-              )
-            })}
+                <div className="wb-git-sec-body">
+                  {git.viewMode === 'tree'
+                    ? renderTreeNodes(workingTree, false)
+                    : workingFiles.map((f) => renderFileRow(f, false, 0))}
+                </div>
+              </div>
+            )}
+
+            {isClean && (
+              <div className="wb-git-clean" data-testid="git-clean-state">
+                <span className="wb-git-clean-icon">
+                  <Icon icon={CircleCheck} size={16} />
+                </span>
+                <div className="wb-git-clean-body">
+                  <div className="wb-git-clean-title">{t('git.clean.title')}</div>
+                  <div className="wb-git-clean-sub">{t('git.clean.sub')}</div>
+                </div>
+              </div>
+            )}
           </div>
+
+          {/* Compact Recent Commits Footer */}
+          {status && status.recentCommits.length > 0 && (
+            <div className="wb-git-commits" data-testid="git-recent-commits">
+              <div className="wb-git-commits-head">
+                <span>{t('git.commits.title')}</span>
+                <span className="wb-git-commits-head-ref">HEAD · {branchDisplay}</span>
+              </div>
+              <div className="wb-git-commits-list">
+                {status.recentCommits.map((c, idx) => {
+                  const isContextTarget =
+                    contextMenu?.target.kind === 'commit' && contextMenu.target.commit.sha === c.sha
+                  return (
+                    <div
+                      key={c.sha}
+                      className={`wb-git-commit-row${isContextTarget ? ' is-context-target' : ''}`}
+                      data-git-commit-sha={c.sha}
+                      data-git-commit-index={idx}
+                      title={`${c.shortSha} ${c.message}`}
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        openMenuAt(e.clientX, e.clientY, {
+                          kind: 'commit',
+                          commit: c,
+                          index: idx,
+                          canUndo: idx === 0 && !status.detached,
+                        })
+                      }}
+                    >
+                      <span className="wb-git-commit-sha">{c.shortSha}</span>
+                      <span className="wb-git-commit-msg">{c.message}</span>
+                      <span className="wb-git-commit-time">
+                        {formatRelativeCommitTime(c.timestamp)}
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {activeTab === 'history' && (
+        <div className="wb-git-scroll" data-testid="git-history-view">
+          {historyLoading && historyCommits.length === 0 ? (
+            <div className="wb-git-subview-state">{t('git.history.loading')}</div>
+          ) : historyCommits.length === 0 ? (
+            <div className="wb-git-subview-state" data-testid="git-history-empty">
+              {t('git.history.empty')}
+            </div>
+          ) : (
+            <div className="wb-git-history-list">
+              {historyCommits.map((commit) => {
+                const expanded = expandedCommitSha === commit.sha
+                const files = commitFilesMap[commit.sha]
+                const isLoadingFiles = loadingCommitSha === commit.sha
+                return (
+                  <div
+                    key={commit.sha}
+                    className="wb-git-history-item"
+                    data-git-history-sha={commit.sha}
+                  >
+                    <button
+                      type="button"
+                      className={`wb-git-history-head${expanded ? ' is-expanded' : ''}`}
+                      aria-expanded={expanded}
+                      onClick={() => void handleToggleHistoryCommit(commit)}
+                    >
+                      <span className="wb-git-history-top">
+                        <Icon
+                          icon={expanded ? ChevronDown : ChevronRight}
+                          size={12}
+                          className="wb-git-chev"
+                        />
+                        <span className="wb-git-history-title">{commit.title}</span>
+                      </span>
+                      <span className="wb-git-history-meta">
+                        <span className="wb-git-history-sha">{commit.shortSha}</span>
+                        <span>{commit.author}</span>
+                        <span>{formatRelativeCommitTime(commit.timestamp)}</span>
+                        <span>{t('git.history.filesChanged', { count: commit.filesChanged })}</span>
+                      </span>
+                    </button>
+                    {expanded && (
+                      <div className="wb-git-history-files">
+                        {isLoadingFiles && !files ? (
+                          <div className="wb-git-subview-state">
+                            {t('git.history.loadingFiles')}
+                          </div>
+                        ) : !files || files.length === 0 ? (
+                          <div className="wb-git-subview-state">{t('git.history.noFiles')}</div>
+                        ) : (
+                          files.map((file) => (
+                            <button
+                              key={file.path}
+                              type="button"
+                              className="wb-git-history-file"
+                              data-git-history-file={file.path}
+                              title={file.path}
+                              onClick={() => openCommitFileDiff(commit, file.path)}
+                            >
+                              <span className={`wb-git-code is-${file.code.toLowerCase()}`}>
+                                {file.code}
+                              </span>
+                              <span className="wb-git-history-file-path">{file.path}</span>
+                              <span className="wb-git-history-file-stats">
+                                <span className="wb-gitdiff-stat-add">+{file.added}</span>
+                                <span className="wb-gitdiff-stat-del">−{file.deleted}</span>
+                              </span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+
+              {historyHasMore && (
+                <button
+                  type="button"
+                  className="wb-git-history-more"
+                  data-action="git-history-load-more"
+                  disabled={historyLoading}
+                  onClick={() => void loadHistoryPage(historyCommits.length, true)}
+                >
+                  {t('git.history.loadMore')}
+                </button>
+              )}
+            </div>
+          )}
         </div>
+      )}
+
+      {activeTab === 'stashes' && (
+        <>
+          <div className="wb-git-stash-bar" data-testid="git-stash-bar">
+            <input
+              type="text"
+              className="wb-git-commit-input"
+              data-testid="git-stash-input"
+              placeholder={t('git.stash.placeholder')}
+              value={stashMsg}
+              onChange={(e) => setStashMsg(e.target.value)}
+              onCompositionStart={() => {
+                stashComposingRef.current = true
+              }}
+              onCompositionEnd={() => {
+                stashComposingRef.current = false
+              }}
+              onKeyDown={(e) => {
+                if (stashComposingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) {
+                  return
+                }
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  void handleStashSave()
+                }
+              }}
+            />
+            <div className="wb-git-stash-bar-row">
+              <label className="wb-git-stash-check">
+                <input
+                  type="checkbox"
+                  data-testid="git-stash-untracked"
+                  checked={stashIncludeUntracked}
+                  onChange={(e) => setStashIncludeUntracked(e.target.checked)}
+                />
+                <span>{t('git.stash.includeUntracked')}</span>
+              </label>
+              <button
+                type="button"
+                className="wb-git-commit-btn"
+                data-action="git-stash-save"
+                disabled={busy}
+                onClick={() => void handleStashSave()}
+              >
+                <Icon icon={Plus} size={12} />
+                <span>{t('git.stash.save')}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="wb-git-scroll" data-testid="git-stashes-view">
+            {stashesLoading && stashes.length === 0 ? (
+              <div className="wb-git-subview-state">{t('git.stash.loading')}</div>
+            ) : stashes.length === 0 ? (
+              <div className="wb-git-subview-state" data-testid="git-stashes-empty">
+                <div>{t('git.stash.empty')}</div>
+                <div className="wb-git-subview-sub">{t('git.stash.emptySub')}</div>
+              </div>
+            ) : (
+              <div className="wb-git-stash-list" data-testid="git-stash-list">
+                {stashes.map((entry) => (
+                  <div
+                    key={`${entry.index}:${entry.sha}`}
+                    className="wb-git-stash-card"
+                    data-git-stash-index={entry.index}
+                  >
+                    <div className="wb-git-stash-head">
+                      <span className="wb-git-stash-ref">{`stash@{${entry.index}}`}</span>
+                      <span className="wb-git-stash-sha">{entry.shortSha}</span>
+                    </div>
+                    <div className="wb-git-stash-msg">{entry.message}</div>
+                    <div className="wb-git-stash-actions">
+                      <button
+                        type="button"
+                        className="wb-gitdiff-hunk-btn is-soft"
+                        data-action="git-stash-apply"
+                        data-stash-index={entry.index}
+                        disabled={busy}
+                        onClick={() => void handleStashApply(entry)}
+                      >
+                        {t('git.stash.apply')}
+                      </button>
+                      <button
+                        type="button"
+                        className="wb-gitdiff-hunk-btn"
+                        data-action="git-stash-pop"
+                        data-stash-index={entry.index}
+                        disabled={busy}
+                        onClick={() => void handleStashPop(entry)}
+                      >
+                        {t('git.stash.pop')}
+                      </button>
+                      <button
+                        type="button"
+                        className="wb-gitdiff-hunk-btn is-danger"
+                        data-action="git-stash-drop"
+                        data-stash-index={entry.index}
+                        disabled={busy}
+                        onClick={() => void handleStashDrop(entry)}
+                      >
+                        {t('git.stash.drop')}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
       )}
 
       {contextMenu && (
