@@ -13,6 +13,8 @@ export class GitDiffCard implements CardInstance {
   private readonly workspaceRoot: string
   private readonly relPath: string
   private staged: boolean
+  private readonly commitSha?: string
+  private readonly commitTitle?: string
   private readonly listeners = new Set<(e: CardEvent) => void>()
   private container: HTMLElement | null = null
   private root: Root | null = null
@@ -24,6 +26,8 @@ export class GitDiffCard implements CardInstance {
     this.workspaceRoot = input.gitDiffTarget?.workspaceRoot ?? ''
     this.relPath = input.gitDiffTarget?.relPath ?? input.path ?? ''
     this.staged = Boolean(input.gitDiffTarget?.staged)
+    this.commitSha = input.gitDiffTarget?.commitSha
+    this.commitTitle = input.gitDiffTarget?.commitTitle
     this.offLocale = onLocaleChange(() => {
       this.emit({ type: 'title' })
       this.render()
@@ -52,6 +56,8 @@ export class GitDiffCard implements CardInstance {
         workspaceRoot: this.workspaceRoot,
         relPath: this.relPath,
         staged: this.staged,
+        commitSha: this.commitSha,
+        commitTitle: this.commitTitle,
         onStagedChange: this.handleStagedChange,
         onOpenOriginal: this.handleOpenOriginal,
         onNotify: this.ctx.notify,
@@ -85,16 +91,21 @@ export class GitDiffCard implements CardInstance {
     return null
   }
 
-  diffTarget(): { workspaceRoot: string; relPath: string; staged: boolean } {
+  diffTarget(): { workspaceRoot: string; relPath: string; staged: boolean; commitSha?: string } {
     return {
       workspaceRoot: this.workspaceRoot,
       relPath: this.relPath,
       staged: this.staged,
+      ...(this.commitSha ? { commitSha: this.commitSha } : {}),
     }
   }
 
   title(): string {
     const { name } = splitGitRelPath(this.relPath)
+    if (this.commitSha) {
+      const short = this.commitSha.slice(0, 7)
+      return name ? `${name} · ${short}` : short
+    }
     return name ? `${name} · ${t('git.diff.cardTitleSuffix')}` : t('git.diff.cardTitleSuffix')
   }
 
