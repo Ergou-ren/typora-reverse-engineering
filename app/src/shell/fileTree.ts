@@ -85,19 +85,34 @@ export function createTreeModel(
   initialRoot: string | null = null,
 ): TreeModel {
   let root = initialRoot
+  let generation = 0
   const children = new Map<string, FsDirEntry[]>()
   const expanded = new Set<string>()
   const loading = new Set<string>()
+  const pendingReload = new Set<string>()
 
   const load = async (path: string): Promise<void> => {
-    if (loading.has(path)) return
+    if (loading.has(path)) {
+      pendingReload.add(path)
+      return
+    }
+    const gen = generation
     loading.add(path)
     try {
-      children.set(path, await listDir(path))
-    } catch {
-      children.set(path, [])
+      do {
+        pendingReload.delete(path)
+        let entries: FsDirEntry[]
+        try {
+          entries = await listDir(path)
+        } catch {
+          entries = []
+        }
+        if (gen !== generation) return
+        children.set(path, entries)
+      } while (pendingReload.has(path) && gen === generation)
     } finally {
       loading.delete(path)
+      if (gen !== generation) pendingReload.delete(path)
     }
   }
 
@@ -156,9 +171,11 @@ export function createTreeModel(
       await Promise.all(Array.from(dirs).map((d) => load(d)))
     },
     reset(newRoot) {
+      generation += 1
       root = newRoot
       children.clear()
       expanded.clear()
+      pendingReload.clear()
     },
   }
 }
