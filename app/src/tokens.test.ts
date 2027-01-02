@@ -88,6 +88,7 @@ describe('theme tokens', () => {
   const mindmapStyles = css('./modules/mindmap/styles.css')
   const mermaidStudioStyles = css('./modules/markdown/blocks/mermaidStudio.css')
   const gitDiffStyles = css('./modules/git/styles.css')
+  const agentPhase2Styles = css('./shell/agent/styles.css')
   const defined = definedVars(tokens)
 
   it('no undefined variables referenced in styles.css', () => {
@@ -116,6 +117,18 @@ describe('theme tokens', () => {
     expect(findLiteralFontSizes(terminalStyles)).toEqual([])
     expect(findLiteralBorderRadii(terminalStyles)).toEqual([])
     expect(findLiteralDurations(terminalStyles)).toEqual([])
+  })
+
+  it('no undefined variables or hardcoded tokens in shell/agent/styles.css (Issue #358)', () => {
+    const missing = new Set<string>()
+    for (const m of agentPhase2Styles.matchAll(/var\((--[\w-]+)/g)) {
+      if (!defined.has(m[1])) missing.add(m[1])
+    }
+    expect([...missing]).toEqual([])
+    expect(findHardcodedColors(agentPhase2Styles)).toEqual([])
+    expect(findLiteralFontSizes(agentPhase2Styles)).toEqual([])
+    expect(findLiteralBorderRadii(agentPhase2Styles)).toEqual([])
+    expect(findLiteralDurations(agentPhase2Styles)).toEqual([])
   })
 
   it('no undefined variables or hardcoded tokens in modules/mindmap/styles.css (Issue #307)', () => {

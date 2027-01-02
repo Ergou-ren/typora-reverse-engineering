@@ -1140,6 +1140,36 @@ describe('tauriPlatform terminal PTY bridge (ADR 0010)', () => {
       workspaceRoot: '/ws',
     })
 
+    harness.invokeMock.mockResolvedValueOnce({
+      sessionId: 'sess-old',
+      title: 'Old Session',
+      cwd: '/ws',
+      availableModels: [{ id: 'gemini-3-pro', name: 'Gemini 3 Pro', description: null }],
+      currentModelId: 'gemini-3-pro',
+      availableModes: [{ id: 'code', name: 'Code', description: null }],
+      currentModeId: 'code',
+      messages: [{ role: 'user', text: 'Hi' }],
+    })
+    const loaded = await tauriPlatform.antigravitySessionLoad('/ws', 'sess-old')
+    expect(loaded.sessionId).toBe('sess-old')
+    expect(loaded.currentModeId).toBe('code')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('antigravity_session_load', {
+      workspaceRoot: '/ws',
+      sessionId: 'sess-old',
+    })
+
+    harness.invokeMock.mockResolvedValueOnce(undefined)
+    await tauriPlatform.antigravitySetConfig('/ws', 'sess-old', {
+      modelId: 'gemini-3-pro',
+      modeId: 'plan',
+    })
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('antigravity_set_config', {
+      workspaceRoot: '/ws',
+      sessionId: 'sess-old',
+      modelId: 'gemini-3-pro',
+      modeId: 'plan',
+    })
+
     harness.invokeMock.mockResolvedValueOnce({ turnId: 'turn-1', sessionId: 'sess-2' })
     await tauriPlatform.antigravityPromptStart('/ws', 'sess-2', 'Review doc', [
       { relPath: 'docs/a.md', startLine: 1, endLine: 5 },

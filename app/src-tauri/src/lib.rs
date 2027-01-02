@@ -1300,6 +1300,8 @@ pub fn run() {
             antigravity::antigravity_disconnect,
             antigravity::antigravity_session_new,
             antigravity::antigravity_session_list,
+            antigravity::antigravity_session_load,
+            antigravity::antigravity_set_config,
             antigravity::antigravity_prompt_start,
             antigravity::antigravity_prompt_cancel,
             antigravity::antigravity_respond_permission,

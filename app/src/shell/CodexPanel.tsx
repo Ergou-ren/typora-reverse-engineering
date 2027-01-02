@@ -25,7 +25,6 @@ import {
   ArrowRight,
   Check,
   ChevronDown,
-  ChevronRight,
   Copy,
   Download,
   GitBranch,
@@ -36,6 +35,13 @@ import {
   Terminal,
   X,
 } from '../ui/Icon'
+import { AgentApprovalCard } from './agent/AgentApprovalCard'
+import { AgentAtPicker } from './agent/AgentAtPicker'
+import { AgentBackgroundApprovalBanner } from './agent/AgentBackgroundApprovalBanner'
+import { AgentContextChips, type AgentContextChipItem } from './agent/AgentContextChips'
+import { AgentThinkingBlock } from './agent/AgentThinkingBlock'
+import { AgentToolCallGroup } from './agent/AgentToolCallBlock'
+import { useAgentAtPicker } from './agent/useAgentAtPicker'
 import type { CardManager } from './cardManager'
 import { isMarkdownCard } from './markdownGuard'
 import { extractCommitMessageCandidate } from './gitAgentHandoff'
@@ -147,55 +153,25 @@ function ApprovalCard(props: { approval: CodexApprovalEntry; platform: Platform 
           : t('codex.approvalPending')
 
   return (
-    <div
-      className={`wb-codex-approval-card${resolved ? ' is-resolved' : ''}`}
-      data-testid="codex-approval-card"
-      data-request-id={approval.requestId}
-    >
-      <div className="wb-codex-approval-head">
-        <span className="wb-codex-approval-title">{headerTitle}</span>
-        <span className="wb-codex-approval-status">{statusLabel}</span>
-      </div>
-      <pre className="wb-codex-approval-code">
-        <code>{previewText}</code>
-      </pre>
-      {!resolved && (
-        <div className="wb-codex-approval-actions">
-          <button
-            type="button"
-            className="wb-codex-btn-c1"
-            data-approval-action="allow_once"
-            disabled={approval.submitting}
-            onClick={() =>
-              void respondCodexApproval(approval.requestId, 'allow_once', props.platform)
-            }
-          >
-            <Icon icon={Check} size={12} />
-            <span>{t('codex.allowOnce')}</span>
-          </button>
-          <button
-            type="button"
-            className="wb-codex-btn-outline"
-            data-approval-action="allow_session"
-            disabled={approval.submitting}
-            onClick={() =>
-              void respondCodexApproval(approval.requestId, 'allow_session', props.platform)
-            }
-          >
-            {t('codex.allowSession')}
-          </button>
-          <button
-            type="button"
-            className="wb-codex-btn-outline"
-            data-approval-action="decline"
-            disabled={approval.submitting}
-            onClick={() => void respondCodexApproval(approval.requestId, 'decline', props.platform)}
-          >
-            {t('codex.decline')}
-          </button>
-        </div>
-      )}
-    </div>
+    <AgentApprovalCard
+      testId="codex-approval-card"
+      requestId={approval.requestId}
+      eyebrow={headerTitle}
+      badgeText={statusLabel}
+      detail={previewText}
+      resolved={resolved}
+      disabled={approval.submitting}
+      allowOnceLabel={t('codex.allowOnce')}
+      allowSessionLabel={t('codex.allowSession')}
+      rejectLabel={t('codex.decline')}
+      onAllowOnce={() =>
+        void respondCodexApproval(approval.requestId, 'allow_once', props.platform)
+      }
+      onAllowSession={() =>
+        void respondCodexApproval(approval.requestId, 'allow_session', props.platform)
+      }
+      onReject={() => void respondCodexApproval(approval.requestId, 'decline', props.platform)}
+    />
   )
 }
 
@@ -209,9 +185,18 @@ const TurnView = memo(function TurnView(props: {
   commitDraftRequestActive: boolean
 }) {
   const { turn } = props
-  const [toolsExpanded, setToolsExpanded] = useState(false)
-  const latestTool = turn.tools.length > 0 ? turn.tools[turn.tools.length - 1] : null
-  const hasRunningTool = turn.tools.some((item) => item.status === 'running')
+  const reasoningTools = turn.tools.filter((item) => item.kind === 'reasoning')
+  const nonReasoningTools = turn.tools.filter((item) => item.kind !== 'reasoning')
+  const reasoningText = reasoningTools
+    .map((item) => item.detail ?? item.title)
+    .filter(Boolean)
+    .join('\n')
+  const reasoningStreaming =
+    turn.status === 'streaming' &&
+    !turn.assistantText &&
+    reasoningTools.some((item) => item.status === 'running')
+  const latestTool =
+    nonReasoningTools.length > 0 ? nonReasoningTools[nonReasoningTools.length - 1] : null
   const commitCandidate =
     props.isGitRepo && turn.status !== 'streaming' && turn.assistantText
       ? extractCommitMessageCandidate(turn.assistantText, {
@@ -236,38 +221,28 @@ const TurnView = memo(function TurnView(props: {
         </div>
       )}
 
-      {turn.tools.length > 0 && (
-        <div className="wb-codex-tools-wrap">
-          <button
-            type="button"
-            className="wb-codex-tool-strip"
-            data-testid="codex-tool-toggle"
-            aria-expanded={toolsExpanded}
-            onClick={() => setToolsExpanded((v) => !v)}
-          >
-            <span
-              className={`wb-codex-tool-dot${hasRunningTool ? ' is-running' : ''}`}
-              aria-hidden="true"
-            />
-            <span className="wb-codex-tool-summary">
-              {t('codex.toolSummary', {
-                count: turn.tools.length,
-                latest: latestTool?.title ?? '',
-              })}
-            </span>
-            <Icon icon={toolsExpanded ? ChevronDown : ChevronRight} size={12} />
-          </button>
-          {toolsExpanded && (
-            <div className="wb-codex-tool-details" data-testid="codex-tool-details">
-              {turn.tools.map((tool) => (
-                <div key={tool.id} className="wb-codex-tool-row">
-                  <div className="wb-codex-tool-row-title">{tool.title}</div>
-                  {tool.detail && <pre className="wb-codex-tool-row-detail">{tool.detail}</pre>}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+      {reasoningText && <AgentThinkingBlock text={reasoningText} streaming={reasoningStreaming} />}
+
+      {nonReasoningTools.length > 0 && (
+        <AgentToolCallGroup
+          items={nonReasoningTools.map((tool) => ({
+            id: tool.id,
+            title: tool.title,
+            status:
+              tool.status === 'completed'
+                ? 'completed'
+                : tool.status === 'error'
+                  ? 'failed'
+                  : 'running',
+            input: tool.detail,
+          }))}
+          summaryText={t('codex.toolSummary', {
+            count: nonReasoningTools.length,
+            latest: latestTool?.title ?? '',
+          })}
+          toggleTestId="codex-tool-toggle"
+          detailsTestId="codex-tool-details"
+        />
       )}
 
       {turn.assistantText && (
@@ -531,9 +506,42 @@ export function CodexPanel(props: {
     }
   }
 
-  const handleRemoveContext = (index: number) => {
-    setCodexComposerContexts(codex.composerContexts.filter((_, i) => i !== index))
-  }
+  const composerAnchorRef = useRef<HTMLDivElement>(null)
+  const handlePickAtCandidate = useCallback((candidate: { relPath: string }) => {
+    const prev = getCodexState().composerContexts
+    if (!prev.some((item) => item.path === candidate.relPath)) {
+      setCodexComposerContexts([
+        ...prev,
+        { path: candidate.relPath, startLine: null, endLine: null, excerpt: null },
+      ])
+    }
+  }, [])
+
+  const atPicker = useAgentAtPicker({
+    value: prompt,
+    onChangeValue: setCodexComposerDraft,
+    onPickCandidate: handlePickAtCandidate,
+    textareaRef: composerInputRef,
+    composingRef,
+    workspaceFilesVersion: ui.workspaceFilesVersion,
+  })
+
+  const codexChipItems = useMemo<AgentContextChipItem[]>(
+    () =>
+      attachedFiles.map((file, idx) => ({
+        key: `${file.path}:${idx}`,
+        label: formatContextChipLabel(file),
+        title: file.path,
+      })),
+    [attachedFiles],
+  )
+
+  const handleRemoveContextByKey = useCallback((key: string) => {
+    const idx = Number(key.slice(key.lastIndexOf(':') + 1))
+    if (Number.isInteger(idx) && idx >= 0) {
+      setCodexComposerContexts(getCodexState().composerContexts.filter((_, i) => i !== idx))
+    }
+  }, [])
 
   const handleSend = async () => {
     const root = ui.workspaceRoot
@@ -551,6 +559,7 @@ export function CodexPanel(props: {
   }
 
   const handleComposerKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    if (atPicker.handleKeyDown(e)) return
     if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) {
       return
     }
@@ -829,6 +838,7 @@ export function CodexPanel(props: {
             </>
           )}
         </div>
+        {embedded && active && <AgentBackgroundApprovalBanner activeEngine="codex" />}
       </div>
     )
   }
@@ -928,8 +938,20 @@ export function CodexPanel(props: {
         <div ref={streamEndRef} />
       </div>
 
+      {embedded && active && <AgentBackgroundApprovalBanner activeEngine="codex" />}
+
       <div className="wb-codex-composer-wrap">
-        <div className="wb-codex-composer">
+        <div className="wb-codex-composer wb-agent-composer-anchor" ref={composerAnchorRef}>
+          <AgentAtPicker
+            open={atPicker.open}
+            query={atPicker.query}
+            candidates={atPicker.candidates}
+            activeIndex={atPicker.activeIndex}
+            onSelect={atPicker.selectCandidate}
+            onHoverIndex={atPicker.setActiveIndex}
+            onClose={atPicker.close}
+            anchorRef={composerAnchorRef}
+          />
           <div className="wb-codex-composer-chips">
             <button
               type="button"
@@ -939,24 +961,13 @@ export function CodexPanel(props: {
             >
               {t('codex.attachCurrentDoc')}
             </button>
-            {attachedFiles.map((file, idx) => (
-              <span
-                key={`${file.path}-${idx}`}
-                className="wb-codex-context-chip is-removable"
-                data-testid="codex-attached-chip"
-              >
-                <span>{formatContextChipLabel(file)}</span>
-                <button
-                  type="button"
-                  className="wb-codex-chip-remove"
-                  aria-label={t('codex.removeChip')}
-                  onClick={() => handleRemoveContext(idx)}
-                >
-                  <Icon icon={X} size={10} />
-                </button>
-              </span>
-            ))}
           </div>
+          <AgentContextChips
+            items={codexChipItems}
+            removeLabel={t('codex.removeChip')}
+            chipTestId="codex-attached-chip"
+            onRemove={handleRemoveContextByKey}
+          />
 
           <textarea
             ref={composerInputRef}
@@ -965,12 +976,21 @@ export function CodexPanel(props: {
             rows={2}
             value={prompt}
             placeholder={t('codex.placeholder')}
-            onChange={(e) => setCodexComposerDraft(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value
+              setCodexComposerDraft(next)
+              atPicker.syncFromInput(next, e.target.selectionStart)
+            }}
+            onClick={(e) =>
+              atPicker.syncFromInput(e.currentTarget.value, e.currentTarget.selectionStart)
+            }
             onCompositionStart={() => {
               composingRef.current = true
+              atPicker.close()
             }}
-            onCompositionEnd={() => {
+            onCompositionEnd={(e) => {
               composingRef.current = false
+              atPicker.syncFromInput(e.currentTarget.value, e.currentTarget.selectionStart)
             }}
             onKeyDown={handleComposerKeyDown}
           />

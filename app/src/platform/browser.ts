@@ -1754,6 +1754,8 @@ export const browserPlatform: Platform = {
       sessions: Array.from(browserMockAntigravitySessions.values()),
       availableModels: [],
       currentModelId: null,
+      availableModes: [],
+      currentModeId: null,
     }
   },
   antigravityDisconnect: async () => {
@@ -1773,6 +1775,20 @@ export const browserPlatform: Platform = {
     return summary
   },
   antigravitySessionList: async () => Array.from(browserMockAntigravitySessions.values()),
+  antigravitySessionLoad: async (workspaceRoot, sessionId) => {
+    const existing = browserMockAntigravitySessions.get(sessionId)
+    return {
+      sessionId,
+      title: existing?.title ?? `Session ${sessionId.slice(0, 8)}`,
+      cwd: existing?.cwd ?? workspaceRoot,
+      availableModels: existing?.availableModels ?? [],
+      currentModelId: existing?.currentModelId ?? null,
+      availableModes: existing?.availableModes ?? [],
+      currentModeId: existing?.currentModeId ?? null,
+      messages: [],
+    }
+  },
+  antigravitySetConfig: async () => {},
   antigravityPromptStart: async (_workspaceRoot, sessionId, prompt) => {
     const turnId = `mock-turn-${++browserAntigravityTurnSeq}`
     queueMicrotask(() => {

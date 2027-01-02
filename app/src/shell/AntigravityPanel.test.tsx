@@ -32,20 +32,24 @@ function createHarness(opts: { available?: boolean } = {}) {
     authenticated: opts.available ?? true,
     installHint: 'npm install -g @google/antigravity-cli || brew install antigravity-cli',
   }))
-  const antigravityConnect = vi.fn(async (workspaceRoot: string) => ({
-    connected: true,
-    workspaceRoot,
-    protocolVersion: 1,
-    agentName: 'Antigravity ACP Server',
-    agentVersion: '1.6.1',
-    sandboxEnabled: true,
-    sessionId: 'sess-1',
-    sessions: [
-      { sessionId: 'sess-1', title: 'Drafting ADR 0025', cwd: workspaceRoot, updatedAt: null },
-    ],
-    availableModels: [{ id: 'gemini-3-pro', name: 'Gemini 3 Pro', description: null }],
-    currentModelId: 'gemini-3-pro',
-  }))
+  const antigravityConnect = vi.fn(
+    async (
+      workspaceRoot: string,
+    ): Promise<import('../platform/types').AntigravityConnectResult> => ({
+      connected: true,
+      workspaceRoot,
+      protocolVersion: 1,
+      agentName: 'Antigravity ACP Server',
+      agentVersion: '1.6.1',
+      sandboxEnabled: true,
+      sessionId: 'sess-1',
+      sessions: [
+        { sessionId: 'sess-1', title: 'Drafting ADR 0025', cwd: workspaceRoot, updatedAt: null },
+      ],
+      availableModels: [{ id: 'gemini-3-pro', name: 'Gemini 3 Pro', description: null }],
+      currentModelId: 'gemini-3-pro',
+    }),
+  )
   const antigravitySessionNew = vi.fn(async (workspaceRoot: string) => ({
     sessionId: 'sess-2',
     title: 'Fresh Session',
@@ -193,7 +197,9 @@ describe('AntigravityPanel (ADR 0025, Issue #332)', () => {
 
     // Auto-probe -> auto-connect enters connected stream directly without manual click (Issue #347).
     expect(h.antigravityConnect).toHaveBeenCalledWith('/ws')
-    expect(host.querySelector('[data-testid="agy-model-pill"]')?.textContent).toBe('Gemini 3 Pro')
+    expect(host.querySelector('[data-testid="agy-model-select"]')?.textContent).toContain(
+      'Gemini 3 Pro',
+    )
     expect(host.querySelector('[data-testid="agy-sandbox-pill"]')).not.toBeNull()
 
     // Attach @ Current Doc -> should pick up relative path + CM6 selection lines L3-L8
@@ -480,5 +486,108 @@ describe('AntigravityPanel (ADR 0025, Issue #332)', () => {
       )
     })
     expect(failH.antigravityConnect).toHaveBeenCalledTimes(1)
+  })
+
+  it('supports Thinking default-collapsed/expand, dynamic model & mode selectors with empty fallback, and session load recovery (Issue #358)', async () => {
+    const h = createHarness({ available: true })
+    const antigravitySessionLoad = vi.fn(async (workspaceRoot: string, sessionId: string) => ({
+      sessionId,
+      title: 'Restored History',
+      cwd: workspaceRoot,
+      availableModels: [
+        { id: 'gemini-3-pro', name: 'Gemini 3 Pro', description: null },
+        { id: 'gemini-3-flash', name: 'Gemini 3 Flash', description: null },
+      ],
+      currentModelId: 'gemini-3-flash',
+      availableModes: [
+        { id: 'code', name: 'Code', description: null },
+        { id: 'plan', name: 'Plan', description: null },
+      ],
+      currentModeId: 'plan',
+      messages: [
+        { role: 'user', text: 'Previous question' },
+        { role: 'assistant', text: 'Previous answer', thinking: 'Analyzed spec first' },
+      ],
+    }))
+    const antigravitySetConfig = vi.fn(async () => {})
+    h.antigravityConnect.mockResolvedValueOnce({
+      connected: true,
+      workspaceRoot: '/ws',
+      protocolVersion: 1,
+      agentName: 'Antigravity ACP Server',
+      agentVersion: '2.0.0',
+      sandboxEnabled: true,
+      sessionId: 'sess-1',
+      sessions: [
+        { sessionId: 'sess-1', title: 'Fresh Session', cwd: '/ws', updatedAt: null },
+        { sessionId: 'sess-old', title: 'Restored History', cwd: '/ws', updatedAt: null },
+      ],
+      availableModels: [],
+      currentModelId: null,
+      availableModes: [],
+      currentModeId: null,
+    })
+    const plat: Platform = {
+      ...h.plat,
+      antigravitySessionLoad,
+      antigravitySetConfig,
+    }
+
+    root = createRoot(host)
+    await act(async () => {
+      root!.render(<AntigravityPanel controller={h.controller} manager={h.manager} plat={plat} />)
+    })
+
+    // 1. Empty models/modes degrades gracefully: read-only default pill & hidden mode select (zero hardcoded models!)
+    expect(host.querySelector('[data-testid="agy-model-select"]')).toBeNull()
+    expect(host.querySelector('[data-testid="agy-model-pill"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="agy-mode-select"]')).toBeNull()
+
+    // 2. Switching to historical session triggers antigravitySessionLoad and restores messages + models + modes
+    act(() => {
+      host.querySelector<HTMLButtonElement>('[data-testid="agy-session-selector"]')!.click()
+    })
+    const oldSessionBtn = Array.from(
+      host.querySelectorAll<HTMLButtonElement>('[data-testid="agy-session-menu"] button'),
+    ).find((b) => b.textContent?.includes('Restored History'))
+    expect(oldSessionBtn).toBeTruthy()
+    await act(async () => {
+      oldSessionBtn!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(antigravitySessionLoad).toHaveBeenCalledWith('/ws', 'sess-old')
+    expect(host.textContent).toContain('Previous question')
+    expect(host.textContent).toContain('Previous answer')
+
+    // 3. Thinking block starts collapsed by default and expands on click
+    expect(host.querySelector('[data-testid="agent-thinking-block"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="agent-thinking-body"]')).toBeNull()
+    act(() => {
+      host.querySelector<HTMLButtonElement>('[data-testid="agent-thinking-toggle"]')!.click()
+    })
+    expect(host.querySelector('[data-testid="agent-thinking-body"]')?.textContent).toContain(
+      'Analyzed spec first',
+    )
+
+    // 4. Dynamic model & mode selectors appear from session/load response and persist via setConfig
+    const modelSelect = host.querySelector<HTMLSelectElement>('[data-testid="agy-model-select"]')!
+    const modeSelect = host.querySelector<HTMLSelectElement>('[data-testid="agy-mode-select"]')!
+    expect(modelSelect.value).toBe('gemini-3-flash')
+    expect(modeSelect.value).toBe('plan')
+
+    await act(async () => {
+      modelSelect.value = 'gemini-3-pro'
+      modelSelect.dispatchEvent(new Event('change', { bubbles: true }))
+      modeSelect.value = 'code'
+      modeSelect.dispatchEvent(new Event('change', { bubbles: true }))
+      await Promise.resolve()
+    })
+    expect(antigravitySetConfig).toHaveBeenCalledWith('/ws', 'sess-old', {
+      modelId: 'gemini-3-pro',
+    })
+    expect(antigravitySetConfig).toHaveBeenCalledWith('/ws', 'sess-old', {
+      modeId: 'code',
+    })
   })
 })
