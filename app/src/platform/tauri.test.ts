@@ -1089,6 +1089,100 @@ describe('tauriPlatform terminal PTY bridge (ADR 0010)', () => {
     })
   })
 
+  it('invokes all 10 Git Phase 2 commands with exact args (Issue #359)', async () => {
+    harness.reset()
+    harness.invokeMock.mockClear()
+
+    harness.invokeMock.mockResolvedValueOnce({ commits: [], hasMore: false })
+    expect(await tauriPlatform.gitLog('/ws', 10, 25)).toEqual({ commits: [], hasMore: false })
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('git_log', {
+      workspaceRoot: '/ws',
+      skip: 10,
+      limit: 25,
+    })
+
+    harness.invokeMock.mockResolvedValueOnce({
+      sha: 'abcdef1234567890',
+      shortSha: 'abcdef1',
+      title: 'feat: demo',
+      body: '',
+      author: 'Dev',
+      timestamp: 1_700_000_000,
+      files: [],
+      selectedFile: null,
+    })
+    await tauriPlatform.gitCommitDiff('/ws', 'abcdef1', 'notes/a.md')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('git_commit_diff', {
+      workspaceRoot: '/ws',
+      sha: 'abcdef1',
+      relPath: 'notes/a.md',
+    })
+
+    harness.invokeMock.mockResolvedValueOnce([])
+    expect(await tauriPlatform.gitStashList('/ws')).toEqual([])
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('git_stash_list', {
+      workspaceRoot: '/ws',
+    })
+
+    harness.invokeMock.mockResolvedValueOnce({
+      index: 0,
+      sha: '11111112222222',
+      shortSha: '1111111',
+      message: 'On main: wip',
+    })
+    await tauriPlatform.gitStashSave('/ws', 'wip', true)
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('git_stash_save', {
+      workspaceRoot: '/ws',
+      message: 'wip',
+      includeUntracked: true,
+    })
+
+    harness.invokeMock.mockResolvedValueOnce(undefined)
+    await tauriPlatform.gitStashApply('/ws', 1)
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('git_stash_apply', {
+      workspaceRoot: '/ws',
+      index: 1,
+    })
+
+    harness.invokeMock.mockResolvedValueOnce(undefined)
+    await tauriPlatform.gitStashPop('/ws', 0)
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('git_stash_pop', {
+      workspaceRoot: '/ws',
+      index: 0,
+    })
+
+    harness.invokeMock.mockResolvedValueOnce(undefined)
+    await tauriPlatform.gitStashDrop('/ws', 2)
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('git_stash_drop', {
+      workspaceRoot: '/ws',
+      index: 2,
+    })
+
+    harness.invokeMock.mockResolvedValueOnce(undefined)
+    await tauriPlatform.gitStageHunk('/ws', 'docs/a.md', 1)
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('git_stage_hunk', {
+      workspaceRoot: '/ws',
+      relPath: 'docs/a.md',
+      hunkIndex: 1,
+    })
+
+    harness.invokeMock.mockResolvedValueOnce(undefined)
+    await tauriPlatform.gitUnstageHunk('/ws', 'docs/a.md', 0)
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('git_unstage_hunk', {
+      workspaceRoot: '/ws',
+      relPath: 'docs/a.md',
+      hunkIndex: 0,
+    })
+
+    harness.invokeMock.mockResolvedValueOnce(undefined)
+    await tauriPlatform.gitDiscardHunk('/ws', 'docs/a.md', 2)
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('git_discard_hunk', {
+      workspaceRoot: '/ws',
+      relPath: 'docs/a.md',
+      hunkIndex: 2,
+    })
+  })
+
   it('wires all 8 Antigravity ACP commands and antigravity-event subscription with exact args (ADR 0025, Issue #332)', async () => {
     harness.reset()
     harness.invokeMock.mockClear()
@@ -1138,6 +1232,36 @@ describe('tauriPlatform terminal PTY bridge (ADR 0010)', () => {
     await tauriPlatform.antigravitySessionList('/ws')
     expect(harness.invokeMock).toHaveBeenLastCalledWith('antigravity_session_list', {
       workspaceRoot: '/ws',
+    })
+
+    harness.invokeMock.mockResolvedValueOnce({
+      sessionId: 'sess-old',
+      title: 'Old Session',
+      cwd: '/ws',
+      availableModels: [{ id: 'gemini-3-pro', name: 'Gemini 3 Pro', description: null }],
+      currentModelId: 'gemini-3-pro',
+      availableModes: [{ id: 'code', name: 'Code', description: null }],
+      currentModeId: 'code',
+      messages: [{ role: 'user', text: 'Hi' }],
+    })
+    const loaded = await tauriPlatform.antigravitySessionLoad('/ws', 'sess-old')
+    expect(loaded.sessionId).toBe('sess-old')
+    expect(loaded.currentModeId).toBe('code')
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('antigravity_session_load', {
+      workspaceRoot: '/ws',
+      sessionId: 'sess-old',
+    })
+
+    harness.invokeMock.mockResolvedValueOnce(undefined)
+    await tauriPlatform.antigravitySetConfig('/ws', 'sess-old', {
+      modelId: 'gemini-3-pro',
+      modeId: 'plan',
+    })
+    expect(harness.invokeMock).toHaveBeenLastCalledWith('antigravity_set_config', {
+      workspaceRoot: '/ws',
+      sessionId: 'sess-old',
+      modelId: 'gemini-3-pro',
+      modeId: 'plan',
     })
 
     harness.invokeMock.mockResolvedValueOnce({ turnId: 'turn-1', sessionId: 'sess-2' })

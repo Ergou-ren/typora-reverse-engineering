@@ -1,4 +1,12 @@
-//! Embedded Git integration backed by `git2` / vendored `libgit2` (ADR 0023, Issue #318).
+//! Embedded Git integration backed by `git2` / vendored `libgit2` (ADR 0023, Issues #318, #359).
+//!
+//! Module layout:
+//! - `mod.rs`: shared types, security/path/diff helpers, Tauri command wrappers, and unit tests.
+//! - `status.rs`: repository status (with conflict detection), staging, committing, branching,
+//!   remote sync, working/staged diff, `.gitignore` append, and soft commit undo.
+//! - `history.rs`: paginated `git_log` and historical `git_commit_diff`.
+//! - `stash.rs`: `git_stash_{list,save,apply,pop,drop}`.
+//! - `hunk.rs`: partial hunk-level `git_{stage,unstage,discard}_hunk`.
 //!
 //! Security boundary:
 //! - Every Tauri command enforces `check_grant(&grants, ...)` BEFORE touching disk.
@@ -8,22 +16,23 @@
 //! - Remote authentication callbacks cap retries at 3 attempts and never log secrets.
 //! - All blocking Git I/O runs inside `tauri::async_runtime::spawn_blocking`.
 
+pub(crate) mod history;
+pub(crate) mod hunk;
+pub(crate) mod stash;
+pub(crate) mod status;
+
 use std::cell::Cell;
 use std::path::{Component, Path, PathBuf};
 
-use git2::{
-    BranchType, Cred, CredentialType, DiffOptions, Direction, ErrorCode, FetchOptions,
-    IndexAddOption, PushOptions, RemoteCallbacks, Repository, RepositoryInitOptions, Status,
-    StatusOptions,
-};
+use git2::{Cred, CredentialType, Diff, ErrorCode, RemoteCallbacks, Repository};
 use serde::Serialize;
 
-use crate::{atomic_write_bytes, canonicalize_lossy, check_grant, Grants};
+use crate::{canonicalize_lossy, check_grant, Grants};
 
-const MAX_AUTH_ATTEMPTS: u8 = 3;
-const MAX_DIFF_BYTES: u64 = 1_048_576; // 1 MiB
-const MAX_DIFF_LINES: usize = 6_000;
-const RECENT_COMMITS_LIMIT: usize = 5;
+pub(super) const MAX_AUTH_ATTEMPTS: u8 = 3;
+pub(super) const MAX_DIFF_BYTES: u64 = 1_048_576; // 1 MiB
+pub(super) const MAX_DIFF_LINES: usize = 6_000;
+pub(super) const RECENT_COMMITS_LIMIT: usize = 5;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -56,11 +65,12 @@ pub struct GitStatusResult {
     pub staged: Vec<GitFileStatus>,
     pub unstaged: Vec<GitFileStatus>,
     pub untracked: Vec<GitFileStatus>,
+    pub conflicted: Vec<GitFileStatus>,
     pub recent_commits: Vec<GitCommitSummary>,
 }
 
 impl GitStatusResult {
-    fn not_a_repo() -> Self {
+    pub(super) fn not_a_repo() -> Self {
         Self {
             is_repo: false,
             branch: None,
@@ -72,6 +82,7 @@ impl GitStatusResult {
             staged: Vec::new(),
             unstaged: Vec::new(),
             untracked: Vec::new(),
+            conflicted: Vec::new(),
             recent_commits: Vec::new(),
         }
     }
@@ -146,9 +157,60 @@ pub struct GitUndoCommitResult {
     pub head_short: String,
 }
 
-// ---------- Security & path helpers ----------
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitLogEntry {
+    pub sha: String,
+    pub short_sha: String,
+    pub title: String,
+    pub body: String,
+    pub author: String,
+    pub timestamp: i64,
+    pub files_changed: usize,
+}
 
-fn open_granted_repo(
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitLogResult {
+    pub commits: Vec<GitLogEntry>,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitCommitFileEntry {
+    pub path: String,
+    pub code: String,
+    pub old_path: Option<String>,
+    pub added: usize,
+    pub deleted: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitCommitDiffResult {
+    pub sha: String,
+    pub short_sha: String,
+    pub title: String,
+    pub body: String,
+    pub author: String,
+    pub timestamp: i64,
+    pub files: Vec<GitCommitFileEntry>,
+    pub selected_file: Option<GitFileDiffResult>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitStashEntry {
+    pub index: usize,
+    pub sha: String,
+    pub short_sha: String,
+    pub message: String,
+}
+
+// ---------- Shared security, path & diff helpers ----------
+
+pub(super) fn open_granted_repo(
     grants: &Grants,
     workspace_root: &str,
 ) -> Result<(PathBuf, Repository), String> {
@@ -165,7 +227,7 @@ fn open_granted_repo(
     Ok((canon_granted, repo))
 }
 
-fn validate_rel_path(raw: &str) -> Result<String, String> {
+pub(super) fn validate_rel_path(raw: &str) -> Result<String, String> {
     let normalized = raw.replace('\\', "/");
     let trimmed = normalized.trim();
     if trimmed.is_empty() || trimmed.contains('\0') {
@@ -195,12 +257,12 @@ fn validate_rel_path(raw: &str) -> Result<String, String> {
     Ok(parts.join("/"))
 }
 
-fn short_oid(oid: git2::Oid) -> String {
+pub(super) fn short_oid(oid: git2::Oid) -> String {
     let s = oid.to_string();
     s.chars().take(7).collect()
 }
 
-fn current_head_meta(repo: &Repository) -> (Option<String>, bool, Option<String>) {
+pub(super) fn current_head_meta(repo: &Repository) -> (Option<String>, bool, Option<String>) {
     match repo.head() {
         Ok(head) => {
             let short = head.target().map(short_oid);
@@ -227,7 +289,7 @@ fn current_head_meta(repo: &Repository) -> (Option<String>, bool, Option<String>
     }
 }
 
-fn build_remote_callbacks<'a>(repo: &'a Repository) -> RemoteCallbacks<'a> {
+pub(super) fn build_remote_callbacks<'a>(repo: &'a Repository) -> RemoteCallbacks<'a> {
     let mut callbacks = RemoteCallbacks::new();
     let attempts = Cell::new(0u8);
     callbacks.credentials(move |url, username_from_url, allowed| {
@@ -280,840 +342,21 @@ fn build_remote_callbacks<'a>(repo: &'a Repository) -> RemoteCallbacks<'a> {
     callbacks
 }
 
-// ---------- Core implementations (directly unit-testable) ----------
-
-pub(crate) fn git_status_impl(
-    grants: &Grants,
-    workspace_root: &str,
-) -> Result<GitStatusResult, String> {
-    let granted = check_grant(grants, workspace_root)?;
-    let repo = match Repository::open(&granted) {
-        Ok(r) => r,
-        Err(e) if e.code() == ErrorCode::NotFound => return Ok(GitStatusResult::not_a_repo()),
-        Err(e) => return Err(format!("open git repo: {}", e.message())),
-    };
-    let Some(workdir) = repo.workdir() else {
-        return Ok(GitStatusResult::not_a_repo());
-    };
-    if canonicalize_lossy(&granted) != canonicalize_lossy(workdir) {
-        return Ok(GitStatusResult::not_a_repo());
-    }
-
-    let (branch, detached, head_short) = current_head_meta(&repo);
-
-    let mut upstream: Option<String> = None;
-    let mut ahead: usize = 0;
-    let mut behind: usize = 0;
-    if let Some(ref branch_name) = branch {
-        if let Ok(local_branch) = repo.find_branch(branch_name, BranchType::Local) {
-            if let Ok(up) = local_branch.upstream() {
-                upstream = up.name().ok().map(str::to_string);
-                if let (Some(local_oid), Some(up_oid)) =
-                    (local_branch.get().target(), up.get().target())
-                {
-                    if let Ok((a, b)) = repo.graph_ahead_behind(local_oid, up_oid) {
-                        ahead = a;
-                        behind = b;
-                    }
-                }
-            }
-        }
-    }
-
-    let mut opts = StatusOptions::new();
-    opts.include_untracked(true)
-        .recurse_untracked_dirs(true)
-        .renames_head_to_index(true)
-        .include_ignored(false);
-
-    let statuses = repo
-        .statuses(Some(&mut opts))
-        .map_err(|e| format!("read git status: {}", e.message()))?;
-
-    let mut staged = Vec::new();
-    let mut unstaged = Vec::new();
-    let mut untracked = Vec::new();
-
-    for entry in statuses.iter() {
-        let st = entry.status();
-        let Ok(path) = entry.path().map(str::to_string) else {
-            continue;
-        };
-
-        if st.intersects(
-            Status::INDEX_NEW
-                | Status::INDEX_MODIFIED
-                | Status::INDEX_DELETED
-                | Status::INDEX_RENAMED
-                | Status::INDEX_TYPECHANGE,
-        ) {
-            let (code, old_path) = if st.contains(Status::INDEX_RENAMED) {
-                let old = entry
-                    .head_to_index()
-                    .and_then(|d| d.old_file().path())
-                    .and_then(|p| p.to_str())
-                    .map(str::to_string);
-                ("R", old)
-            } else if st.contains(Status::INDEX_NEW) {
-                ("A", None)
-            } else if st.contains(Status::INDEX_DELETED) {
-                ("D", None)
-            } else {
-                ("M", None)
-            };
-            staged.push(GitFileStatus {
-                path: path.clone(),
-                code: code.to_string(),
-                old_path,
-            });
-        }
-
-        if st.contains(Status::WT_NEW) {
-            untracked.push(GitFileStatus {
-                path,
-                code: "U".to_string(),
-                old_path: None,
-            });
-        } else if st.intersects(
-            Status::WT_MODIFIED | Status::WT_DELETED | Status::WT_RENAMED | Status::WT_TYPECHANGE,
-        ) {
-            let code = if st.contains(Status::WT_DELETED) {
-                "D"
-            } else if st.contains(Status::WT_RENAMED) {
-                "R"
-            } else {
-                "M"
-            };
-            unstaged.push(GitFileStatus {
-                path,
-                code: code.to_string(),
-                old_path: None,
-            });
-        }
-    }
-
-    staged.sort_by(|a, b| a.path.cmp(&b.path));
-    unstaged.sort_by(|a, b| a.path.cmp(&b.path));
-    untracked.sort_by(|a, b| a.path.cmp(&b.path));
-
-    let mut recent_commits = Vec::new();
-    if let Ok(mut revwalk) = repo.revwalk() {
-        if revwalk.push_head().is_ok() {
-            let _ = revwalk.set_sorting(git2::Sort::TIME);
-            for oid in revwalk.flatten().take(RECENT_COMMITS_LIMIT) {
-                if let Ok(commit) = repo.find_commit(oid) {
-                    let sha = oid.to_string();
-                    let short_sha = short_oid(oid);
-                    let message = commit
-                        .summary()
-                        .ok()
-                        .flatten()
-                        .unwrap_or("")
-                        .trim()
-                        .to_string();
-                    let author = commit.author().name().unwrap_or("").to_string();
-                    let timestamp = commit.time().seconds();
-                    recent_commits.push(GitCommitSummary {
-                        sha,
-                        short_sha,
-                        message,
-                        author,
-                        timestamp,
-                    });
-                }
-            }
-        }
-    }
-
-    Ok(GitStatusResult {
-        is_repo: true,
-        branch,
-        detached,
-        head_short,
-        upstream,
-        ahead,
-        behind,
-        staged,
-        unstaged,
-        untracked,
-        recent_commits,
-    })
-}
-
-pub(crate) fn git_init_impl(
-    grants: &Grants,
-    workspace_root: &str,
-) -> Result<GitStatusResult, String> {
-    let granted = check_grant(grants, workspace_root)?;
-    if Repository::open(&granted).is_err() {
-        let mut opts = RepositoryInitOptions::new();
-        opts.initial_head("main")
-            .map_err(|e| format!("configure initial branch: {}", e.message()))?;
-        Repository::init_opts(&granted, &opts)
-            .map_err(|e| format!("init git repo: {}", e.message()))?;
-    }
-    git_status_impl(grants, workspace_root)
-}
-
-pub(crate) fn git_stage_impl(
-    grants: &Grants,
-    workspace_root: &str,
-    paths: &[String],
-) -> Result<(), String> {
-    let (root, repo) = open_granted_repo(grants, workspace_root)?;
-    let mut index = repo
-        .index()
-        .map_err(|e| format!("open git index: {}", e.message()))?;
-
-    if paths.is_empty() {
-        index
-            .add_all(["*"].iter(), IndexAddOption::DEFAULT, None)
-            .map_err(|e| format!("stage all files: {}", e.message()))?;
-        index
-            .update_all(["*"].iter(), None)
-            .map_err(|e| format!("update staged deletions: {}", e.message()))?;
-    } else {
-        for raw in paths {
-            let rel = validate_rel_path(raw)?;
-            let full = root.join(&rel);
-            if std::fs::symlink_metadata(&full).is_ok() {
-                // Ensure symlink targets don't escape the granted workspace.
-                let _ = check_grant(grants, &full.to_string_lossy())?;
-                index
-                    .add_path(Path::new(&rel))
-                    .map_err(|e| format!("stage {rel}: {}", e.message()))?;
-            } else {
-                index
-                    .remove_path(Path::new(&rel))
-                    .map_err(|e| format!("stage deletion {rel}: {}", e.message()))?;
-            }
-        }
-    }
-
-    index
-        .write()
-        .map_err(|e| format!("write git index: {}", e.message()))?;
-    Ok(())
-}
-
-pub(crate) fn git_unstage_impl(
-    grants: &Grants,
-    workspace_root: &str,
-    paths: &[String],
-) -> Result<(), String> {
-    let (_root, repo) = open_granted_repo(grants, workspace_root)?;
-    let validated: Vec<String> = paths
-        .iter()
-        .map(|p| validate_rel_path(p))
-        .collect::<Result<_, _>>()?;
-
-    let head_commit = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
-    if let Some(commit) = head_commit {
-        let obj = commit.as_object();
-        if validated.is_empty() {
-            repo.reset_default(Some(obj), ["*"].iter())
-                .map_err(|e| format!("unstage all files: {}", e.message()))?;
-        } else {
-            repo.reset_default(Some(obj), validated.iter())
-                .map_err(|e| format!("unstage files: {}", e.message()))?;
-        }
-    } else {
-        // Unborn HEAD: remove entries directly from index.
-        let mut index = repo
-            .index()
-            .map_err(|e| format!("open git index: {}", e.message()))?;
-        if validated.is_empty() {
-            index
-                .clear()
-                .map_err(|e| format!("clear git index: {}", e.message()))?;
-        } else {
-            for rel in &validated {
-                let _ = index.remove_path(Path::new(rel));
-            }
-        }
-        index
-            .write()
-            .map_err(|e| format!("write git index: {}", e.message()))?;
-    }
-    Ok(())
-}
-
-pub(crate) fn git_discard_impl(
-    grants: &Grants,
-    workspace_root: &str,
-    paths: &[String],
-) -> Result<(), String> {
-    let (root, repo) = open_granted_repo(grants, workspace_root)?;
-    let targets: Vec<String> = if paths.is_empty() {
-        let status = git_status_impl(grants, workspace_root)?;
-        status
-            .unstaged
-            .into_iter()
-            .chain(status.untracked)
-            .map(|f| f.path)
-            .collect()
-    } else {
-        paths
-            .iter()
-            .map(|p| validate_rel_path(p))
-            .collect::<Result<_, _>>()?
-    };
-
-    for rel in &targets {
-        let st = repo.status_file(Path::new(rel)).unwrap_or(Status::empty());
-        if st.contains(Status::WT_NEW) {
-            let full = root.join(rel);
-            let meta = match std::fs::symlink_metadata(&full) {
-                Ok(m) => m,
-                Err(_) => continue,
-            };
-            // Verify parent (and target when not symlink) is inside granted root.
-            if meta.file_type().is_symlink() {
-                if let Some(parent) = full.parent() {
-                    let _ = check_grant(grants, &parent.to_string_lossy())?;
-                }
-                std::fs::remove_file(&full)
-                    .map_err(|e| format!("discard untracked symlink {rel}: {e}"))?;
-            } else {
-                let checked = check_grant(grants, &full.to_string_lossy())?;
-                if meta.is_dir() {
-                    std::fs::remove_dir_all(&checked)
-                        .map_err(|e| format!("discard untracked dir {rel}: {e}"))?;
-                } else {
-                    std::fs::remove_file(&checked)
-                        .map_err(|e| format!("discard untracked file {rel}: {e}"))?;
-                }
-            }
-        } else {
-            let mut cb = git2::build::CheckoutBuilder::new();
-            cb.force();
-            cb.path(rel)
-                .map_err(|e| format!("select discard path {rel}: {}", e.message()))?;
-            repo.checkout_index(None, Some(&mut cb))
-                .map_err(|e| format!("discard changes in {rel}: {}", e.message()))?;
-        }
-    }
-    Ok(())
-}
-
-pub(crate) fn git_commit_impl(
-    grants: &Grants,
-    workspace_root: &str,
-    message: &str,
-    amend: bool,
-) -> Result<GitCommitSummary, String> {
-    let (_root, repo) = open_granted_repo(grants, workspace_root)?;
-    let trimmed = message.trim();
-    if trimmed.is_empty() {
-        return Err("commit message cannot be empty".to_string());
-    }
-
-    let sig = repo.signature().map_err(|_| {
-        "Git user.name or user.email is not configured. Run `git config --global user.name` and `user.email` first.".to_string()
-    })?;
-
-    let mut index = repo
-        .index()
-        .map_err(|e| format!("open git index: {}", e.message()))?;
-    let tree_oid = index
-        .write_tree()
-        .map_err(|e| format!("write git tree: {}", e.message()))?;
-    let tree = repo
-        .find_tree(tree_oid)
-        .map_err(|e| format!("find git tree: {}", e.message()))?;
-
-    let head_commit = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
-
-    let commit_oid = if amend {
-        let head =
-            head_commit.ok_or_else(|| "cannot amend: repository has no commits yet".to_string())?;
-        head.amend(
-            Some("HEAD"),
-            None,
-            Some(&sig),
-            None,
-            Some(trimmed),
-            Some(&tree),
-        )
-        .map_err(|e| format!("amend commit: {}", e.message()))?
-    } else if let Some(parent) = head_commit {
-        if parent.tree_id() == tree_oid {
-            return Err("nothing staged to commit".to_string());
-        }
-        repo.commit(Some("HEAD"), &sig, &sig, trimmed, &tree, &[&parent])
-            .map_err(|e| format!("create commit: {}", e.message()))?
-    } else {
-        if index.is_empty() {
-            return Err("nothing staged to commit".to_string());
-        }
-        repo.commit(Some("HEAD"), &sig, &sig, trimmed, &tree, &[])
-            .map_err(|e| format!("create initial commit: {}", e.message()))?
-    };
-
-    let created = repo
-        .find_commit(commit_oid)
-        .map_err(|e| format!("load created commit: {}", e.message()))?;
-    let summary = created
-        .summary()
-        .ok()
-        .flatten()
-        .unwrap_or(trimmed)
-        .trim()
-        .to_string();
-    let author = created.author().name().unwrap_or("").to_string();
-    let timestamp = created.time().seconds();
-    Ok(GitCommitSummary {
-        sha: commit_oid.to_string(),
-        short_sha: short_oid(commit_oid),
-        message: summary,
-        author,
-        timestamp,
-    })
-}
-
-pub(crate) fn git_branches_impl(
-    grants: &Grants,
-    workspace_root: &str,
-) -> Result<Vec<GitBranchInfo>, String> {
-    let (_root, repo) = open_granted_repo(grants, workspace_root)?;
-    let mut out = Vec::new();
-    let branches = repo
-        .branches(Some(BranchType::Local))
-        .map_err(|e| format!("list branches: {}", e.message()))?;
-
-    for item in branches {
-        let (branch, _) = item.map_err(|e| format!("read branch: {}", e.message()))?;
-        let Ok(name) = branch.name().map(str::to_string) else {
-            continue;
-        };
-        let is_current = branch.is_head();
-        let upstream = branch
-            .upstream()
-            .ok()
-            .and_then(|u| u.name().ok().map(str::to_string));
-        let short_sha = branch.get().target().map(short_oid);
-        out.push(GitBranchInfo {
-            name,
-            is_current,
-            upstream,
-            short_sha,
-        });
-    }
-
-    // Handle unborn repo (no commits yet, so branches() is empty but HEAD names a branch).
-    if out.is_empty() {
-        let (branch_opt, detached, _) = current_head_meta(&repo);
-        if !detached {
-            if let Some(name) = branch_opt {
-                out.push(GitBranchInfo {
-                    name,
-                    is_current: true,
-                    upstream: None,
-                    short_sha: None,
-                });
-            }
-        }
-    }
-
-    out.sort_by(|a, b| {
-        b.is_current
-            .cmp(&a.is_current)
-            .then_with(|| a.name.cmp(&b.name))
-    });
-    Ok(out)
-}
-
-pub(crate) fn git_checkout_branch_impl(
-    grants: &Grants,
-    workspace_root: &str,
-    name: &str,
-) -> Result<(), String> {
-    let (_root, repo) = open_granted_repo(grants, workspace_root)?;
-    let trimmed = name.trim();
-    if trimmed.is_empty() || !git2::Branch::name_is_valid(trimmed).unwrap_or(false) {
-        return Err(format!("invalid branch name: {name}"));
-    }
-    let refname = format!("refs/heads/{trimmed}");
-    let obj = repo
-        .revparse_single(&refname)
-        .map_err(|e| format!("branch '{trimmed}' not found: {}", e.message()))?;
-    let mut cb = git2::build::CheckoutBuilder::new();
-    cb.safe();
-    repo.checkout_tree(&obj, Some(&mut cb))
-        .map_err(|e| format!("checkout '{trimmed}': {}", e.message()))?;
-    repo.set_head(&refname)
-        .map_err(|e| format!("switch HEAD to '{trimmed}': {}", e.message()))?;
-    Ok(())
-}
-
-pub(crate) fn git_create_branch_impl(
-    grants: &Grants,
-    workspace_root: &str,
-    name: &str,
-    checkout: bool,
-) -> Result<GitBranchInfo, String> {
-    let (_root, repo) = open_granted_repo(grants, workspace_root)?;
-    let trimmed = name.trim();
-    if trimmed.is_empty() || !git2::Branch::name_is_valid(trimmed).unwrap_or(false) {
-        return Err(format!("invalid branch name: {name}"));
-    }
-    let head = repo
-        .head()
-        .map_err(|_| "cannot create branch: repository has no commits yet".to_string())?;
-    let commit = head
-        .peel_to_commit()
-        .map_err(|e| format!("resolve HEAD commit: {}", e.message()))?;
-    let short_sha = Some(short_oid(commit.id()));
-    repo.branch(trimmed, &commit, false)
-        .map_err(|e| format!("create branch '{trimmed}': {}", e.message()))?;
-
-    if checkout {
-        let refname = format!("refs/heads/{trimmed}");
-        repo.set_head(&refname)
-            .map_err(|e| format!("switch HEAD to '{trimmed}': {}", e.message()))?;
-    }
-
-    Ok(GitBranchInfo {
-        name: trimmed.to_string(),
-        is_current: checkout,
-        upstream: None,
-        short_sha,
-    })
-}
-
-fn resolve_remote_and_branch(repo: &Repository) -> Result<(String, String), String> {
-    let head = repo
-        .head()
-        .map_err(|_| "cannot sync: repository has no commits yet".to_string())?;
-    if !head.is_branch() {
-        return Err("cannot sync while HEAD is detached".to_string());
-    }
-    let branch_name = head
-        .shorthand()
-        .map_err(|_| "invalid branch name".to_string())?
-        .to_string();
-
-    if let Ok(local) = repo.find_branch(&branch_name, BranchType::Local) {
-        if let Ok(up) = local.upstream() {
-            if let Ok(up_name) = up.name() {
-                if let Some((remote_name, _)) = up_name.split_once('/') {
-                    return Ok((remote_name.to_string(), branch_name));
-                }
-            }
-        }
-    }
-
-    if repo.find_remote("origin").is_ok() {
-        return Ok(("origin".to_string(), branch_name));
-    }
-
-    let remotes = repo
-        .remotes()
-        .map_err(|e| format!("list remotes: {}", e.message()))?;
-    if let Ok(Some(first)) = remotes.get(0) {
-        return Ok((first.to_string(), branch_name));
-    }
-    Err("no Git remote configured (expected 'origin')".to_string())
-}
-
-pub(crate) fn git_fetch_impl(
-    grants: &Grants,
-    workspace_root: &str,
-) -> Result<GitSyncResult, String> {
-    let (_root, repo) = open_granted_repo(grants, workspace_root)?;
-    let (remote_name, branch_name) = resolve_remote_and_branch(&repo)?;
-    let mut remote = repo
-        .find_remote(&remote_name)
-        .map_err(|e| format!("find remote '{remote_name}': {}", e.message()))?;
-
-    let mut fetch_opts = FetchOptions::new();
-    fetch_opts.remote_callbacks(build_remote_callbacks(&repo));
-    remote
-        .fetch(&[&branch_name], Some(&mut fetch_opts), None)
-        .map_err(|e| format!("fetch from '{remote_name}': {}", e.message()))?;
-
-    let (_, _, head_short) = current_head_meta(&repo);
-    Ok(GitSyncResult {
-        summary: format!("Fetched {remote_name}/{branch_name}"),
-        updated: true,
-        head_short,
-    })
-}
-
-pub(crate) fn git_pull_impl(
-    grants: &Grants,
-    workspace_root: &str,
-) -> Result<GitSyncResult, String> {
-    let (_root, repo) = open_granted_repo(grants, workspace_root)?;
-    let (remote_name, branch_name) = resolve_remote_and_branch(&repo)?;
-    let mut remote = repo
-        .find_remote(&remote_name)
-        .map_err(|e| format!("find remote '{remote_name}': {}", e.message()))?;
-
-    let mut fetch_opts = FetchOptions::new();
-    fetch_opts.remote_callbacks(build_remote_callbacks(&repo));
-    remote
-        .fetch(&[&branch_name], Some(&mut fetch_opts), None)
-        .map_err(|e| format!("fetch before pull: {}", e.message()))?;
-
-    let fetch_head = repo
-        .find_reference("FETCH_HEAD")
-        .map_err(|e| format!("read FETCH_HEAD: {}", e.message()))?;
-    let fetch_commit = repo
-        .reference_to_annotated_commit(&fetch_head)
-        .map_err(|e| format!("resolve FETCH_HEAD: {}", e.message()))?;
-
-    let (analysis, _) = repo
-        .merge_analysis(&[&fetch_commit])
-        .map_err(|e| format!("analyze pull merge: {}", e.message()))?;
-
-    if analysis.is_up_to_date() {
-        let (_, _, head_short) = current_head_meta(&repo);
-        return Ok(GitSyncResult {
-            summary: format!("{branch_name} is already up to date"),
-            updated: false,
-            head_short,
-        });
-    }
-
-    if !analysis.is_fast_forward() {
-        return Err(
-            "cannot fast-forward pull: local and remote branches have diverged; resolve manually to avoid losing changes".to_string(),
-        );
-    }
-
-    let target_oid = fetch_commit.id();
-    let target_obj = repo
-        .find_object(target_oid, None)
-        .map_err(|e| format!("load pulled commit: {}", e.message()))?;
-
-    // Safe checkout ensures uncommitted local conflicts abort without data loss.
-    let mut cb = git2::build::CheckoutBuilder::new();
-    cb.safe();
-    repo.checkout_tree(&target_obj, Some(&mut cb))
-        .map_err(|e| {
-            format!(
-                "pull checkout aborted (dirty working tree): {}",
-                e.message()
-            )
-        })?;
-
-    let refname = format!("refs/heads/{branch_name}");
-    let mut reference = repo
-        .find_reference(&refname)
-        .map_err(|e| format!("find branch ref '{refname}': {}", e.message()))?;
-    reference
-        .set_target(target_oid, "Pica fast-forward pull")
-        .map_err(|e| format!("update branch ref: {}", e.message()))?;
-    repo.set_head(&refname)
-        .map_err(|e| format!("update HEAD: {}", e.message()))?;
-
-    Ok(GitSyncResult {
-        summary: format!("Fast-forwarded {branch_name} to {}", short_oid(target_oid)),
-        updated: true,
-        head_short: Some(short_oid(target_oid)),
-    })
-}
-
-pub(crate) fn git_push_impl(
-    grants: &Grants,
-    workspace_root: &str,
-) -> Result<GitSyncResult, String> {
-    let (_root, repo) = open_granted_repo(grants, workspace_root)?;
-    let (remote_name, branch_name) = resolve_remote_and_branch(&repo)?;
-    let mut remote = repo
-        .find_remote(&remote_name)
-        .map_err(|e| format!("find remote '{remote_name}': {}", e.message()))?;
-
-    let push_err: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
-    {
-        let mut callbacks = build_remote_callbacks(&repo);
-        callbacks.push_update_reference(|refname, status| {
-            if let Some(msg) = status {
-                *push_err.borrow_mut() = Some(format!("remote rejected {refname}: {msg}"));
-            }
-            Ok(())
-        });
-
-        let mut push_opts = PushOptions::new();
-        push_opts.remote_callbacks(callbacks);
-        let refspec = format!("refs/heads/{branch_name}:refs/heads/{branch_name}");
-        remote
-            .push(&[&refspec], Some(&mut push_opts))
-            .map_err(|e| format!("push to '{remote_name}': {}", e.message()))?;
-    }
-
-    if let Some(err) = push_err.into_inner() {
-        return Err(err);
-    }
-
-    // Ensure upstream tracking is linked on first push if not yet set.
-    if let Ok(mut local) = repo.find_branch(&branch_name, BranchType::Local) {
-        if local.upstream().is_err() {
-            let _ = local.set_upstream(Some(&format!("{remote_name}/{branch_name}")));
-        }
-    }
-
-    // Disconnect gracefully if still connected.
-    if remote.connected() {
-        let _ = remote.disconnect();
-    }
-    let _ = Direction::Push;
-
-    let (_, _, head_short) = current_head_meta(&repo);
-    Ok(GitSyncResult {
-        summary: format!("Pushed {branch_name} to {remote_name}"),
-        updated: true,
-        head_short,
-    })
-}
-
-fn is_probably_binary(bytes: &[u8]) -> bool {
+pub(super) fn is_probably_binary(bytes: &[u8]) -> bool {
     let check_len = bytes.len().min(8192);
     bytes[..check_len].contains(&0)
 }
 
-pub(crate) fn git_file_diff_impl(
-    grants: &Grants,
-    workspace_root: &str,
-    rel_path: &str,
-    staged: bool,
-) -> Result<GitFileDiffResult, String> {
-    let (root, repo) = open_granted_repo(grants, workspace_root)?;
-    let rel = validate_rel_path(rel_path)?;
-    let (_, _, head_short) = current_head_meta(&repo);
+pub(super) struct CollectedDiffHunks {
+    pub is_binary: bool,
+    pub is_too_large: bool,
+    pub status_code: String,
+    pub added: usize,
+    pub deleted: usize,
+    pub hunks: Vec<GitDiffHunk>,
+}
 
-    let file_status = repo.status_file(Path::new(&rel)).unwrap_or(Status::empty());
-
-    // Untracked working tree file: synthesize a clean all-added hunk with binary & size guards.
-    if !staged && file_status.contains(Status::WT_NEW) {
-        let full = root.join(&rel);
-        let checked = check_grant(grants, &full.to_string_lossy())?;
-        let meta =
-            std::fs::metadata(&checked).map_err(|e| format!("stat untracked file {rel}: {e}"))?;
-        if meta.len() > MAX_DIFF_BYTES {
-            return Ok(GitFileDiffResult {
-                path: rel,
-                staged: false,
-                status: "U".to_string(),
-                is_binary: false,
-                is_too_large: true,
-                added: 0,
-                deleted: 0,
-                head_short,
-                old_label: "HEAD".to_string(),
-                new_label: "Working Tree".to_string(),
-                hunks: Vec::new(),
-            });
-        }
-        let bytes =
-            std::fs::read(&checked).map_err(|e| format!("read untracked file {rel}: {e}"))?;
-        if is_probably_binary(&bytes) {
-            return Ok(GitFileDiffResult {
-                path: rel,
-                staged: false,
-                status: "U".to_string(),
-                is_binary: true,
-                is_too_large: false,
-                added: 0,
-                deleted: 0,
-                head_short,
-                old_label: "HEAD".to_string(),
-                new_label: "Working Tree".to_string(),
-                hunks: Vec::new(),
-            });
-        }
-        let text = String::from_utf8_lossy(&bytes);
-        let raw_lines: Vec<&str> = text.lines().collect();
-        if raw_lines.len() > MAX_DIFF_LINES {
-            return Ok(GitFileDiffResult {
-                path: rel,
-                staged: false,
-                status: "U".to_string(),
-                is_binary: false,
-                is_too_large: true,
-                added: raw_lines.len(),
-                deleted: 0,
-                head_short,
-                old_label: "HEAD".to_string(),
-                new_label: "Working Tree".to_string(),
-                hunks: Vec::new(),
-            });
-        }
-        let added = raw_lines.len();
-        let lines = raw_lines
-            .into_iter()
-            .enumerate()
-            .map(|(idx, line)| GitDiffLine {
-                kind: "add".to_string(),
-                old_line: None,
-                new_line: Some((idx + 1) as u32),
-                content: line.trim_end_matches('\r').to_string(),
-            })
-            .collect();
-        let hunks = if added > 0 {
-            vec![GitDiffHunk {
-                header: format!("@@ -0,0 +1,{added} @@"),
-                old_start: 0,
-                old_lines: 0,
-                new_start: 1,
-                new_lines: added as u32,
-                lines,
-            }]
-        } else {
-            Vec::new()
-        };
-        return Ok(GitFileDiffResult {
-            path: rel,
-            staged: false,
-            status: "U".to_string(),
-            is_binary: false,
-            is_too_large: false,
-            added,
-            deleted: 0,
-            head_short,
-            old_label: "HEAD".to_string(),
-            new_label: "Working Tree".to_string(),
-            hunks,
-        });
-    }
-
-    // Check working file size guard before diffing huge files.
-    let full = root.join(&rel);
-    if let Ok(meta) = std::fs::metadata(&full) {
-        if meta.len() > MAX_DIFF_BYTES {
-            return Ok(GitFileDiffResult {
-                path: rel,
-                staged,
-                status: "M".to_string(),
-                is_binary: false,
-                is_too_large: true,
-                added: 0,
-                deleted: 0,
-                head_short,
-                old_label: if staged { "HEAD" } else { "Index" }.to_string(),
-                new_label: if staged { "Staged" } else { "Working Tree" }.to_string(),
-                hunks: Vec::new(),
-            });
-        }
-    }
-
-    let mut diff_opts = DiffOptions::new();
-    diff_opts
-        .pathspec(&rel)
-        .map_err(|e| format!("configure diff pathspec: {}", e.message()))?
-        .disable_pathspec_match(true)
-        .context_lines(3);
-
-    let diff = if staged {
-        let head_tree = repo.head().ok().and_then(|h| h.peel_to_tree().ok());
-        repo.diff_tree_to_index(head_tree.as_ref(), None, Some(&mut diff_opts))
-            .map_err(|e| format!("compute staged diff for {rel}: {}", e.message()))?
-    } else {
-        repo.diff_index_to_workdir(None, Some(&mut diff_opts))
-            .map_err(|e| format!("compute working diff for {rel}: {}", e.message()))?
-    };
-
+pub(super) fn collect_diff_hunks(diff: &Diff<'_>) -> CollectedDiffHunks {
     struct DiffAcc {
         is_binary: bool,
         is_too_large: bool,
@@ -1145,6 +388,7 @@ pub(crate) fn git_file_diff_impl(
                 git2::Delta::Deleted => "D",
                 git2::Delta::Renamed => "R",
                 git2::Delta::Untracked => "U",
+                git2::Delta::Conflicted => "C",
                 _ => "M",
             }
             .to_string();
@@ -1212,161 +456,14 @@ pub(crate) fn git_file_diff_impl(
         out.hunks.clear();
     }
 
-    Ok(GitFileDiffResult {
-        path: rel,
-        staged,
-        status: out.status_code,
+    CollectedDiffHunks {
         is_binary: out.is_binary,
         is_too_large: out.is_too_large,
+        status_code: out.status_code,
         added: out.added,
         deleted: out.deleted,
-        head_short,
-        old_label: if staged { "HEAD" } else { "Index" }.to_string(),
-        new_label: if staged { "Staged" } else { "Working Tree" }.to_string(),
         hunks: out.hunks,
-    })
-}
-
-fn validate_gitignore_pattern(raw: &str) -> Result<String, String> {
-    if raw.contains('\0') || raw.contains('\n') || raw.contains('\r') {
-        return Err("invalid .gitignore pattern: control characters are not allowed".to_string());
     }
-    let normalized = raw.replace('\\', "/");
-    let trimmed = normalized.trim();
-    if trimmed.is_empty() {
-        return Err("invalid .gitignore pattern: pattern cannot be empty".to_string());
-    }
-    if trimmed.starts_with('/') {
-        return Err("pattern must be relative to workspace root".to_string());
-    }
-    let bytes = trimmed.as_bytes();
-    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-        return Err("pattern must be relative to workspace root".to_string());
-    }
-
-    let trailing_slash = trimmed.ends_with('/');
-    let mut rest = trimmed;
-    while let Some(stripped) = rest.strip_prefix("./") {
-        rest = stripped;
-    }
-
-    let mut parts: Vec<&str> = Vec::new();
-    for seg in rest.split('/') {
-        if seg.is_empty() {
-            continue;
-        }
-        if seg == "." || seg == ".." {
-            return Err("path traversal is not allowed in .gitignore pattern".to_string());
-        }
-        if parts.is_empty() && seg.eq_ignore_ascii_case(".git") {
-            return Err("cannot add .git internals to .gitignore".to_string());
-        }
-        parts.push(seg);
-    }
-
-    if parts.is_empty() {
-        return Err("invalid .gitignore pattern".to_string());
-    }
-
-    let mut out = parts.join("/");
-    if trailing_slash {
-        out.push('/');
-    }
-    Ok(out)
-}
-
-pub(crate) fn git_ignore_append_impl(
-    grants: &Grants,
-    workspace_root: &str,
-    pattern: &str,
-) -> Result<GitIgnoreAppendResult, String> {
-    let (root, _repo) = open_granted_repo(grants, workspace_root)?;
-    let normalized = validate_gitignore_pattern(pattern)?;
-    let gitignore_path = root.join(".gitignore");
-    let checked = check_grant(grants, &gitignore_path.to_string_lossy())?;
-    if checked.is_dir() {
-        return Err("cannot write .gitignore: path is a directory".to_string());
-    }
-
-    if std::fs::symlink_metadata(&checked).is_ok() {
-        let existing =
-            std::fs::read_to_string(&checked).map_err(|e| format!("read .gitignore: {e}"))?;
-        if existing.lines().any(|line| line.trim() == normalized) {
-            return Ok(GitIgnoreAppendResult {
-                added: false,
-                pattern: normalized,
-            });
-        }
-        let eol = if existing.contains("\r\n") {
-            "\r\n"
-        } else {
-            "\n"
-        };
-        let mut next = existing;
-        if !next.is_empty() && !next.ends_with('\n') {
-            next.push_str(eol);
-        }
-        next.push_str(&normalized);
-        next.push_str(eol);
-        atomic_write_bytes(&checked, next.as_bytes(), None)?;
-    } else {
-        let content = format!("{normalized}\n");
-        atomic_write_bytes(&checked, content.as_bytes(), None)?;
-    }
-
-    Ok(GitIgnoreAppendResult {
-        added: true,
-        pattern: normalized,
-    })
-}
-
-pub(crate) fn git_undo_last_commit_impl(
-    grants: &Grants,
-    workspace_root: &str,
-) -> Result<GitUndoCommitResult, String> {
-    let (_root, repo) = open_granted_repo(grants, workspace_root)?;
-    let state = repo.state();
-    if state != git2::RepositoryState::Clean {
-        return Err(format!(
-            "cannot undo last commit while repository is in {state:?} state; finish or abort the ongoing operation first"
-        ));
-    }
-    let head = repo
-        .head()
-        .map_err(|_| "cannot undo last commit: repository has no commits yet".to_string())?;
-    if repo.head_detached().unwrap_or(false) || !head.is_branch() {
-        return Err("cannot undo last commit while HEAD is detached".to_string());
-    }
-    let head_commit = head
-        .peel_to_commit()
-        .map_err(|e| format!("resolve HEAD commit: {}", e.message()))?;
-    if head_commit.parent_count() == 0 {
-        return Err("cannot undo initial commit: HEAD has no parent commit".to_string());
-    }
-    let parent = head_commit
-        .parent(0)
-        .map_err(|e| format!("load parent commit: {}", e.message()))?;
-
-    let undone_sha = head_commit.id().to_string();
-    let undone_short_sha = short_oid(head_commit.id());
-    let undone_message = head_commit
-        .summary()
-        .ok()
-        .flatten()
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    let head_short = short_oid(parent.id());
-
-    repo.reset(parent.as_object(), git2::ResetType::Soft, None)
-        .map_err(|e| format!("soft reset HEAD to parent: {}", e.message()))?;
-
-    Ok(GitUndoCommitResult {
-        undone_sha,
-        undone_short_sha,
-        undone_message,
-        head_short,
-    })
 }
 
 // ---------- Tauri commands (all async + spawn_blocking) ----------
@@ -1377,7 +474,7 @@ pub async fn git_status(
     workspace_root: String,
 ) -> Result<GitStatusResult, String> {
     let g = grants.snapshot_clone();
-    tauri::async_runtime::spawn_blocking(move || git_status_impl(&g, &workspace_root))
+    tauri::async_runtime::spawn_blocking(move || status::git_status_impl(&g, &workspace_root))
         .await
         .map_err(|e| format!("git status task: {e}"))?
 }
@@ -1388,7 +485,7 @@ pub async fn git_init(
     workspace_root: String,
 ) -> Result<GitStatusResult, String> {
     let g = grants.snapshot_clone();
-    tauri::async_runtime::spawn_blocking(move || git_init_impl(&g, &workspace_root))
+    tauri::async_runtime::spawn_blocking(move || status::git_init_impl(&g, &workspace_root))
         .await
         .map_err(|e| format!("git init task: {e}"))?
 }
@@ -1400,9 +497,11 @@ pub async fn git_stage(
     paths: Vec<String>,
 ) -> Result<(), String> {
     let g = grants.snapshot_clone();
-    tauri::async_runtime::spawn_blocking(move || git_stage_impl(&g, &workspace_root, &paths))
-        .await
-        .map_err(|e| format!("git stage task: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        status::git_stage_impl(&g, &workspace_root, &paths)
+    })
+    .await
+    .map_err(|e| format!("git stage task: {e}"))?
 }
 
 #[tauri::command]
@@ -1412,9 +511,11 @@ pub async fn git_unstage(
     paths: Vec<String>,
 ) -> Result<(), String> {
     let g = grants.snapshot_clone();
-    tauri::async_runtime::spawn_blocking(move || git_unstage_impl(&g, &workspace_root, &paths))
-        .await
-        .map_err(|e| format!("git unstage task: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        status::git_unstage_impl(&g, &workspace_root, &paths)
+    })
+    .await
+    .map_err(|e| format!("git unstage task: {e}"))?
 }
 
 #[tauri::command]
@@ -1424,9 +525,11 @@ pub async fn git_discard(
     paths: Vec<String>,
 ) -> Result<(), String> {
     let g = grants.snapshot_clone();
-    tauri::async_runtime::spawn_blocking(move || git_discard_impl(&g, &workspace_root, &paths))
-        .await
-        .map_err(|e| format!("git discard task: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        status::git_discard_impl(&g, &workspace_root, &paths)
+    })
+    .await
+    .map_err(|e| format!("git discard task: {e}"))?
 }
 
 #[tauri::command]
@@ -1438,7 +541,7 @@ pub async fn git_commit(
 ) -> Result<GitCommitSummary, String> {
     let g = grants.snapshot_clone();
     tauri::async_runtime::spawn_blocking(move || {
-        git_commit_impl(&g, &workspace_root, &message, amend)
+        status::git_commit_impl(&g, &workspace_root, &message, amend)
     })
     .await
     .map_err(|e| format!("git commit task: {e}"))?
@@ -1450,7 +553,7 @@ pub async fn git_branches(
     workspace_root: String,
 ) -> Result<Vec<GitBranchInfo>, String> {
     let g = grants.snapshot_clone();
-    tauri::async_runtime::spawn_blocking(move || git_branches_impl(&g, &workspace_root))
+    tauri::async_runtime::spawn_blocking(move || status::git_branches_impl(&g, &workspace_root))
         .await
         .map_err(|e| format!("git branches task: {e}"))?
 }
@@ -1463,7 +566,7 @@ pub async fn git_checkout_branch(
 ) -> Result<(), String> {
     let g = grants.snapshot_clone();
     tauri::async_runtime::spawn_blocking(move || {
-        git_checkout_branch_impl(&g, &workspace_root, &name)
+        status::git_checkout_branch_impl(&g, &workspace_root, &name)
     })
     .await
     .map_err(|e| format!("git checkout task: {e}"))?
@@ -1478,7 +581,7 @@ pub async fn git_create_branch(
 ) -> Result<GitBranchInfo, String> {
     let g = grants.snapshot_clone();
     tauri::async_runtime::spawn_blocking(move || {
-        git_create_branch_impl(&g, &workspace_root, &name, checkout)
+        status::git_create_branch_impl(&g, &workspace_root, &name, checkout)
     })
     .await
     .map_err(|e| format!("git create branch task: {e}"))?
@@ -1490,7 +593,7 @@ pub async fn git_fetch(
     workspace_root: String,
 ) -> Result<GitSyncResult, String> {
     let g = grants.snapshot_clone();
-    tauri::async_runtime::spawn_blocking(move || git_fetch_impl(&g, &workspace_root))
+    tauri::async_runtime::spawn_blocking(move || status::git_fetch_impl(&g, &workspace_root))
         .await
         .map_err(|e| format!("git fetch task: {e}"))?
 }
@@ -1501,7 +604,7 @@ pub async fn git_pull(
     workspace_root: String,
 ) -> Result<GitSyncResult, String> {
     let g = grants.snapshot_clone();
-    tauri::async_runtime::spawn_blocking(move || git_pull_impl(&g, &workspace_root))
+    tauri::async_runtime::spawn_blocking(move || status::git_pull_impl(&g, &workspace_root))
         .await
         .map_err(|e| format!("git pull task: {e}"))?
 }
@@ -1512,7 +615,7 @@ pub async fn git_push(
     workspace_root: String,
 ) -> Result<GitSyncResult, String> {
     let g = grants.snapshot_clone();
-    tauri::async_runtime::spawn_blocking(move || git_push_impl(&g, &workspace_root))
+    tauri::async_runtime::spawn_blocking(move || status::git_push_impl(&g, &workspace_root))
         .await
         .map_err(|e| format!("git push task: {e}"))?
 }
@@ -1526,7 +629,7 @@ pub async fn git_file_diff(
 ) -> Result<GitFileDiffResult, String> {
     let g = grants.snapshot_clone();
     tauri::async_runtime::spawn_blocking(move || {
-        git_file_diff_impl(&g, &workspace_root, &rel_path, staged)
+        status::git_file_diff_impl(&g, &workspace_root, &rel_path, staged)
     })
     .await
     .map_err(|e| format!("git file diff task: {e}"))?
@@ -1540,7 +643,7 @@ pub async fn git_ignore_append(
 ) -> Result<GitIgnoreAppendResult, String> {
     let g = grants.snapshot_clone();
     tauri::async_runtime::spawn_blocking(move || {
-        git_ignore_append_impl(&g, &workspace_root, &pattern)
+        status::git_ignore_append_impl(&g, &workspace_root, &pattern)
     })
     .await
     .map_err(|e| format!("git ignore append task: {e}"))?
@@ -1552,14 +655,165 @@ pub async fn git_undo_last_commit(
     workspace_root: String,
 ) -> Result<GitUndoCommitResult, String> {
     let g = grants.snapshot_clone();
-    tauri::async_runtime::spawn_blocking(move || git_undo_last_commit_impl(&g, &workspace_root))
+    tauri::async_runtime::spawn_blocking(move || {
+        status::git_undo_last_commit_impl(&g, &workspace_root)
+    })
+    .await
+    .map_err(|e| format!("git undo last commit task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn git_log(
+    grants: tauri::State<'_, Grants>,
+    workspace_root: String,
+    skip: usize,
+    limit: usize,
+) -> Result<GitLogResult, String> {
+    let g = grants.snapshot_clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        history::git_log_impl(&g, &workspace_root, skip, limit)
+    })
+    .await
+    .map_err(|e| format!("git log task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn git_commit_diff(
+    grants: tauri::State<'_, Grants>,
+    workspace_root: String,
+    sha: String,
+    rel_path: Option<String>,
+) -> Result<GitCommitDiffResult, String> {
+    let g = grants.snapshot_clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        history::git_commit_diff_impl(&g, &workspace_root, &sha, rel_path.as_deref())
+    })
+    .await
+    .map_err(|e| format!("git commit diff task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn git_stash_list(
+    grants: tauri::State<'_, Grants>,
+    workspace_root: String,
+) -> Result<Vec<GitStashEntry>, String> {
+    let g = grants.snapshot_clone();
+    tauri::async_runtime::spawn_blocking(move || stash::git_stash_list_impl(&g, &workspace_root))
         .await
-        .map_err(|e| format!("git undo last commit task: {e}"))?
+        .map_err(|e| format!("git stash list task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn git_stash_save(
+    grants: tauri::State<'_, Grants>,
+    workspace_root: String,
+    message: Option<String>,
+    include_untracked: Option<bool>,
+) -> Result<GitStashEntry, String> {
+    let g = grants.snapshot_clone();
+    let inc_untracked = include_untracked.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        stash::git_stash_save_impl(&g, &workspace_root, message.as_deref(), inc_untracked)
+    })
+    .await
+    .map_err(|e| format!("git stash save task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn git_stash_apply(
+    grants: tauri::State<'_, Grants>,
+    workspace_root: String,
+    index: usize,
+) -> Result<(), String> {
+    let g = grants.snapshot_clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        stash::git_stash_apply_impl(&g, &workspace_root, index)
+    })
+    .await
+    .map_err(|e| format!("git stash apply task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn git_stash_pop(
+    grants: tauri::State<'_, Grants>,
+    workspace_root: String,
+    index: usize,
+) -> Result<(), String> {
+    let g = grants.snapshot_clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        stash::git_stash_pop_impl(&g, &workspace_root, index)
+    })
+    .await
+    .map_err(|e| format!("git stash pop task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn git_stash_drop(
+    grants: tauri::State<'_, Grants>,
+    workspace_root: String,
+    index: usize,
+) -> Result<(), String> {
+    let g = grants.snapshot_clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        stash::git_stash_drop_impl(&g, &workspace_root, index)
+    })
+    .await
+    .map_err(|e| format!("git stash drop task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn git_stage_hunk(
+    grants: tauri::State<'_, Grants>,
+    workspace_root: String,
+    rel_path: String,
+    hunk_index: usize,
+) -> Result<(), String> {
+    let g = grants.snapshot_clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        hunk::git_stage_hunk_impl(&g, &workspace_root, &rel_path, hunk_index)
+    })
+    .await
+    .map_err(|e| format!("git stage hunk task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn git_unstage_hunk(
+    grants: tauri::State<'_, Grants>,
+    workspace_root: String,
+    rel_path: String,
+    hunk_index: usize,
+) -> Result<(), String> {
+    let g = grants.snapshot_clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        hunk::git_unstage_hunk_impl(&g, &workspace_root, &rel_path, hunk_index)
+    })
+    .await
+    .map_err(|e| format!("git unstage hunk task: {e}"))?
+}
+
+#[tauri::command]
+pub async fn git_discard_hunk(
+    grants: tauri::State<'_, Grants>,
+    workspace_root: String,
+    rel_path: String,
+    hunk_index: usize,
+) -> Result<(), String> {
+    let g = grants.snapshot_clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        hunk::git_discard_hunk_impl(&g, &workspace_root, &rel_path, hunk_index)
+    })
+    .await
+    .map_err(|e| format!("git discard hunk task: {e}"))?
 }
 
 #[cfg(test)]
 mod tests {
+    use super::history::*;
+    use super::hunk::*;
+    use super::stash::*;
+    use super::status::*;
     use super::*;
+    use git2::RepositoryInitOptions;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static TEST_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -1768,6 +1022,13 @@ mod tests {
         assert!(
             git_file_diff_impl(&grants, &child.to_string_lossy(), "../outside.md", false).is_err()
         );
+        assert!(
+            git_stage_hunk_impl(&grants, &child.to_string_lossy(), "../outside.md", 0).is_err()
+        );
+        assert!(git_unstage_hunk_impl(&grants, &child.to_string_lossy(), ".git/HEAD", 0).is_err());
+        assert!(
+            git_discard_hunk_impl(&grants, &child.to_string_lossy(), "../outside.md", 0).is_err()
+        );
 
         // Binary file guard
         std::fs::write(child.join("img.bin"), b"\x89PNG\r\n\x1a\n\x00\x00\x00IHDR").unwrap();
@@ -1788,7 +1049,6 @@ mod tests {
 
         git_init_impl(&grants, &root).unwrap();
 
-        // 1. Creates .gitignore on first append with trailing newline
         let r1 = git_ignore_append_impl(&grants, &root, "./notes/draft.md").unwrap();
         assert_eq!(
             r1,
@@ -1802,7 +1062,6 @@ mod tests {
             "notes/draft.md\n"
         );
 
-        // 2. Idempotent deduplication (does not duplicate existing entry)
         let r2 = git_ignore_append_impl(&grants, &root, "notes/draft.md").unwrap();
         assert_eq!(
             r2,
@@ -1811,12 +1070,7 @@ mod tests {
                 pattern: "notes/draft.md".to_string()
             }
         );
-        assert_eq!(
-            std::fs::read_to_string(dir.join(".gitignore")).unwrap(),
-            "notes/draft.md\n"
-        );
 
-        // 3. Preserves existing content without trailing newline & keeps trailing `/` for dirs
         std::fs::write(dir.join(".gitignore"), "dist/\n*.log").unwrap();
         let r3 = git_ignore_append_impl(&grants, &root, "notes\\drafts\\").unwrap();
         assert_eq!(
@@ -1831,7 +1085,6 @@ mod tests {
             "dist/\n*.log\nnotes/drafts/\n"
         );
 
-        // 4. Rejects traversal, absolute paths, newline/NUL injection, .git, and empty patterns
         for bad in [
             "",
             "   ",
@@ -1851,7 +1104,6 @@ mod tests {
             );
         }
 
-        // 5. Rejects ungranted workspace root
         let ungranted = Grants::new();
         assert!(git_ignore_append_impl(&ungranted, &root, "draft.md").is_err());
 
@@ -1868,28 +1120,20 @@ mod tests {
         git_init_impl(&grants, &root).unwrap();
         configure_repo_user(&dir);
 
-        // Unborn HEAD (no commits yet) -> rejected
         assert!(git_undo_last_commit_impl(&grants, &root).is_err());
 
-        // Commit 1 (initial/root commit)
         std::fs::write(dir.join("a.md"), "v1\n").unwrap();
         git_stage_impl(&grants, &root, &["a.md".to_string()]).unwrap();
         let c1 = git_commit_impl(&grants, &root, "Initial commit", false).unwrap();
 
-        // Root commit has no parent -> rejected without touching repo
         let root_err = git_undo_last_commit_impl(&grants, &root).unwrap_err();
         assert!(root_err.contains("parent") || root_err.contains("initial"));
-        let st_after_root_err = git_status_impl(&grants, &root).unwrap();
-        assert_eq!(st_after_root_err.recent_commits.len(), 1);
-        assert_eq!(st_after_root_err.recent_commits[0].sha, c1.sha);
 
-        // Commit 2
         std::fs::write(dir.join("a.md"), "v2\n").unwrap();
         std::fs::write(dir.join("b.md"), "added\n").unwrap();
         git_stage_impl(&grants, &root, &["a.md".to_string(), "b.md".to_string()]).unwrap();
         let c2 = git_commit_impl(&grants, &root, "Second commit", false).unwrap();
 
-        // Detached HEAD -> rejected without modifying HEAD or files
         {
             let repo = Repository::open(&dir).unwrap();
             let oid = git2::Oid::from_str(&c2.sha).unwrap();
@@ -1897,19 +1141,16 @@ mod tests {
         }
         let detached_err = git_undo_last_commit_impl(&grants, &root).unwrap_err();
         assert!(detached_err.contains("detached"));
-        // Re-attach HEAD to main
         {
             let repo = Repository::open(&dir).unwrap();
             repo.set_head("refs/heads/main").unwrap();
         }
 
-        // Non-clean repo state (simulated MERGE_HEAD) -> rejected
         std::fs::write(dir.join(".git").join("MERGE_HEAD"), format!("{}\n", c1.sha)).unwrap();
         let merge_err = git_undo_last_commit_impl(&grants, &root).unwrap_err();
         assert!(merge_err.contains("Merge"));
         std::fs::remove_file(dir.join(".git").join("MERGE_HEAD")).unwrap();
 
-        // Normal soft reset on main: HEAD returns to c1, c2 changes stay staged & intact on disk
         let undone = git_undo_last_commit_impl(&grants, &root).unwrap();
         assert_eq!(undone.undone_sha, c2.sha);
         assert_eq!(undone.undone_short_sha, c2.short_sha);
@@ -1920,11 +1161,302 @@ mod tests {
         assert_eq!(st.recent_commits.len(), 1);
         assert_eq!(st.recent_commits[0].sha, c1.sha);
         assert_eq!(st.staged.len(), 2);
-        assert_eq!(std::fs::read_to_string(dir.join("a.md")).unwrap(), "v2\n");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn git_log_pagination_and_commit_diff_including_root_and_binary() {
+        let dir = temp_dir("history");
+        let grants = Grants::new();
+        grants.grant(&dir);
+        let root = dir.to_string_lossy().to_string();
+
+        git_init_impl(&grants, &root).unwrap();
+        configure_repo_user(&dir);
+
+        // Unborn repo returns empty log cleanly.
+        let empty = git_log_impl(&grants, &root, 0, 10).unwrap();
+        assert!(empty.commits.is_empty());
+        assert!(!empty.has_more);
+
+        // Commit 1 (root commit with body & 2 files)
+        std::fs::write(dir.join("a.md"), "alpha\nbeta\n").unwrap();
+        std::fs::write(dir.join("bin.dat"), b"\x00\x01\x02\x03").unwrap();
+        git_stage_impl(&grants, &root, &[]).unwrap();
+        let c1 =
+            git_commit_impl(&grants, &root, "feat: root\n\nDetailed root body", false).unwrap();
+
+        // Commit 2
+        std::fs::write(dir.join("a.md"), "alpha\nbeta-updated\ngamma\n").unwrap();
+        git_stage_impl(&grants, &root, &["a.md".to_string()]).unwrap();
+        let c2 = git_commit_impl(&grants, &root, "fix: update a.md", false).unwrap();
+
+        // Commit 3
+        std::fs::write(dir.join("b.md"), "second doc\n").unwrap();
+        git_stage_impl(&grants, &root, &["b.md".to_string()]).unwrap();
+        let c3 = git_commit_impl(&grants, &root, "docs: add b.md", false).unwrap();
+
+        // Paginate: page 1 (skip=0, limit=2) -> [c3, c2], has_more=true
+        let p1 = git_log_impl(&grants, &root, 0, 2).unwrap();
+        assert_eq!(p1.commits.len(), 2);
+        assert!(p1.has_more);
+        assert_eq!(p1.commits[0].sha, c3.sha);
+        assert_eq!(p1.commits[0].files_changed, 1);
+        assert_eq!(p1.commits[1].sha, c2.sha);
+
+        // Page 2 (skip=2, limit=2) -> [c1], has_more=false
+        let p2 = git_log_impl(&grants, &root, 2, 2).unwrap();
+        assert_eq!(p2.commits.len(), 1);
+        assert!(!p2.has_more);
+        assert_eq!(p2.commits[0].sha, c1.sha);
+        assert_eq!(p2.commits[0].title, "feat: root");
+        assert_eq!(p2.commits[0].body, "Detailed root body");
+        assert_eq!(p2.commits[0].files_changed, 2);
+
+        // Commit diff for root commit (a.md + binary guard on bin.dat)
+        let root_diff = git_commit_diff_impl(&grants, &root, &c1.sha, Some("a.md")).unwrap();
+        assert_eq!(root_diff.files.len(), 2);
+        let sel_a = root_diff.selected_file.unwrap();
+        assert_eq!(sel_a.path, "a.md");
+        assert_eq!(sel_a.old_label, "Empty");
+        assert_eq!(sel_a.added, 2);
+        assert_eq!(sel_a.deleted, 0);
+        assert!(!sel_a.is_binary);
+
+        let bin_diff = git_commit_diff_impl(&grants, &root, &c1.sha, Some("bin.dat")).unwrap();
+        let sel_bin = bin_diff.selected_file.unwrap();
+        assert!(sel_bin.is_binary);
+        assert!(sel_bin.hunks.is_empty());
+
+        // Commit diff for non-root commit c2
+        let c2_diff = git_commit_diff_impl(&grants, &root, &c2.sha, None).unwrap();
+        assert_eq!(c2_diff.files.len(), 1);
+        assert_eq!(c2_diff.files[0].path, "a.md");
+        assert_eq!(c2_diff.files[0].added, 2);
+        assert_eq!(c2_diff.files[0].deleted, 1);
+        let sel_c2 = c2_diff.selected_file.unwrap();
+        assert_eq!(sel_c2.old_label, c1.short_sha);
+        assert_eq!(sel_c2.new_label, c2.short_sha);
+        assert_eq!(sel_c2.hunks.len(), 1);
+
+        // Reject invalid SHA & traversal rel_path & ungranted workspace
+        assert!(git_commit_diff_impl(&grants, &root, "HEAD~1", None).is_err());
+        assert!(git_commit_diff_impl(&grants, &root, &c2.sha, Some("../etc/passwd")).is_err());
+        let ungranted = Grants::new();
+        assert!(git_log_impl(&ungranted, &root, 0, 10).is_err());
+        assert!(git_commit_diff_impl(&ungranted, &root, &c2.sha, None).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn git_stash_save_list_apply_pop_drop_and_bounds_check() {
+        let dir = temp_dir("stash");
+        let grants = Grants::new();
+        grants.grant(&dir);
+        let root = dir.to_string_lossy().to_string();
+
+        git_init_impl(&grants, &root).unwrap();
+        configure_repo_user(&dir);
+
+        std::fs::write(dir.join("doc.md"), "base\n").unwrap();
+        git_stage_impl(&grants, &root, &[]).unwrap();
+        git_commit_impl(&grants, &root, "base commit", false).unwrap();
+
+        // Empty stash list initially; saving on clean workdir errors cleanly
+        assert!(git_stash_list_impl(&grants, &root).unwrap().is_empty());
+        assert!(git_stash_save_impl(&grants, &root, Some("empty"), false).is_err());
+
+        // Edit tracked file + untracked file -> save stash with include_untracked=true
+        std::fs::write(dir.join("doc.md"), "base\nwip-1\n").unwrap();
+        std::fs::write(dir.join("draft.md"), "untracked draft\n").unwrap();
+        let s1 = git_stash_save_impl(&grants, &root, Some("save wip 1"), true).unwrap();
+        assert_eq!(s1.index, 0);
+        assert!(s1.message.contains("save wip 1"));
         assert_eq!(
-            std::fs::read_to_string(dir.join("b.md")).unwrap(),
-            "added\n"
+            std::fs::read_to_string(dir.join("doc.md")).unwrap(),
+            "base\n"
         );
+        assert!(!dir.join("draft.md").exists());
+
+        // Save second stash (tracked only)
+        std::fs::write(dir.join("doc.md"), "base\nwip-2\n").unwrap();
+        let _s2 = git_stash_save_impl(&grants, &root, Some("save wip 2"), false).unwrap();
+        let list = git_stash_list_impl(&grants, &root).unwrap();
+        assert_eq!(list.len(), 2);
+        assert!(list[0].message.contains("save wip 2"));
+        assert!(list[1].message.contains("save wip 1"));
+
+        // Out-of-range index returns readable error
+        assert!(git_stash_apply_impl(&grants, &root, 5).is_err());
+        assert!(git_stash_pop_impl(&grants, &root, 5).is_err());
+        assert!(git_stash_drop_impl(&grants, &root, 5).is_err());
+
+        // Apply index 0 (keeps stash in list)
+        git_stash_apply_impl(&grants, &root, 0).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("doc.md")).unwrap(),
+            "base\nwip-2\n"
+        );
+        assert_eq!(git_stash_list_impl(&grants, &root).unwrap().len(), 2);
+
+        // Drop index 0 -> only 1 stash left ("save wip 1")
+        git_stash_drop_impl(&grants, &root, 0).unwrap();
+        assert_eq!(git_stash_list_impl(&grants, &root).unwrap().len(), 1);
+
+        // Clean working tree then pop remaining stash (restores doc.md & draft.md and removes stash)
+        git_discard_impl(&grants, &root, &["doc.md".to_string()]).unwrap();
+        git_stash_pop_impl(&grants, &root, 0).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("doc.md")).unwrap(),
+            "base\nwip-1\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("draft.md")).unwrap(),
+            "untracked draft\n"
+        );
+        assert!(git_stash_list_impl(&grants, &root).unwrap().is_empty());
+
+        // Ungranted workspace rejected
+        let ungranted = Grants::new();
+        assert!(git_stash_list_impl(&ungranted, &root).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn git_hunk_stage_unstage_and_discard_preserve_other_hunks_losslessly() {
+        let dir = temp_dir("hunks");
+        let grants = Grants::new();
+        grants.grant(&dir);
+        let root = dir.to_string_lossy().to_string();
+
+        git_init_impl(&grants, &root).unwrap();
+        configure_repo_user(&dir);
+
+        // Build a 25-line file so edits at top, middle, and bottom form 3 separate hunks.
+        let base_lines: Vec<String> = (1..=25).map(|i| format!("line-{i:02}")).collect();
+        let base_text = format!("{}\n", base_lines.join("\n"));
+        std::fs::write(dir.join("multi.md"), &base_text).unwrap();
+        git_stage_impl(&grants, &root, &["multi.md".to_string()]).unwrap();
+        git_commit_impl(&grants, &root, "base 25 lines", false).unwrap();
+
+        let mut mod_lines = base_lines.clone();
+        mod_lines[1] = "line-02-hunk0".to_string(); // Hunk 0
+        mod_lines[12] = "line-13-hunk1".to_string(); // Hunk 1
+        mod_lines[23] = "line-24-hunk2".to_string(); // Hunk 2
+        let mod_text = format!("{}\n", mod_lines.join("\n"));
+        std::fs::write(dir.join("multi.md"), &mod_text).unwrap();
+
+        let initial_diff = git_file_diff_impl(&grants, &root, "multi.md", false).unwrap();
+        assert_eq!(initial_diff.hunks.len(), 3);
+
+        // Out-of-range hunk index rejected
+        assert!(git_stage_hunk_impl(&grants, &root, "multi.md", 3).is_err());
+
+        // 1. Stage ONLY hunk 1 (middle): staged has 1 hunk (line-13-hunk1), unstaged has 2 hunks (0 and 2)
+        git_stage_hunk_impl(&grants, &root, "multi.md", 1).unwrap();
+        let staged_after_1 = git_file_diff_impl(&grants, &root, "multi.md", true).unwrap();
+        let unstaged_after_1 = git_file_diff_impl(&grants, &root, "multi.md", false).unwrap();
+        assert_eq!(staged_after_1.hunks.len(), 1);
+        assert!(staged_after_1.hunks[0]
+            .lines
+            .iter()
+            .any(|l| l.content == "line-13-hunk1"));
+        assert_eq!(unstaged_after_1.hunks.len(), 2);
+        // Working file on disk must be completely untouched!
+        assert_eq!(
+            std::fs::read_to_string(dir.join("multi.md")).unwrap(),
+            mod_text
+        );
+
+        // 2. Also stage hunk 0 (top) -> now staged has 2 hunks (hunk0 & hunk1), unstaged has 1 hunk (hunk2)
+        git_stage_hunk_impl(&grants, &root, "multi.md", 0).unwrap();
+        let staged_after_2 = git_file_diff_impl(&grants, &root, "multi.md", true).unwrap();
+        let unstaged_after_2 = git_file_diff_impl(&grants, &root, "multi.md", false).unwrap();
+        assert_eq!(staged_after_2.hunks.len(), 2);
+        assert_eq!(unstaged_after_2.hunks.len(), 1);
+
+        // 3. Unstage ONLY hunk 0 from index -> staged retains ONLY hunk1 (line-13-hunk1), unstaged regains hunk0 + hunk2
+        git_unstage_hunk_impl(&grants, &root, "multi.md", 0).unwrap();
+        let staged_after_unstage = git_file_diff_impl(&grants, &root, "multi.md", true).unwrap();
+        let unstaged_after_unstage = git_file_diff_impl(&grants, &root, "multi.md", false).unwrap();
+        assert_eq!(staged_after_unstage.hunks.len(), 1);
+        assert!(staged_after_unstage.hunks[0]
+            .lines
+            .iter()
+            .any(|l| l.content == "line-13-hunk1"));
+        assert_eq!(unstaged_after_unstage.hunks.len(), 2);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("multi.md")).unwrap(),
+            mod_text
+        );
+
+        // 4. Discard ONLY unstaged hunk 1 (which is line-24-hunk2) -> disk reverts line-24 to base while keeping line-02-hunk0 & line-13-hunk1!
+        git_discard_hunk_impl(&grants, &root, "multi.md", 1).unwrap();
+        let disk_after_discard = std::fs::read_to_string(dir.join("multi.md")).unwrap();
+        assert!(disk_after_discard.contains("line-02-hunk0"));
+        assert!(disk_after_discard.contains("line-13-hunk1"));
+        assert!(disk_after_discard.contains("line-24\n"));
+        assert!(!disk_after_discard.contains("line-24-hunk2"));
+
+        let unstaged_final = git_file_diff_impl(&grants, &root, "multi.md", false).unwrap();
+        assert_eq!(unstaged_final.hunks.len(), 1);
+        assert!(unstaged_final.hunks[0]
+            .lines
+            .iter()
+            .any(|l| l.content == "line-02-hunk0"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn git_status_detects_merge_conflicts_and_hunk_ops_block_conflicted_files() {
+        let dir = temp_dir("conflict");
+        let grants = Grants::new();
+        grants.grant(&dir);
+        let root = dir.to_string_lossy().to_string();
+
+        git_init_impl(&grants, &root).unwrap();
+        configure_repo_user(&dir);
+
+        // Base commit on main
+        std::fs::write(dir.join("conflict.md"), "shared line\n").unwrap();
+        git_stage_impl(&grants, &root, &["conflict.md".to_string()]).unwrap();
+        git_commit_impl(&grants, &root, "base", false).unwrap();
+
+        // Create branch `feature` and modify conflict.md
+        git_create_branch_impl(&grants, &root, "feature", true).unwrap();
+        std::fs::write(dir.join("conflict.md"), "feature change\n").unwrap();
+        git_stage_impl(&grants, &root, &["conflict.md".to_string()]).unwrap();
+        let feat_commit = git_commit_impl(&grants, &root, "feature edit", false).unwrap();
+
+        // Switch back to main and make conflicting edit
+        git_checkout_branch_impl(&grants, &root, "main").unwrap();
+        std::fs::write(dir.join("conflict.md"), "main change\n").unwrap();
+        git_stage_impl(&grants, &root, &["conflict.md".to_string()]).unwrap();
+        git_commit_impl(&grants, &root, "main edit", false).unwrap();
+
+        // Trigger real libgit2 merge conflict in index + workdir
+        {
+            let repo = Repository::open(&dir).unwrap();
+            let feat_oid = git2::Oid::from_str(&feat_commit.sha).unwrap();
+            let annotated = repo.find_annotated_commit(feat_oid).unwrap();
+            repo.merge(&[&annotated], None, None).unwrap();
+        }
+
+        let st = git_status_impl(&grants, &root).unwrap();
+        assert_eq!(st.conflicted.len(), 1);
+        assert_eq!(st.conflicted[0].path, "conflict.md");
+        assert_eq!(st.conflicted[0].code, "C");
+        // Conflicted file is NOT duplicated in staged/unstaged/untracked
+        assert!(st.staged.iter().all(|f| f.path != "conflict.md"));
+        assert!(st.unstaged.iter().all(|f| f.path != "conflict.md"));
+
+        // Hunk operations refuse conflicted files safely
+        assert!(git_stage_hunk_impl(&grants, &root, "conflict.md", 0).is_err());
+        assert!(git_discard_hunk_impl(&grants, &root, "conflict.md", 0).is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

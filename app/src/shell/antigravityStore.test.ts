@@ -7,18 +7,23 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { browserPlatform } from '../platform/browser'
 import type { AntigravityEvent, AntigravityProbeResult, Platform } from '../platform/types'
 import {
+  applyAntigravityEvent,
   autoConnectAntigravity,
   cancelAntigravityPrompt,
   connectAntigravity,
   createAntigravitySession,
   disconnectAntigravity,
+  flushAntigravityDeltas,
   getAntigravityState,
+  loadAntigravitySession,
   onAntigravityWorkspaceChange,
   probeAntigravity,
   resetAntigravityStoreForTest,
   respondAntigravityPermission,
   selectAntigravitySession,
   sendAntigravityPrompt,
+  setAntigravityMode,
+  setAntigravityModel,
 } from './antigravityStore'
 
 function createMockPlatform() {
@@ -371,5 +376,91 @@ describe('antigravityStore (ADR 0025, Issue #332)', () => {
     expect(missingHarness.mocks.antigravityConnect).not.toHaveBeenCalled()
     expect(getAntigravityState().connectionStatus).toBe('disconnected')
     expect(getAntigravityState().autoConnectAttemptedRoot).toBe('/ws-missing')
+  })
+
+  it('loads historical sessions with replay/inline messages, batches thinking deltas, and updates dynamic models & modes (Issue #358)', async () => {
+    const { plat, emit } = createMockPlatform()
+    const antigravitySessionLoad = vi.fn(async (workspaceRoot: string, sessionId: string) => {
+      if (sessionId === 'sess-replay') {
+        emit({ type: 'userMessageReplay', sessionId, text: 'Replayed user msg' })
+        emit({ type: 'thinkingDelta', sessionId, turnId: 'replay-t1', delta: 'Replayed thought' })
+        emit({ type: 'assistantDelta', sessionId, turnId: 'replay-t1', delta: 'Replayed reply' })
+        return {
+          sessionId,
+          title: 'Replay Session',
+          cwd: workspaceRoot,
+          availableModels: [{ id: 'm-1', name: 'Model 1', description: null }],
+          currentModelId: 'm-1',
+          availableModes: [{ id: 'plan', name: 'Plan', description: null }],
+          currentModeId: 'plan',
+          messages: [],
+        }
+      }
+      return {
+        sessionId,
+        title: 'Inline Session',
+        cwd: workspaceRoot,
+        availableModels: [],
+        currentModelId: null,
+        availableModes: [],
+        currentModeId: null,
+        messages: [
+          { role: 'user', text: 'Inline user' },
+          { role: 'assistant', text: 'Inline assistant', thinking: 'Inline thought' },
+        ],
+      }
+    })
+    const antigravitySetConfig = vi.fn(async () => {})
+    const fullPlat: Platform = { ...plat, antigravitySessionLoad, antigravitySetConfig }
+
+    await connectAntigravity('/ws', fullPlat)
+
+    // 1. Replay-based session/load
+    expect(await loadAntigravitySession('/ws', 'sess-replay', fullPlat)).toBe(true)
+    const afterReplay = getAntigravityState()
+    expect(afterReplay.activeSessionId).toBe('sess-replay')
+    expect(afterReplay.currentModelId).toBe('m-1')
+    expect(afterReplay.currentModeId).toBe('plan')
+    const replayMsgs = afterReplay.messagesBySession['sess-replay']
+    expect(replayMsgs).toHaveLength(2)
+    expect(replayMsgs[0].text).toBe('Replayed user msg')
+    expect(replayMsgs[1].thinking).toBe('Replayed thought')
+    expect(replayMsgs[1].text).toBe('Replayed reply')
+    expect(replayMsgs[1].streaming).toBe(false)
+
+    // 2. Inline-messages session/load (e.g. session/resume fallback)
+    expect(await loadAntigravitySession('/ws', 'sess-inline', fullPlat)).toBe(true)
+    const inlineMsgs = getAntigravityState().messagesBySession['sess-inline']
+    expect(inlineMsgs).toHaveLength(2)
+    expect(inlineMsgs[1].thinking).toBe('Inline thought')
+
+    // 3. Live thinkingDelta + configUpdated + model/mode setters
+    applyAntigravityEvent({
+      type: 'thinkingDelta',
+      sessionId: 'sess-inline',
+      turnId: 'turn-live',
+      delta: 'Live reasoning...',
+    })
+    flushAntigravityDeltas()
+    expect(
+      getAntigravityState().messagesBySession['sess-inline'].find((m) => m.turnId === 'turn-live')
+        ?.thinking,
+    ).toBe('Live reasoning...')
+
+    applyAntigravityEvent({
+      type: 'configUpdated',
+      sessionId: 'sess-inline',
+      currentModelId: 'm-2',
+      currentModeId: 'code',
+      availableModels: [{ id: 'm-2', name: 'Model 2', description: null }],
+      availableModes: [{ id: 'code', name: 'Code', description: null }],
+    })
+    expect(getAntigravityState().currentModelId).toBe('m-2')
+    expect(getAntigravityState().currentModeId).toBe('code')
+
+    await setAntigravityModel('/ws', 'm-2', fullPlat)
+    await setAntigravityMode('/ws', 'code', fullPlat)
+    expect(antigravitySetConfig).toHaveBeenCalledWith('/ws', 'sess-inline', { modelId: 'm-2' })
+    expect(antigravitySetConfig).toHaveBeenCalledWith('/ws', 'sess-inline', { modeId: 'code' })
   })
 })

@@ -850,4 +850,189 @@ describe('GitPanel Scheme 1 pure-paper context menus (Issue #330)', () => {
     resetAntigravityStoreForTest()
     resetAgentHandoffForTest()
   })
+
+  it('shows pinned merge conflicts, switches 3 views (Changes / History / Stashes), paginates history, and manages stashes with confirmed drop (Issue #359)', async () => {
+    const nowSec = Math.floor(Date.now() / 1000)
+    const manyCommits = Array.from({ length: 32 }, (_, idx) => ({
+      sha: `c${String(idx + 1).padStart(39, '0')}`,
+      shortSha: `c${String(idx + 1).padStart(6, '0')}`,
+      title: `commit message #${idx + 1}`,
+      body: '',
+      author: 'Pica Dev',
+      timestamp: nowSec - idx * 60,
+      filesChanged: 1,
+    }))
+
+    seedBrowserMockGitRepo('/ws', {
+      branch: 'main',
+      headShort: 'c000001',
+      conflicted: [{ path: 'docs/merge-conflict.md', code: 'C' }],
+      staged: [],
+      unstaged: [{ path: 'notes/wip.md', code: 'M' }],
+      untracked: [],
+      recentCommits: [],
+      logCommits: manyCommits,
+      commitDiffs: {
+        [manyCommits[0].sha]: {
+          sha: manyCommits[0].sha,
+          shortSha: manyCommits[0].shortSha,
+          title: manyCommits[0].title,
+          body: '',
+          author: 'Pica Dev',
+          timestamp: manyCommits[0].timestamp,
+          files: [{ path: 'docs/changelog.md', code: 'M', added: 4, deleted: 1 }],
+          selectedFile: null,
+        },
+      },
+      stashes: [
+        {
+          index: 0,
+          sha: 'a000000000000000000000000000000000000001',
+          shortSha: 'a000000',
+          message: 'On main: initial stash',
+        },
+      ],
+    })
+    await refreshGitStatus('/ws', browserPlatform)
+
+    const openSpy = vi.fn(async () => {})
+    const openKindSpy = vi.fn(async () => {})
+    const refreshTreeSpy = vi.fn(async () => {})
+    const controller = {
+      openFolder: vi.fn(),
+      refreshTree: refreshTreeSpy,
+    } as unknown as WorkspaceController
+    const manager = { open: openSpy, openKind: openKindSpy } as unknown as CardManager
+
+    await act(async () => {
+      root.render(<GitPanel controller={controller} manager={manager} plat={browserPlatform} />)
+      await Promise.resolve()
+    })
+
+    // 1. Pinned Merge Conflicts section appears above working changes
+    const conflictSection = container.querySelector('[data-testid="git-conflicted-section"]')
+    expect(conflictSection).not.toBeNull()
+    const conflictRow = conflictSection!.querySelector<HTMLElement>(
+      '[data-git-row="docs/merge-conflict.md"]',
+    )!
+    expect(conflictRow.getAttribute('data-git-code')).toBe('C')
+
+    // Clicking conflicted row opens the file directly in editor to resolve markers
+    act(() => {
+      conflictRow.click()
+    })
+    expect(openSpy).toHaveBeenCalledWith('/ws/docs/merge-conflict.md')
+
+    // 2. Switch to History tab -> loads page 1 (30 commits) + "Load More" -> loads remaining 2
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-git-tab="history"]')!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(container.querySelectorAll('[data-git-history-sha]').length).toBe(30)
+    const loadMoreBtn = container.querySelector<HTMLButtonElement>(
+      '[data-action="git-history-load-more"]',
+    )!
+    expect(loadMoreBtn).not.toBeNull()
+
+    await act(async () => {
+      loadMoreBtn.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(container.querySelectorAll('[data-git-history-sha]').length).toBe(32)
+    expect(container.querySelector('[data-action="git-history-load-more"]')).toBeNull()
+
+    // Expand first commit -> fetches commit files -> click file opens read-only historical git-diff card
+    const firstCommitBtn = container.querySelector<HTMLButtonElement>(
+      `[data-git-history-sha="${manyCommits[0].sha}"] button`,
+    )!
+    await act(async () => {
+      firstCommitBtn.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    const histFileBtn = container.querySelector<HTMLButtonElement>(
+      '[data-git-history-file="docs/changelog.md"]',
+    )!
+    expect(histFileBtn).not.toBeNull()
+    act(() => {
+      histFileBtn.click()
+    })
+    expect(openKindSpy).toHaveBeenCalledWith('git-diff', {
+      path: null,
+      gitDiffTarget: {
+        workspaceRoot: '/ws',
+        relPath: 'docs/changelog.md',
+        staged: false,
+        commitSha: manyCommits[0].sha,
+        commitTitle: manyCommits[0].title,
+      },
+    })
+
+    // 3. Switch to Stashes tab -> sees initial stash, saves new stash, applies, pops, and drops with confirmation
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-git-tab="stashes"]')!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(container.querySelectorAll('[data-git-stash-index]').length).toBe(1)
+
+    // Save a new stash with custom note
+    const stashInput = container.querySelector<HTMLInputElement>('[data-testid="git-stash-input"]')!
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      setter.call(stashInput, 'before refactor')
+      stashInput.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-action="git-stash-save"]')!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(container.querySelectorAll('[data-git-stash-index]').length).toBe(2)
+
+    // Apply stash@{0} (count remains 2)
+    const applySpy = vi.spyOn(browserPlatform, 'gitStashApply')
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-action="git-stash-apply"]')!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(applySpy).toHaveBeenCalledWith('/ws', 0)
+    expect(container.querySelectorAll('[data-git-stash-index]').length).toBe(2)
+
+    // Pop stash@{0} (count drops to 1)
+    const popSpy = vi.spyOn(browserPlatform, 'gitStashPop')
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-action="git-stash-pop"]')!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(popSpy).toHaveBeenCalledWith('/ws', 0)
+    expect(container.querySelectorAll('[data-git-stash-index]').length).toBe(1)
+
+    // Drop remaining stash@{0} requires danger confirmation
+    const dropSpy = vi.spyOn(browserPlatform, 'gitStashDrop')
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-action="git-stash-drop"]')!.click()
+      await Promise.resolve()
+    })
+    expect(getUi().confirmDialog?.tone).toBe('danger')
+    await act(async () => {
+      resolveConfirmDialog(true)
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(dropSpy).toHaveBeenCalledWith('/ws', 0)
+    expect(container.querySelector('[data-testid="git-stashes-empty"]')).not.toBeNull()
+
+    applySpy.mockRestore()
+    popSpy.mockRestore()
+    dropSpy.mockRestore()
+  })
 })

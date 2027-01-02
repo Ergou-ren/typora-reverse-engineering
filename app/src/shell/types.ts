@@ -95,6 +95,8 @@ export interface CardInput {
     workspaceRoot: string
     relPath: string
     staged: boolean
+    commitSha?: string
+    commitTitle?: string
   }
 }
 

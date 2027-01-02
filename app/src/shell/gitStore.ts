@@ -9,6 +9,7 @@ import { buildGitBadgeMaps } from './gitTreeModel'
 import { activateSidebarPanel, notifyInfo } from './uiStore'
 
 export type GitViewMode = 'tree' | 'list'
+export type GitPanelTab = 'changes' | 'history' | 'stashes'
 
 export interface GitStoreState {
   workspaceRoot: string | null
@@ -17,6 +18,7 @@ export interface GitStoreState {
   busyAction: string | null
   error: string | null
   viewMode: GitViewMode
+  activeTab: GitPanelTab
   fileBadges: Map<string, GitStatusCode>
   dirtyFolders: Set<string>
   totalChanges: number
@@ -46,6 +48,7 @@ let state: GitStoreState = {
   busyAction: null,
   error: null,
   viewMode: loadInitialViewMode(),
+  activeTab: 'changes',
   fileBadges: new Map(),
   dirtyFolders: new Set(),
   totalChanges: 0,
@@ -93,6 +96,12 @@ export function setGitViewMode(mode: GitViewMode): void {
   emit()
 }
 
+export function setGitPanelTab(tab: GitPanelTab): void {
+  if (state.activeTab === tab) return
+  state = { ...state, activeTab: tab }
+  emit()
+}
+
 export function setGitBusyAction(action: string | null): void {
   if (state.busyAction === action) return
   state = { ...state, busyAction: action }
@@ -121,6 +130,7 @@ export function fillGitCommitMessage(message: string): void {
   if (!cleaned) return
   state = {
     ...state,
+    activeTab: 'changes',
     commitDraft: cleaned,
     commitFocusSeq: state.commitFocusSeq + 1,
     commitDraftRequestActive: false,
@@ -244,6 +254,7 @@ export function resetGitStoreForTests(): void {
     busyAction: null,
     error: null,
     viewMode: 'tree',
+    activeTab: 'changes',
     fileBadges: new Map(),
     dirtyFolders: new Set(),
     totalChanges: 0,

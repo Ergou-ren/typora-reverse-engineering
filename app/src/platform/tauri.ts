@@ -43,9 +43,12 @@ import type {
   TableMutateResult,
   TableSaveResult,
   GitBranchInfo,
+  GitCommitDiffResult,
   GitCommitSummary,
   GitFileDiffResult,
   GitIgnoreAppendResult,
+  GitLogResult,
+  GitStashEntry,
   GitStatusResult,
   GitSyncResult,
   GitUndoCommitResult,
@@ -55,6 +58,7 @@ import type {
   AntigravityPermissionDecision,
   AntigravityProbeResult,
   AntigravityPromptResult,
+  AntigravitySessionLoadResult,
   AntigravitySessionSummary,
   CodexProbeResult,
   CodexInstallStarted,
@@ -572,6 +576,23 @@ export const tauriPlatform: Platform = {
     invoke<GitIgnoreAppendResult>('git_ignore_append', { workspaceRoot, pattern }),
   gitUndoLastCommit: (workspaceRoot) =>
     invoke<GitUndoCommitResult>('git_undo_last_commit', { workspaceRoot }),
+  gitLog: (workspaceRoot, skip = 0, limit = 30) =>
+    invoke<GitLogResult>('git_log', { workspaceRoot, skip, limit }),
+  gitCommitDiff: (workspaceRoot, sha, relPath = null) =>
+    invoke<GitCommitDiffResult>('git_commit_diff', { workspaceRoot, sha, relPath }),
+  gitStashList: (workspaceRoot) => invoke<GitStashEntry[]>('git_stash_list', { workspaceRoot }),
+  gitStashSave: (workspaceRoot, message = null, includeUntracked = false) =>
+    invoke<GitStashEntry>('git_stash_save', { workspaceRoot, message, includeUntracked }),
+  gitStashApply: (workspaceRoot, index) =>
+    invoke<void>('git_stash_apply', { workspaceRoot, index }),
+  gitStashPop: (workspaceRoot, index) => invoke<void>('git_stash_pop', { workspaceRoot, index }),
+  gitStashDrop: (workspaceRoot, index) => invoke<void>('git_stash_drop', { workspaceRoot, index }),
+  gitStageHunk: (workspaceRoot, relPath, hunkIndex) =>
+    invoke<void>('git_stage_hunk', { workspaceRoot, relPath, hunkIndex }),
+  gitUnstageHunk: (workspaceRoot, relPath, hunkIndex) =>
+    invoke<void>('git_unstage_hunk', { workspaceRoot, relPath, hunkIndex }),
+  gitDiscardHunk: (workspaceRoot, relPath, hunkIndex) =>
+    invoke<void>('git_discard_hunk', { workspaceRoot, relPath, hunkIndex }),
   antigravityProbe: () => invoke<AntigravityProbeResult>('antigravity_probe'),
   antigravityConnect: (workspaceRoot) =>
     invoke<AntigravityConnectResult>('antigravity_connect', { workspaceRoot }),
@@ -580,6 +601,18 @@ export const tauriPlatform: Platform = {
     invoke<AntigravitySessionSummary>('antigravity_session_new', { workspaceRoot }),
   antigravitySessionList: (workspaceRoot) =>
     invoke<AntigravitySessionSummary[]>('antigravity_session_list', { workspaceRoot }),
+  antigravitySessionLoad: (workspaceRoot, sessionId) =>
+    invoke<AntigravitySessionLoadResult>('antigravity_session_load', {
+      workspaceRoot,
+      sessionId,
+    }),
+  antigravitySetConfig: (workspaceRoot, sessionId, config) =>
+    invoke<void>('antigravity_set_config', {
+      workspaceRoot,
+      sessionId,
+      modelId: config.modelId ?? null,
+      modeId: config.modeId ?? null,
+    }),
   antigravityPromptStart: (workspaceRoot, sessionId, prompt, fileRefs?: AntigravityFileRef[]) =>
     invoke<AntigravityPromptResult>('antigravity_prompt_start', {
       workspaceRoot,

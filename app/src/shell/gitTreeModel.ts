@@ -124,6 +124,7 @@ function normalizeSep(path: string): string {
 }
 
 const CODE_PRIORITY: Record<GitStatusCode, number> = {
+  C: 6,
   D: 5,
   M: 4,
   R: 3,
@@ -152,7 +153,12 @@ export function buildGitBadgeMaps(
 
   const root = normalizeSep(workspaceRoot)
   const uniqueRel = new Set<string>()
-  const all = [...status.staged, ...status.unstaged, ...status.untracked]
+  const all = [
+    ...(status.conflicted ?? []),
+    ...status.staged,
+    ...status.unstaged,
+    ...status.untracked,
+  ]
 
   for (const item of all) {
     const rel = item.path.replace(/\\/g, '/').replace(/^\/+/, '')
