@@ -11,7 +11,7 @@ import { __setSettingsForTest } from '../../settings/store'
 import { resetAgentHandoffForTest } from '../../shell/agentHandoff'
 import { getAntigravityState, resetAntigravityStoreForTest } from '../../shell/antigravityStore'
 import { resetGitStoreForTests } from '../../shell/gitStore'
-import { setUi } from '../../shell/uiStore'
+import { getUi, resolveConfirmDialog, setUi } from '../../shell/uiStore'
 import { GitDiffView } from './GitDiffView'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -289,5 +289,250 @@ describe('GitDiffView (ADR 0023, Issue #318)', () => {
 
     resetAntigravityStoreForTest()
     resetAgentHandoffForTest()
+  })
+
+  it('supports hunk-level stage, unstage, and confirmed discard actions with automatic refresh (Issue #359)', async () => {
+    setUi({ workspaceRoot: '/ws', confirmDialog: null })
+    seedBrowserMockGitRepo('/ws', {
+      branch: 'main',
+      headShort: '395745d',
+      staged: [{ path: 'docs/guide.md', code: 'M' }],
+      unstaged: [{ path: 'docs/guide.md', code: 'M' }],
+      untracked: [],
+      recentCommits: [],
+      diffs: {
+        'working:docs/guide.md': {
+          path: 'docs/guide.md',
+          staged: false,
+          status: 'M',
+          isBinary: false,
+          isTooLarge: false,
+          added: 2,
+          deleted: 2,
+          headShort: '395745d',
+          oldLabel: 'Index',
+          newLabel: 'Working Tree',
+          hunks: [
+            {
+              header: '@@ -1,1 +1,1 @@',
+              oldStart: 1,
+              oldLines: 1,
+              newStart: 1,
+              newLines: 1,
+              lines: [
+                { kind: 'del', oldLine: 1, newLine: null, content: 'old 1' },
+                { kind: 'add', oldLine: null, newLine: 1, content: 'new 1' },
+              ],
+            },
+            {
+              header: '@@ -20,1 +20,1 @@',
+              oldStart: 20,
+              oldLines: 1,
+              newStart: 20,
+              newLines: 1,
+              lines: [
+                { kind: 'del', oldLine: 20, newLine: null, content: 'old 20' },
+                { kind: 'add', oldLine: null, newLine: 20, content: 'new 20' },
+              ],
+            },
+          ],
+        },
+        'staged:docs/guide.md': {
+          path: 'docs/guide.md',
+          staged: true,
+          status: 'M',
+          isBinary: false,
+          isTooLarge: false,
+          added: 1,
+          deleted: 1,
+          headShort: '395745d',
+          oldLabel: 'HEAD',
+          newLabel: 'Staged',
+          hunks: [
+            {
+              header: '@@ -5,1 +5,1 @@',
+              oldStart: 5,
+              oldLines: 1,
+              newStart: 5,
+              newLines: 1,
+              lines: [
+                { kind: 'del', oldLine: 5, newLine: null, content: 'old 5' },
+                { kind: 'add', oldLine: null, newLine: 5, content: 'new 5' },
+              ],
+            },
+          ],
+        },
+      },
+    })
+
+    const stageHunkSpy = vi.spyOn(browserPlatform, 'gitStageHunk')
+    const discardHunkSpy = vi.spyOn(browserPlatform, 'gitDiscardHunk')
+    const unstageHunkSpy = vi.spyOn(browserPlatform, 'gitUnstageHunk')
+
+    await act(async () => {
+      root.render(
+        <GitDiffView
+          platform={browserPlatform}
+          workspaceRoot="/ws"
+          relPath="docs/guide.md"
+          staged={false}
+        />,
+      )
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    // Working diff shows 2 hunks, each with Stage Hunk & Discard Hunk buttons
+    const stageBtns = container.querySelectorAll<HTMLButtonElement>(
+      '[data-action="git-hunk-stage"]',
+    )
+    const discardBtns = container.querySelectorAll<HTMLButtonElement>(
+      '[data-action="git-hunk-discard"]',
+    )
+    expect(stageBtns.length).toBe(2)
+    expect(discardBtns.length).toBe(2)
+
+    // Stage hunk 0 -> removes hunk 0 and leaves 1 hunk
+    await act(async () => {
+      stageBtns[0].click()
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(stageHunkSpy).toHaveBeenCalledWith('/ws', 'docs/guide.md', 0)
+    expect(container.querySelectorAll('[data-action="git-hunk-stage"]').length).toBe(1)
+
+    // Discard remaining hunk 0 -> opens danger confirm dialog; cancelling does not call discard
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-action="git-hunk-discard"]')!.click()
+      await Promise.resolve()
+    })
+    expect(getUi().confirmDialog?.tone).toBe('danger')
+    await act(async () => {
+      resolveConfirmDialog(false)
+      await Promise.resolve()
+    })
+    expect(discardHunkSpy).not.toHaveBeenCalled()
+
+    // Confirming discard removes the last hunk and transitions cleanly to empty state
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-action="git-hunk-discard"]')!.click()
+      await Promise.resolve()
+    })
+    await act(async () => {
+      resolveConfirmDialog(true)
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(discardHunkSpy).toHaveBeenCalledWith('/ws', 'docs/guide.md', 0)
+    expect(container.querySelector('[data-testid="git-diff-empty"]')).not.toBeNull()
+
+    // Staged diff shows Unstage Hunk button and calls gitUnstageHunk
+    await act(async () => {
+      root.render(
+        <GitDiffView
+          platform={browserPlatform}
+          workspaceRoot="/ws"
+          relPath="docs/guide.md"
+          staged={true}
+        />,
+      )
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    const unstageBtn = container.querySelector<HTMLButtonElement>(
+      '[data-action="git-hunk-unstage"]',
+    )!
+    expect(unstageBtn).not.toBeNull()
+    expect(container.querySelector('[data-action="git-hunk-discard"]')).toBeNull()
+
+    await act(async () => {
+      unstageBtn.click()
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(unstageHunkSpy).toHaveBeenCalledWith('/ws', 'docs/guide.md', 0)
+
+    stageHunkSpy.mockRestore()
+    discardHunkSpy.mockRestore()
+    unstageHunkSpy.mockRestore()
+  })
+
+  it('renders historical commit diff in read-only mode without stage/hunk write actions (Issue #359)', async () => {
+    seedBrowserMockGitRepo('/ws', {
+      branch: 'main',
+      headShort: 'abcdef1',
+      staged: [],
+      unstaged: [],
+      untracked: [],
+      recentCommits: [],
+      commitDiffs: {
+        abcdef1234567890: {
+          sha: 'abcdef1234567890',
+          shortSha: 'abcdef1',
+          title: 'feat: historical change',
+          body: '',
+          author: 'Alice',
+          timestamp: 1_700_000_000,
+          files: [{ path: 'docs/history.md', code: 'M', added: 1, deleted: 1 }],
+          selectedFile: {
+            path: 'docs/history.md',
+            staged: false,
+            status: 'M',
+            isBinary: false,
+            isTooLarge: false,
+            added: 1,
+            deleted: 1,
+            headShort: 'abcdef1',
+            oldLabel: '1111111',
+            newLabel: 'abcdef1',
+            hunks: [
+              {
+                header: '@@ -1,1 +1,1 @@',
+                oldStart: 1,
+                oldLines: 1,
+                newStart: 1,
+                newLines: 1,
+                lines: [
+                  { kind: 'del', oldLine: 1, newLine: null, content: 'before' },
+                  { kind: 'add', oldLine: null, newLine: 1, content: 'after' },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    })
+
+    await act(async () => {
+      root.render(
+        <GitDiffView
+          platform={browserPlatform}
+          workspaceRoot="/ws"
+          relPath="docs/history.md"
+          staged={false}
+          commitSha="abcdef1234567890"
+          commitTitle="feat: historical change"
+        />,
+      )
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(
+      container.querySelector('[data-testid="git-diff-view"]')?.getAttribute('data-diff-history'),
+    ).toBe('true')
+    expect(container.querySelector('[data-testid="git-diff-commit-sha"]')?.textContent).toBe(
+      'abcdef1',
+    )
+    expect(container.textContent).toContain('feat: historical change')
+    // All write actions hidden in historical read-only mode
+    expect(container.querySelector('[data-action="git-diff-toggle-stage"]')).toBeNull()
+    expect(container.querySelector('[data-action="git-diff-review-agent"]')).toBeNull()
+    expect(container.querySelector('[data-action="git-hunk-stage"]')).toBeNull()
+    expect(container.querySelector('[data-action="git-hunk-unstage"]')).toBeNull()
+    expect(container.querySelector('[data-action="git-hunk-discard"]')).toBeNull()
   })
 })

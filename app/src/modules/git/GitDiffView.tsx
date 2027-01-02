@@ -1,6 +1,7 @@
 // Main Stage Git Diff View — Scheme 3 v2 default Split Diff + Unified toggle
-// with word-level inline highlights, quick stage/unstage, and open-file action
-// (ADR 0023, Issue #318). Lazily bundled with `modules/git/`.
+// with word-level inline highlights, hunk-level stage/unstage/discard, historical
+// commit read-only diff, and open-file action (ADR 0023, Issues #318, #359).
+// Lazily bundled with `modules/git/`.
 import './styles.css'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { t } from '../../i18n'
@@ -8,6 +9,7 @@ import type { GitFileDiffResult, Platform } from '../../platform/types'
 import { requestAgentReviewFileDiff } from '../../shell/gitAgentHandoff'
 import { getGitState, refreshGitStatus, subscribeGit } from '../../shell/gitStore'
 import { splitGitRelPath } from '../../shell/gitTreeModel'
+import { openConfirmDialog } from '../../shell/uiStore'
 import { Icon, Sparkles } from '../../ui/Icon'
 import { buildSplitDiffRows, type DiffWordSegment } from './diffModel'
 
@@ -16,6 +18,8 @@ export interface GitDiffViewProps {
   workspaceRoot: string
   relPath: string
   staged: boolean
+  commitSha?: string
+  commitTitle?: string
   onStagedChange?: (nextStaged: boolean) => void
   onOpenOriginal?: (absPath: string) => void
   onNotify?: (level: 'info' | 'success' | 'warning' | 'error', msg: string) => void
@@ -44,36 +48,60 @@ export function GitDiffView({
   workspaceRoot,
   relPath,
   staged,
+  commitSha,
+  commitTitle,
   onStagedChange,
   onOpenOriginal,
   onNotify,
 }: GitDiffViewProps) {
   const gitState = useSyncExternalStore(subscribeGit, getGitState)
+  const isHistory = Boolean(commitSha)
   const [mode, setMode] = useState<'split' | 'unified'>('split')
   const [diff, setDiff] = useState<GitFileDiffResult | null>(null)
+  const [historyMeta, setHistoryMeta] = useState<{ shortSha: string; title: string } | null>(
+    commitSha ? { shortSha: commitSha.slice(0, 7), title: commitTitle ?? '' } : null,
+  )
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [reloadTick, setReloadTick] = useState(0)
 
   useEffect(() => {
     let cancelled = false
-    void platform
-      .gitFileDiff(workspaceRoot, relPath, staged)
-      .then((res) => {
-        if (cancelled) return
-        setDiff(res)
-        setError(null)
-        setLoading(false)
-      })
-      .catch((err) => {
-        if (cancelled) return
-        setError(err instanceof Error ? err.message : String(err))
-        setLoading(false)
-      })
+    if (commitSha) {
+      void platform
+        .gitCommitDiff(workspaceRoot, commitSha, relPath)
+        .then((res) => {
+          if (cancelled) return
+          setHistoryMeta({ shortSha: res.shortSha, title: res.title })
+          setDiff(res.selectedFile)
+          setError(null)
+          setLoading(false)
+        })
+        .catch((err) => {
+          if (cancelled) return
+          setError(err instanceof Error ? err.message : String(err))
+          setLoading(false)
+        })
+    } else {
+      void platform
+        .gitFileDiff(workspaceRoot, relPath, staged)
+        .then((res) => {
+          if (cancelled) return
+          setDiff(res)
+          setError(null)
+          setLoading(false)
+        })
+        .catch((err) => {
+          if (cancelled) return
+          setError(err instanceof Error ? err.message : String(err))
+          setLoading(false)
+        })
+    }
     return () => {
       cancelled = true
     }
-  }, [platform, workspaceRoot, relPath, staged, gitState.revision])
+  }, [platform, workspaceRoot, relPath, staged, commitSha, gitState.revision, reloadTick])
 
   const { name } = splitGitRelPath(relPath)
   const absPath = `${workspaceRoot.replace(/\/+$/, '')}/${relPath.replace(/^\/+/, '')}`
@@ -84,7 +112,7 @@ export function GitDiffView({
   )
 
   const handleToggleStage = async () => {
-    if (busy) return
+    if (busy || isHistory) return
     setBusy(true)
     try {
       if (staged) {
@@ -102,8 +130,44 @@ export function GitDiffView({
     }
   }
 
+  const handleHunkAction = async (kind: 'stage' | 'unstage' | 'discard', hunkIndex: number) => {
+    if (busy || isHistory) return
+    if (kind === 'discard') {
+      const confirmed = await openConfirmDialog({
+        title: t('git.diff.hunkDiscardConfirmTitle'),
+        message: t('git.diff.hunkDiscardConfirmMessage', {
+          path: relPath,
+          index: hunkIndex + 1,
+        }),
+        confirmLabel: t('git.diff.hunkDiscardConfirmAction'),
+        cancelLabel: t('dialog.cancel'),
+        tone: 'danger',
+      })
+      if (!confirmed) return
+    }
+    setBusy(true)
+    try {
+      if (kind === 'stage') {
+        await platform.gitStageHunk(workspaceRoot, relPath, hunkIndex)
+        onNotify?.('info', t('git.toast.hunkStaged'))
+      } else if (kind === 'unstage') {
+        await platform.gitUnstageHunk(workspaceRoot, relPath, hunkIndex)
+        onNotify?.('info', t('git.toast.hunkUnstaged'))
+      } else {
+        await platform.gitDiscardHunk(workspaceRoot, relPath, hunkIndex)
+        onNotify?.('info', t('git.toast.hunkDiscarded'))
+      }
+      await refreshGitStatus(workspaceRoot, platform)
+      setReloadTick((n) => n + 1)
+    } catch (err) {
+      onNotify?.('error', err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const handleReviewWithAgent = async () => {
-    if (busy) return
+    if (busy || isHistory) return
     setBusy(true)
     try {
       await requestAgentReviewFileDiff({
@@ -120,14 +184,83 @@ export function GitDiffView({
     }
   }
 
+  const renderHunkActions = (hunkIndex: number) => {
+    if (isHistory) return null
+    return (
+      <span className="wb-gitdiff-hunk-actions">
+        {staged ? (
+          <button
+            type="button"
+            className="wb-gitdiff-hunk-btn is-soft"
+            data-action="git-hunk-unstage"
+            data-hunk-index={hunkIndex}
+            disabled={busy}
+            onClick={() => void handleHunkAction('unstage', hunkIndex)}
+          >
+            {t('git.diff.hunkUnstage')}
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="wb-gitdiff-hunk-btn is-soft"
+              data-action="git-hunk-stage"
+              data-hunk-index={hunkIndex}
+              disabled={busy}
+              onClick={() => void handleHunkAction('stage', hunkIndex)}
+            >
+              {t('git.diff.hunkStage')}
+            </button>
+            <button
+              type="button"
+              className="wb-gitdiff-hunk-btn is-danger"
+              data-action="git-hunk-discard"
+              data-hunk-index={hunkIndex}
+              disabled={busy}
+              onClick={() => void handleHunkAction('discard', hunkIndex)}
+            >
+              {t('git.diff.hunkDiscard')}
+            </button>
+          </>
+        )}
+      </span>
+    )
+  }
+
+  const leftColLabel = isHistory
+    ? (diff?.oldLabel ?? 'Parent')
+    : staged
+      ? t('git.diff.headBefore')
+      : t('git.diff.indexBefore')
+  const rightColLabel = isHistory
+    ? (diff?.newLabel ?? historyMeta?.shortSha ?? '')
+    : staged
+      ? t('git.diff.stagedVersion')
+      : t('git.diff.workingVersion')
+
   return (
-    <div className="wb-gitdiff-root" data-testid="git-diff-view" data-diff-mode={mode}>
+    <div
+      className="wb-gitdiff-root"
+      data-testid="git-diff-view"
+      data-diff-mode={mode}
+      data-diff-history={isHistory ? 'true' : 'false'}
+    >
       <div className="wb-gitdiff-header">
         <div className="wb-gitdiff-fileinfo">
+          {isHistory && historyMeta && (
+            <span className="wb-gitdiff-commit-pill" data-testid="git-diff-commit-sha">
+              {historyMeta.shortSha}
+            </span>
+          )}
           <span className="wb-gitdiff-filename">{name}</span>
           <span className="wb-gitdiff-relpath" title={relPath}>
             {relPath}
           </span>
+          {isHistory && historyMeta?.title && (
+            <span className="wb-gitdiff-commit-title" title={historyMeta.title}>
+              {historyMeta.title}
+            </span>
+          )}
           {diff && !diff.isBinary && !diff.isTooLarge && (
             <span className="wb-gitdiff-stats" data-testid="git-diff-stats">
               <span className="wb-gitdiff-stat-add">+{diff.added}</span>
@@ -160,27 +293,31 @@ export function GitDiffView({
             </button>
           </div>
 
-          <button
-            type="button"
-            className="wb-gitdiff-btn is-soft"
-            data-action="git-diff-review-agent"
-            disabled={busy || loading || Boolean(error)}
-            title={t('git.diff.reviewWithAgentTooltip')}
-            onClick={() => void handleReviewWithAgent()}
-          >
-            <Icon icon={Sparkles} size={12} />
-            <span>{t('git.diff.reviewWithAgent')}</span>
-          </button>
+          {!isHistory && (
+            <>
+              <button
+                type="button"
+                className="wb-gitdiff-btn is-soft"
+                data-action="git-diff-review-agent"
+                disabled={busy || loading || Boolean(error)}
+                title={t('git.diff.reviewWithAgentTooltip')}
+                onClick={() => void handleReviewWithAgent()}
+              >
+                <Icon icon={Sparkles} size={12} />
+                <span>{t('git.diff.reviewWithAgent')}</span>
+              </button>
 
-          <button
-            type="button"
-            className="wb-gitdiff-btn is-soft"
-            data-action="git-diff-toggle-stage"
-            disabled={busy}
-            onClick={() => void handleToggleStage()}
-          >
-            {staged ? t('git.action.unstage') : t('git.action.stage')}
-          </button>
+              <button
+                type="button"
+                className="wb-gitdiff-btn is-soft"
+                data-action="git-diff-toggle-stage"
+                disabled={busy}
+                onClick={() => void handleToggleStage()}
+              >
+                {staged ? t('git.action.unstage') : t('git.action.stage')}
+              </button>
+            </>
+          )}
 
           {onOpenOriginal && diff?.status !== 'D' && (
             <button
@@ -199,24 +336,33 @@ export function GitDiffView({
         {mode === 'split' ? (
           <>
             <div className="wb-gitdiff-subhead-col">
-              <span>{staged ? t('git.diff.headBefore') : t('git.diff.indexBefore')}</span>
-              {diff?.headShort && <span className="wb-gitdiff-sha">{diff.headShort}</span>}
+              <span>{leftColLabel}</span>
+              {!isHistory && diff?.headShort && (
+                <span className="wb-gitdiff-sha">{diff.headShort}</span>
+              )}
             </div>
             <div className="wb-gitdiff-subhead-col">
-              <span>{staged ? t('git.diff.stagedVersion') : t('git.diff.workingVersion')}</span>
+              <span>{rightColLabel}</span>
               <span className="wb-gitdiff-stagepill">
-                {staged ? t('git.diff.badgeStaged') : t('git.diff.badgeUnstaged')}
+                {isHistory
+                  ? t('git.diff.historyBadge')
+                  : staged
+                    ? t('git.diff.badgeStaged')
+                    : t('git.diff.badgeUnstaged')}
               </span>
             </div>
           </>
         ) : (
           <div className="wb-gitdiff-subhead-col">
             <span>
-              {staged ? t('git.diff.headBefore') : t('git.diff.indexBefore')} →{' '}
-              {staged ? t('git.diff.stagedVersion') : t('git.diff.workingVersion')}
+              {leftColLabel} → {rightColLabel}
             </span>
             <span className="wb-gitdiff-stagepill">
-              {staged ? t('git.diff.badgeStaged') : t('git.diff.badgeUnstaged')}
+              {isHistory
+                ? t('git.diff.historyBadge')
+                : staged
+                  ? t('git.diff.badgeStaged')
+                  : t('git.diff.badgeUnstaged')}
             </span>
           </div>
         )}
@@ -249,8 +395,13 @@ export function GitDiffView({
           {splitHunks.map(({ hunk, rows }, hi) => (
             <div key={hi} className="wb-gitdiff-hunk">
               <div className="wb-gitdiff-hunk-bar">
-                <div className="wb-gitdiff-hunk-cell">{hunk.header}</div>
-                <div className="wb-gitdiff-hunk-cell">{hunk.header}</div>
+                <div className="wb-gitdiff-hunk-cell">
+                  <span className="wb-gitdiff-hunk-header-text">{hunk.header}</span>
+                </div>
+                <div className="wb-gitdiff-hunk-cell is-with-actions">
+                  <span className="wb-gitdiff-hunk-header-text">{hunk.header}</span>
+                  {renderHunkActions(hi)}
+                </div>
               </div>
               {rows.map((row, ri) => (
                 <div key={ri} className="wb-gitdiff-split-row">
@@ -286,7 +437,10 @@ export function GitDiffView({
           {diff.hunks.map((hunk, hi) => (
             <div key={hi} className="wb-gitdiff-hunk">
               <div className="wb-gitdiff-hunk-bar is-unified">
-                <div className="wb-gitdiff-hunk-cell">{hunk.header}</div>
+                <div className="wb-gitdiff-hunk-cell is-with-actions">
+                  <span className="wb-gitdiff-hunk-header-text">{hunk.header}</span>
+                  {renderHunkActions(hi)}
+                </div>
               </div>
               {hunk.lines.map((line, li) => (
                 <div key={li} className={`wb-gitdiff-unified-row is-${line.kind}`}>

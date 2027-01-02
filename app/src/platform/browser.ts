@@ -18,9 +18,12 @@ import type {
   EpubBookMeta,
   EpubChapterContent,
   GitBranchInfo,
+  GitCommitDiffResult,
   GitCommitSummary,
   GitFileDiffResult,
   GitFileStatus,
+  GitLogEntry,
+  GitStashEntry,
   GitStatusResult,
   MdBacklinkItem,
   MdDateTaskCount,
@@ -224,7 +227,11 @@ export interface BrowserMockGitRepo {
   staged: GitFileStatus[]
   unstaged: GitFileStatus[]
   untracked: GitFileStatus[]
+  conflicted?: GitFileStatus[]
   recentCommits: GitCommitSummary[]
+  logCommits?: GitLogEntry[]
+  commitDiffs?: Record<string, GitCommitDiffResult>
+  stashes?: GitStashEntry[]
   branches?: GitBranchInfo[]
   diffs?: Record<string, GitFileDiffResult>
   gitignore?: string[]
@@ -232,6 +239,7 @@ export interface BrowserMockGitRepo {
 
 const browserMockGitRepos = new Map<string, BrowserMockGitRepo>()
 let browserGitCommitSeq = 1
+let browserGitStashSeq = 1
 
 /** Test helper: seeds an in-memory Git repo for `browserPlatform` (ADR 0023). */
 export function seedBrowserMockGitRepo(
@@ -250,7 +258,11 @@ export function seedBrowserMockGitRepo(
     staged: repo.staged ? repo.staged.map((f) => ({ ...f })) : [],
     unstaged: repo.unstaged ? repo.unstaged.map((f) => ({ ...f })) : [],
     untracked: repo.untracked ? repo.untracked.map((f) => ({ ...f })) : [],
+    conflicted: repo.conflicted ? repo.conflicted.map((f) => ({ ...f })) : [],
     recentCommits: repo.recentCommits ? repo.recentCommits.map((c) => ({ ...c })) : [],
+    logCommits: repo.logCommits ? repo.logCommits.map((c) => ({ ...c })) : undefined,
+    commitDiffs: repo.commitDiffs ? { ...repo.commitDiffs } : {},
+    stashes: repo.stashes ? repo.stashes.map((s) => ({ ...s })) : [],
     branches: repo.branches
       ? repo.branches.map((b) => ({ ...b }))
       : branch
@@ -264,6 +276,7 @@ export function seedBrowserMockGitRepo(
 export function clearBrowserMockGitRepos(): void {
   browserMockGitRepos.clear()
   browserGitCommitSeq = 1
+  browserGitStashSeq = 1
 }
 
 function browserGitRepoKey(root: string): string {
@@ -283,6 +296,7 @@ function toBrowserGitStatus(repo: BrowserMockGitRepo | undefined): GitStatusResu
       staged: [],
       unstaged: [],
       untracked: [],
+      conflicted: [],
       recentCommits: [],
     }
   }
@@ -297,6 +311,7 @@ function toBrowserGitStatus(repo: BrowserMockGitRepo | undefined): GitStatusResu
     staged: repo.staged.map((f) => ({ ...f })),
     unstaged: repo.unstaged.map((f) => ({ ...f })),
     untracked: repo.untracked.map((f) => ({ ...f })),
+    conflicted: (repo.conflicted ?? []).map((f) => ({ ...f })),
     recentCommits: repo.recentCommits.map((c) => ({ ...c })),
   }
 }
@@ -1723,6 +1738,158 @@ export const browserPlatform: Platform = {
       undoneShortSha: undone.shortSha,
       undoneMessage: undone.message,
       headShort: nextHead.shortSha,
+    }
+  },
+  gitLog: async (workspaceRoot, skip = 0, limit = 30) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    const all: GitLogEntry[] = repo.logCommits
+      ? repo.logCommits.map((c) => ({ ...c }))
+      : repo.recentCommits.map((c) => ({
+          sha: c.sha,
+          shortSha: c.shortSha,
+          title: c.message,
+          body: '',
+          author: c.author,
+          timestamp: c.timestamp,
+          filesChanged: 1,
+        }))
+    const page = all.slice(skip, skip + limit)
+    return {
+      commits: page,
+      hasMore: skip + limit < all.length,
+    }
+  },
+  gitCommitDiff: async (workspaceRoot, sha, relPath = null) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    const seeded = repo.commitDiffs?.[sha] ?? repo.commitDiffs?.[sha.slice(0, 7)]
+    if (seeded) {
+      const targetPath = relPath ?? seeded.files[0]?.path ?? null
+      const diffKey = targetPath ? `commit:${seeded.sha}:${targetPath}` : ''
+      const fileDiff =
+        (diffKey && repo.diffs?.[diffKey]) ||
+        (seeded.selectedFile && (!targetPath || seeded.selectedFile.path === targetPath)
+          ? seeded.selectedFile
+          : null)
+      return {
+        ...seeded,
+        files: seeded.files.map((f) => ({ ...f })),
+        selectedFile: fileDiff
+          ? { ...fileDiff, hunks: fileDiff.hunks.map((h) => ({ ...h, lines: [...h.lines] })) }
+          : null,
+      }
+    }
+    const shortSha = sha.slice(0, 7)
+    return {
+      sha,
+      shortSha,
+      title: 'Commit',
+      body: '',
+      author: 'Pica',
+      timestamp: Math.floor(Date.now() / 1000),
+      files: [],
+      selectedFile: null,
+    }
+  },
+  gitStashList: async (workspaceRoot) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    return (repo.stashes ?? []).map((s, idx) => ({ ...s, index: idx }))
+  },
+  gitStashSave: async (workspaceRoot, message = null, includeUntracked = false) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    const hasTracked = repo.staged.length > 0 || repo.unstaged.length > 0
+    const hasUntracked = includeUntracked && repo.untracked.length > 0
+    if (!hasTracked && !hasUntracked) {
+      throw new Error('nothing to stash: working tree has no local changes')
+    }
+    const seq = browserGitStashSeq++
+    const sha = `st${String(seq).padStart(38, '0')}`
+    const entry: GitStashEntry = {
+      index: 0,
+      sha,
+      shortSha: sha.slice(0, 7),
+      message: `On ${repo.branch ?? 'main'}: ${message?.trim() || 'WIP'}`,
+    }
+    repo.staged = []
+    repo.unstaged = []
+    if (includeUntracked) repo.untracked = []
+    repo.stashes = [entry, ...(repo.stashes ?? [])].map((s, idx) => ({ ...s, index: idx }))
+    return { ...entry }
+  },
+  gitStashApply: async (workspaceRoot, index) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    const list = repo.stashes ?? []
+    if (index < 0 || index >= list.length) {
+      throw new Error(`stash index ${index} out of range (total: ${list.length})`)
+    }
+  },
+  gitStashPop: async (workspaceRoot, index) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    const list = repo.stashes ?? []
+    if (index < 0 || index >= list.length) {
+      throw new Error(`stash index ${index} out of range (total: ${list.length})`)
+    }
+    list.splice(index, 1)
+    repo.stashes = list.map((s, idx) => ({ ...s, index: idx }))
+  },
+  gitStashDrop: async (workspaceRoot, index) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    const list = repo.stashes ?? []
+    if (index < 0 || index >= list.length) {
+      throw new Error(`stash index ${index} out of range (total: ${list.length})`)
+    }
+    list.splice(index, 1)
+    repo.stashes = list.map((s, idx) => ({ ...s, index: idx }))
+  },
+  gitStageHunk: async (workspaceRoot, relPath, hunkIndex) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    const key = `working:${relPath}`
+    const diff = repo.diffs?.[key] ?? repo.diffs?.[relPath]
+    if (diff) {
+      if (hunkIndex < 0 || hunkIndex >= diff.hunks.length) {
+        throw new Error(`hunk index ${hunkIndex} out of range (total: ${diff.hunks.length})`)
+      }
+      diff.hunks.splice(hunkIndex, 1)
+      if (diff.hunks.length === 0) {
+        repo.unstaged = repo.unstaged.filter((f) => f.path !== relPath)
+      }
+    }
+  },
+  gitUnstageHunk: async (workspaceRoot, relPath, hunkIndex) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    const key = `staged:${relPath}`
+    const diff = repo.diffs?.[key] ?? repo.diffs?.[relPath]
+    if (diff) {
+      if (hunkIndex < 0 || hunkIndex >= diff.hunks.length) {
+        throw new Error(`hunk index ${hunkIndex} out of range (total: ${diff.hunks.length})`)
+      }
+      diff.hunks.splice(hunkIndex, 1)
+      if (diff.hunks.length === 0) {
+        repo.staged = repo.staged.filter((f) => f.path !== relPath)
+      }
+    }
+  },
+  gitDiscardHunk: async (workspaceRoot, relPath, hunkIndex) => {
+    const repo = browserMockGitRepos.get(browserGitRepoKey(workspaceRoot))
+    if (!repo) throw new Error('not a git repository')
+    const key = `working:${relPath}`
+    const diff = repo.diffs?.[key] ?? repo.diffs?.[relPath]
+    if (diff) {
+      if (hunkIndex < 0 || hunkIndex >= diff.hunks.length) {
+        throw new Error(`hunk index ${hunkIndex} out of range (total: ${diff.hunks.length})`)
+      }
+      diff.hunks.splice(hunkIndex, 1)
+      if (diff.hunks.length === 0) {
+        repo.unstaged = repo.unstaged.filter((f) => f.path !== relPath)
+      }
     }
   },
   antigravityProbe: async () => ({

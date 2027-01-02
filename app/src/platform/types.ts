@@ -358,6 +358,34 @@ export interface Platform {
   gitIgnoreAppend(workspaceRoot: string, pattern: string): Promise<GitIgnoreAppendResult>
   /** Soft-resets HEAD to HEAD~1, preserving committed changes in the staging area (Issue #330). */
   gitUndoLastCommit(workspaceRoot: string): Promise<GitUndoCommitResult>
+  /** Returns paginated commit log entries from HEAD (ADR 0023 Phase 2, Issue #359). */
+  gitLog(workspaceRoot: string, skip?: number, limit?: number): Promise<GitLogResult>
+  /** Returns changed files and optional side-by-side diff for a historical commit (Issue #359). */
+  gitCommitDiff(
+    workspaceRoot: string,
+    sha: string,
+    relPath?: string | null,
+  ): Promise<GitCommitDiffResult>
+  /** Lists all stash entries in a granted Git repository (Issue #359). */
+  gitStashList(workspaceRoot: string): Promise<GitStashEntry[]>
+  /** Saves current working-tree changes into a new stash entry (Issue #359). */
+  gitStashSave(
+    workspaceRoot: string,
+    message?: string | null,
+    includeUntracked?: boolean,
+  ): Promise<GitStashEntry>
+  /** Applies a stash entry to the working tree without dropping it (Issue #359). */
+  gitStashApply(workspaceRoot: string, index: number): Promise<void>
+  /** Applies and drops a stash entry atomically on success (Issue #359). */
+  gitStashPop(workspaceRoot: string, index: number): Promise<void>
+  /** Permanently drops a stash entry by index (Issue #359). */
+  gitStashDrop(workspaceRoot: string, index: number): Promise<void>
+  /** Stages a single diff hunk from working tree into the Git index (Issue #359). */
+  gitStageHunk(workspaceRoot: string, relPath: string, hunkIndex: number): Promise<void>
+  /** Unstages a single diff hunk from the Git index back toward HEAD (Issue #359). */
+  gitUnstageHunk(workspaceRoot: string, relPath: string, hunkIndex: number): Promise<void>
+  /** Discards a single diff hunk from the working tree back to the index (Issue #359). */
+  gitDiscardHunk(workspaceRoot: string, relPath: string, hunkIndex: number): Promise<void>
   /** Probes local installation & login state of Antigravity CLI (`agy`) without shell invocation (ADR 0025). */
   antigravityProbe(): Promise<AntigravityProbeResult>
   /** Spawns `agy acp --stdio --sandbox` in a granted workspace and opens/creates an ACP session (ADR 0025). */
@@ -927,7 +955,7 @@ export interface TableSaveResult {
   dirty: boolean
 }
 
-export type GitStatusCode = 'M' | 'A' | 'D' | 'R' | 'U'
+export type GitStatusCode = 'M' | 'A' | 'D' | 'R' | 'U' | 'C'
 
 export interface GitFileStatus {
   path: string
@@ -954,6 +982,7 @@ export interface GitStatusResult {
   staged: GitFileStatus[]
   unstaged: GitFileStatus[]
   untracked: GitFileStatus[]
+  conflicted?: GitFileStatus[]
   recentCommits: GitCommitSummary[]
 }
 
@@ -1000,6 +1029,47 @@ export interface GitSyncResult {
   summary: string
   updated: boolean
   headShort: string | null
+}
+
+export interface GitLogEntry {
+  sha: string
+  shortSha: string
+  title: string
+  body: string
+  author: string
+  timestamp: number
+  filesChanged: number
+}
+
+export interface GitLogResult {
+  commits: GitLogEntry[]
+  hasMore: boolean
+}
+
+export interface GitCommitFileEntry {
+  path: string
+  code: GitStatusCode
+  oldPath?: string | null
+  added: number
+  deleted: number
+}
+
+export interface GitCommitDiffResult {
+  sha: string
+  shortSha: string
+  title: string
+  body: string
+  author: string
+  timestamp: number
+  files: GitCommitFileEntry[]
+  selectedFile: GitFileDiffResult | null
+}
+
+export interface GitStashEntry {
+  index: number
+  sha: string
+  shortSha: string
+  message: string
 }
 
 export type CodexApprovalDecision = 'allow_once' | 'allow_session' | 'decline'
