@@ -63,6 +63,23 @@ pub struct AntigravityModelInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct AntigravityModeInfo {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AntigravityHistoryMessage {
+    pub role: String,
+    pub text: String,
+    #[serde(default)]
+    pub thinking: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct AntigravitySessionSummary {
     pub session_id: String,
     pub title: String,
@@ -72,6 +89,23 @@ pub struct AntigravitySessionSummary {
     pub available_models: Vec<AntigravityModelInfo>,
     #[serde(default)]
     pub current_model_id: Option<String>,
+    #[serde(default)]
+    pub available_modes: Vec<AntigravityModeInfo>,
+    #[serde(default)]
+    pub current_mode_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AntigravitySessionLoadResult {
+    pub session_id: String,
+    pub title: String,
+    pub cwd: String,
+    pub available_models: Vec<AntigravityModelInfo>,
+    pub current_model_id: Option<String>,
+    pub available_modes: Vec<AntigravityModeInfo>,
+    pub current_mode_id: Option<String>,
+    pub messages: Vec<AntigravityHistoryMessage>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -87,6 +121,8 @@ pub struct AntigravityConnectResult {
     pub sessions: Vec<AntigravitySessionSummary>,
     pub available_models: Vec<AntigravityModelInfo>,
     pub current_model_id: Option<String>,
+    pub available_modes: Vec<AntigravityModeInfo>,
+    pub current_mode_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -138,6 +174,22 @@ pub enum AntigravityEvent {
         session_id: String,
         turn_id: String,
         delta: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    ThinkingDelta {
+        session_id: String,
+        turn_id: String,
+        delta: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    UserMessageReplay { session_id: String, text: String },
+    #[serde(rename_all = "camelCase")]
+    ConfigUpdated {
+        session_id: String,
+        current_model_id: Option<String>,
+        current_mode_id: Option<String>,
+        available_models: Option<Vec<AntigravityModelInfo>>,
+        available_modes: Option<Vec<AntigravityModeInfo>>,
     },
     #[serde(rename_all = "camelCase")]
     ToolCall {
@@ -319,6 +371,21 @@ impl AntigravityManager {
             message: None,
         });
 
+        let available_models = if !created_session.available_models.is_empty() {
+            created_session.available_models
+        } else {
+            init_res.available_models
+        };
+        let current_model_id = created_session
+            .current_model_id
+            .or(init_res.current_model_id);
+        let available_modes = if !created_session.available_modes.is_empty() {
+            created_session.available_modes
+        } else {
+            init_res.available_modes
+        };
+        let current_mode_id = created_session.current_mode_id.or(init_res.current_mode_id);
+
         Ok(AntigravityConnectResult {
             connected: true,
             workspace_root: workspace_root.to_string_lossy().to_string(),
@@ -328,8 +395,10 @@ impl AntigravityManager {
             sandbox_enabled: true,
             session_id: created_session.session_id,
             sessions,
-            available_models: created_session.available_models,
-            current_model_id: created_session.current_model_id,
+            available_models,
+            current_model_id,
+            available_modes,
+            current_mode_id,
         })
     }
 }
@@ -338,6 +407,10 @@ struct InitResult {
     protocol_version: u32,
     agent_name: String,
     agent_version: Option<String>,
+    available_models: Vec<AntigravityModelInfo>,
+    current_model_id: Option<String>,
+    available_modes: Vec<AntigravityModeInfo>,
+    current_mode_id: Option<String>,
 }
 
 struct AntigravitySession {
@@ -589,10 +662,17 @@ impl AntigravitySession {
             .and_then(Value::as_str)
             .map(ToString::to_string);
 
+        let (available_models, current_model_id) = parse_session_models(&res);
+        let (available_modes, current_mode_id) = parse_session_modes(&res);
+
         Ok(InitResult {
             protocol_version,
             agent_name,
             agent_version,
+            available_models,
+            current_model_id,
+            available_modes,
+            current_mode_id,
         })
     }
 
@@ -623,6 +703,7 @@ impl AntigravitySession {
             .unwrap_or_else(|| default_session_title(&session_id));
 
         let (available_models, current_model_id) = parse_session_models(&res);
+        let (available_modes, current_mode_id) = parse_session_modes(&res);
 
         let summary = AntigravitySessionSummary {
             session_id: session_id.clone(),
@@ -631,9 +712,139 @@ impl AntigravitySession {
             updated_at: None,
             available_models,
             current_model_id,
+            available_modes,
+            current_mode_id,
         };
         self.upsert_known_session(summary.clone());
         Ok(summary)
+    }
+
+    fn load_session(
+        &self,
+        workspace_root: &Path,
+        session_id: &str,
+    ) -> Result<AntigravitySessionLoadResult, String> {
+        self.ensure_workspace(workspace_root)?;
+        let sid = session_id.trim();
+        if sid.is_empty() {
+            return Err("session_id cannot be empty".to_string());
+        }
+        let cwd = workspace_root.to_string_lossy().to_string();
+
+        let res = match self.call_rpc(
+            "session/load",
+            json!({
+                "sessionId": sid,
+                "cwd": cwd,
+                "mcpServers": [],
+            }),
+            RPC_DEFAULT_TIMEOUT,
+        ) {
+            Ok(v) => v,
+            Err(err) if is_method_not_found_error(&err) => self.call_rpc(
+                "session/resume",
+                json!({
+                    "sessionId": sid,
+                    "cwd": cwd,
+                }),
+                RPC_DEFAULT_TIMEOUT,
+            )?,
+            Err(err) => return Err(err),
+        };
+
+        let resolved_id = res
+            .get("sessionId")
+            .or_else(|| res.get("session_id"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(sid)
+            .to_string();
+
+        let existing_title = self
+            .known_sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|s| s.session_id == resolved_id)
+            .map(|s| s.title.clone());
+
+        let title = res
+            .get("title")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| s.trim().to_string())
+            .or(existing_title)
+            .unwrap_or_else(|| default_session_title(&resolved_id));
+
+        let (available_models, current_model_id) = parse_session_models(&res);
+        let (available_modes, current_mode_id) = parse_session_modes(&res);
+        let messages = parse_history_messages(&res);
+
+        let summary = AntigravitySessionSummary {
+            session_id: resolved_id.clone(),
+            title: title.clone(),
+            cwd: cwd.clone(),
+            updated_at: None,
+            available_models: available_models.clone(),
+            current_model_id: current_model_id.clone(),
+            available_modes: available_modes.clone(),
+            current_mode_id: current_mode_id.clone(),
+        };
+        self.upsert_known_session(summary);
+
+        Ok(AntigravitySessionLoadResult {
+            session_id: resolved_id,
+            title,
+            cwd,
+            available_models,
+            current_model_id,
+            available_modes,
+            current_mode_id,
+            messages,
+        })
+    }
+
+    fn set_config(
+        &self,
+        workspace_root: &Path,
+        session_id: &str,
+        model_id: Option<&str>,
+        mode_id: Option<&str>,
+    ) -> Result<(), String> {
+        self.ensure_workspace(workspace_root)?;
+        let sid = session_id.trim();
+        if sid.is_empty() {
+            return Err("session_id cannot be empty".to_string());
+        }
+        if let Some(mid) = model_id.map(str::trim).filter(|s| !s.is_empty()) {
+            match self.call_rpc(
+                "session/set_model",
+                json!({
+                    "sessionId": sid,
+                    "modelId": mid,
+                }),
+                RPC_DEFAULT_TIMEOUT,
+            ) {
+                Ok(_) => {}
+                Err(err) if is_method_not_found_error(&err) => {}
+                Err(err) => return Err(err),
+            }
+        }
+        if let Some(mode) = mode_id.map(str::trim).filter(|s| !s.is_empty()) {
+            match self.call_rpc(
+                "session/set_mode",
+                json!({
+                    "sessionId": sid,
+                    "modeId": mode,
+                }),
+                RPC_DEFAULT_TIMEOUT,
+            ) {
+                Ok(_) => {}
+                Err(err) if is_method_not_found_error(&err) => {}
+                Err(err) => return Err(err),
+            }
+        }
+        Ok(())
     }
 
     fn list_sessions_best_effort(&self, workspace_root: &Path) -> Vec<AntigravitySessionSummary> {
@@ -1029,6 +1240,67 @@ impl AntigravitySession {
                         });
                     }
                 }
+            }
+            "agent_thought_chunk"
+            | "agentThoughtChunk"
+            | "thought_chunk"
+            | "thoughtChunk"
+            | "reasoning_delta"
+            | "reasoningDelta" => {
+                if let Some(delta) = extract_text_content(update) {
+                    if !delta.is_empty() {
+                        (self.sink)(AntigravityEvent::ThinkingDelta {
+                            session_id,
+                            turn_id,
+                            delta,
+                        });
+                    }
+                }
+            }
+            "user_message_chunk" | "userMessageChunk" => {
+                if let Some(text) = extract_text_content(update) {
+                    if !text.is_empty() {
+                        (self.sink)(AntigravityEvent::UserMessageReplay { session_id, text });
+                    }
+                }
+            }
+            "current_mode_update"
+            | "currentModeUpdate"
+            | "config_option_update"
+            | "configOptionUpdate" => {
+                let (models, current_model_from_obj) = parse_session_models(update);
+                let (modes, current_mode_from_obj) = parse_session_modes(update);
+                let current_mode_id = current_mode_from_obj.or_else(|| {
+                    update
+                        .get("currentModeId")
+                        .or_else(|| update.get("current_mode_id"))
+                        .or_else(|| update.get("modeId"))
+                        .or_else(|| update.get("mode_id"))
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.trim().is_empty())
+                        .map(|s| s.trim().to_string())
+                });
+                let current_model_id = current_model_from_obj.or_else(|| {
+                    update
+                        .get("currentModelId")
+                        .or_else(|| update.get("current_model_id"))
+                        .or_else(|| update.get("modelId"))
+                        .or_else(|| update.get("model_id"))
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.trim().is_empty())
+                        .map(|s| s.trim().to_string())
+                });
+                (self.sink)(AntigravityEvent::ConfigUpdated {
+                    session_id,
+                    current_model_id,
+                    current_mode_id,
+                    available_models: if models.is_empty() {
+                        None
+                    } else {
+                        Some(models)
+                    },
+                    available_modes: if modes.is_empty() { None } else { Some(modes) },
+                });
             }
             "tool_call" | "toolCall" | "tool_call_update" | "toolCallUpdate" => {
                 let tool_call_id = update
@@ -1569,6 +1841,100 @@ fn parse_session_models(res: &Value) -> (Vec<AntigravityModelInfo>, Option<Strin
     (out, current_model_id)
 }
 
+fn parse_session_modes(res: &Value) -> (Vec<AntigravityModeInfo>, Option<String>) {
+    let Some(modes_obj) = res.get("modes") else {
+        return (Vec::new(), None);
+    };
+    let current_mode_id = modes_obj
+        .get("currentModeId")
+        .or_else(|| modes_obj.get("current_mode_id"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| s.trim().to_string());
+
+    let raw_list = modes_obj
+        .get("availableModes")
+        .or_else(|| modes_obj.get("available_modes"))
+        .and_then(Value::as_array);
+
+    let mut out = Vec::new();
+    if let Some(items) = raw_list {
+        for item in items {
+            let Some(id) = item
+                .get("id")
+                .or_else(|| item.get("modeId"))
+                .or_else(|| item.get("mode_id"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            else {
+                continue;
+            };
+            let name = item
+                .get("name")
+                .or_else(|| item.get("displayName"))
+                .or_else(|| item.get("display_name"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(id)
+                .to_string();
+            let description = item
+                .get("description")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .map(ToString::to_string);
+            out.push(AntigravityModeInfo {
+                id: id.to_string(),
+                name,
+                description,
+            });
+        }
+    }
+    (out, current_mode_id)
+}
+
+fn parse_history_messages(res: &Value) -> Vec<AntigravityHistoryMessage> {
+    let arr = res
+        .get("messages")
+        .or_else(|| res.get("history"))
+        .and_then(Value::as_array);
+    let Some(items) = arr else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in items {
+        let raw_role = item
+            .get("role")
+            .and_then(Value::as_str)
+            .unwrap_or("assistant");
+        let role = if raw_role.eq_ignore_ascii_case("user") {
+            "user".to_string()
+        } else {
+            "assistant".to_string()
+        };
+        let text = item
+            .get("text")
+            .and_then(Value::as_str)
+            .map(ToString::to_string)
+            .or_else(|| extract_text_content(item))
+            .unwrap_or_default();
+        let thinking = item
+            .get("thinking")
+            .or_else(|| item.get("reasoning"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(ToString::to_string);
+        if text.is_empty() && thinking.is_none() {
+            continue;
+        }
+        out.push(AntigravityHistoryMessage {
+            role,
+            text,
+            thinking,
+        });
+    }
+    out
+}
+
 fn default_session_title(session_id: &str) -> String {
     let short: String = session_id.chars().take(8).collect();
     format!("Session {short}")
@@ -1617,6 +1983,8 @@ fn parse_session_list(value: &Value, workspace_root: &Path) -> Vec<AntigravitySe
             updated_at,
             available_models: Vec::new(),
             current_model_id: None,
+            available_modes: Vec::new(),
+            current_mode_id: None,
         });
     }
     out
@@ -1825,18 +2193,33 @@ fn select_permission_outcome(
 }
 
 fn format_rpc_error(err: &Value) -> String {
+    let code = err.get("code").and_then(Value::as_i64);
     let msg = err
         .get("message")
         .and_then(Value::as_str)
         .unwrap_or("ACP request failed");
-    if let Some(detail) = err.get("data").and_then(|d| {
+    let base = if let Some(detail) = err.get("data").and_then(|d| {
         d.as_str()
             .or_else(|| d.get("details").and_then(Value::as_str))
     }) {
         format!("{msg}: {detail}")
     } else {
         msg.to_string()
+    };
+    if code == Some(-32601) && !base.contains("-32601") {
+        format!("{base} (-32601)")
+    } else {
+        base
     }
+}
+
+fn is_method_not_found_error(err: &str) -> bool {
+    let lower = err.to_lowercase();
+    lower.contains("-32601")
+        || lower.contains("method not found")
+        || lower.contains("not implemented")
+        || lower.contains("unimplemented")
+        || lower.contains("unsupported method")
 }
 
 fn looks_like_auth_error(message: &str) -> bool {
@@ -1929,6 +2312,45 @@ pub async fn antigravity_session_list(
     tauri::async_runtime::spawn_blocking(move || session.list_sessions_best_effort(&granted_root))
         .await
         .map_err(|e| format!("session/list task failed: {e}"))
+}
+
+#[tauri::command]
+pub async fn antigravity_session_load(
+    grants: State<'_, Grants>,
+    manager: State<'_, AntigravityManager>,
+    workspace_root: String,
+    session_id: String,
+) -> Result<AntigravitySessionLoadResult, String> {
+    let granted_root = check_grant(&grants, &workspace_root)?;
+    let session = manager.current_session()?;
+    session.ensure_workspace(&granted_root)?;
+    tauri::async_runtime::spawn_blocking(move || session.load_session(&granted_root, &session_id))
+        .await
+        .map_err(|e| format!("session/load task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn antigravity_set_config(
+    grants: State<'_, Grants>,
+    manager: State<'_, AntigravityManager>,
+    workspace_root: String,
+    session_id: String,
+    model_id: Option<String>,
+    mode_id: Option<String>,
+) -> Result<(), String> {
+    let granted_root = check_grant(&grants, &workspace_root)?;
+    let session = manager.current_session()?;
+    session.ensure_workspace(&granted_root)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        session.set_config(
+            &granted_root,
+            &session_id,
+            model_id.as_deref(),
+            mode_id.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| format!("session config task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -2476,6 +2898,275 @@ for line in sys.stdin:
             .ensure_workspace(&ws_b)
             .expect_err("foreign workspace root must be rejected");
         assert!(mismatch.contains("workspace root mismatch"));
+
+        manager.shutdown_all();
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn session_load_restores_history_models_modes_and_thinking_replay() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let base =
+            std::env::temp_dir().join(format!("pica-agy-session-load-test-{}", std::process::id()));
+        let ws = base.join("ws");
+        let foreign = base.join("foreign");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::create_dir_all(&foreign).unwrap();
+
+        let script_path = base.join("mock-agy-load");
+        let script = r#"#!/usr/bin/env python3
+import json, sys
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    method = msg.get("method")
+    req_id = msg.get("id")
+    params = msg.get("params") or {}
+    if method == "initialize":
+        send({
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "protocolVersion": 1,
+                "agentInfo": {"name": "MockAgy", "version": "2.0.0"},
+                "models": {
+                    "currentModelId": "gemini-2.5-pro",
+                    "availableModels": [
+                        {"modelId": "gemini-2.5-pro", "name": "Gemini 2.5 Pro"},
+                        {"modelId": "gemini-2.5-flash", "name": "Gemini 2.5 Flash"}
+                    ]
+                },
+                "modes": {
+                    "currentModeId": "code",
+                    "availableModes": [
+                        {"id": "code", "name": "Code"},
+                        {"id": "plan", "name": "Plan"}
+                    ]
+                }
+            }
+        })
+    elif method == "session/new":
+        send({"jsonrpc": "2.0", "id": req_id, "result": {"sessionId": "s-new"}})
+    elif method == "session/list":
+        send({
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "sessions": [
+                    {"sessionId": "s-old", "title": "Old Architecture Chat"},
+                    {"sessionId": "s-new", "title": "New Chat"}
+                ]
+            }
+        })
+    elif method == "session/load":
+        sid = params.get("sessionId")
+        send({
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+                "sessionId": sid,
+                "update": {"sessionUpdate": "user_message_chunk", "content": {"text": "Replay user question"}}
+            }
+        })
+        send({
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+                "sessionId": sid,
+                "update": {"sessionUpdate": "agent_thought_chunk", "content": {"text": "Checking files..."}}
+            }
+        })
+        send({
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {
+                "sessionId": sid,
+                "update": {"sessionUpdate": "agent_message_chunk", "content": {"text": "Replay assistant answer"}}
+            }
+        })
+        send({
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "sessionId": sid,
+                "title": "Old Architecture Chat",
+                "models": {
+                    "currentModelId": "gemini-2.5-flash",
+                    "availableModels": [
+                        {"modelId": "gemini-2.5-pro", "name": "Gemini 2.5 Pro"},
+                        {"modelId": "gemini-2.5-flash", "name": "Gemini 2.5 Flash"}
+                    ]
+                },
+                "modes": {
+                    "currentModeId": "plan",
+                    "availableModes": [
+                        {"id": "code", "name": "Code"},
+                        {"id": "plan", "name": "Plan"}
+                    ]
+                }
+            }
+        })
+    elif method in ("session/set_model", "session/set_mode"):
+        send({"jsonrpc": "2.0", "id": req_id, "result": {}})
+"#;
+        std::fs::write(&script_path, script).unwrap();
+        let mut perms = std::fs::metadata(&script_path).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&script_path, perms).unwrap();
+
+        let events: Arc<Mutex<Vec<AntigravityEvent>>> = Arc::new(Mutex::new(Vec::new()));
+        let events_clone = Arc::clone(&events);
+        let sink: EventSink = Arc::new(move |ev| {
+            events_clone.lock().unwrap().push(ev);
+        });
+
+        let manager = AntigravityManager::new();
+        let enriched = build_enriched_path(script_path.parent(), &[]);
+        let conn = manager
+            .connect_with_program(ws.clone(), &script_path, &[], Some(enriched), sink)
+            .expect("connect should succeed");
+        assert_eq!(conn.available_models.len(), 2);
+        assert_eq!(conn.current_model_id.as_deref(), Some("gemini-2.5-pro"));
+        assert_eq!(conn.available_modes.len(), 2);
+        assert_eq!(conn.current_mode_id.as_deref(), Some("code"));
+
+        let session = manager.current_session().unwrap();
+        // Cross-workspace load must be rejected before RPC
+        let cross_err = session
+            .load_session(&foreign, "s-old")
+            .expect_err("foreign workspace must be rejected");
+        assert!(cross_err.contains("workspace root mismatch"));
+
+        // Valid workspace load restores models/modes + emits replay events
+        let loaded = session
+            .load_session(&ws, "s-old")
+            .expect("session/load should succeed");
+        assert_eq!(loaded.session_id, "s-old");
+        assert_eq!(loaded.title, "Old Architecture Chat");
+        assert_eq!(loaded.current_model_id.as_deref(), Some("gemini-2.5-flash"));
+        assert_eq!(loaded.current_mode_id.as_deref(), Some("plan"));
+
+        // Set config round-trip
+        session
+            .set_config(&ws, "s-old", Some("gemini-2.5-pro"), Some("code"))
+            .expect("set_config should succeed");
+
+        {
+            let captured = events.lock().unwrap();
+            assert!(captured.iter().any(|ev| matches!(
+                ev,
+                AntigravityEvent::UserMessageReplay { session_id, text }
+                    if session_id == "s-old" && text == "Replay user question"
+            )));
+            assert!(captured.iter().any(|ev| matches!(
+                ev,
+                AntigravityEvent::ThinkingDelta { session_id, delta, .. }
+                    if session_id == "s-old" && delta == "Checking files..."
+            )));
+            assert!(captured.iter().any(|ev| matches!(
+                ev,
+                AntigravityEvent::AssistantDelta { session_id, delta, .. }
+                    if session_id == "s-old" && delta == "Replay assistant answer"
+            )));
+        }
+
+        manager.shutdown_all();
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn session_load_falls_back_to_session_resume_on_method_not_found() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let base = std::env::temp_dir().join(format!(
+            "pica-agy-session-resume-fallback-test-{}",
+            std::process::id()
+        ));
+        let ws = base.join("ws");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&ws).unwrap();
+
+        let script_path = base.join("mock-agy-resume");
+        let script = r#"#!/usr/bin/env python3
+import json, sys
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    method = msg.get("method")
+    req_id = msg.get("id")
+    params = msg.get("params") or {}
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": 1, "agentInfo": {"name": "LegacyAgy"}}})
+    elif method == "session/new":
+        send({"jsonrpc": "2.0", "id": req_id, "result": {"sessionId": "s-1"}})
+    elif method == "session/list":
+        send({"jsonrpc": "2.0", "id": req_id, "result": {"sessions": []}})
+    elif method == "session/load":
+        send({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": "Method not found"}})
+    elif method == "session/resume":
+        send({
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "sessionId": params.get("sessionId"),
+                "title": "Resumed Legacy Session",
+                "messages": [
+                    {"role": "user", "text": "Earlier prompt"},
+                    {"role": "assistant", "text": "Earlier reply", "thinking": "Initial thought"}
+                ]
+            }
+        })
+    elif method in ("session/set_model", "session/set_mode"):
+        send({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": "Method not found"}})
+"#;
+        std::fs::write(&script_path, script).unwrap();
+        let mut perms = std::fs::metadata(&script_path).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&script_path, perms).unwrap();
+
+        let manager = AntigravityManager::new();
+        let sink: EventSink = Arc::new(|_| {});
+        let enriched = build_enriched_path(script_path.parent(), &[]);
+        manager
+            .connect_with_program(ws.clone(), &script_path, &[], Some(enriched), sink)
+            .expect("connect should succeed");
+
+        let session = manager.current_session().unwrap();
+        let resumed = session
+            .load_session(&ws, "s-legacy")
+            .expect("should fall back to session/resume on -32601");
+        assert_eq!(resumed.session_id, "s-legacy");
+        assert_eq!(resumed.title, "Resumed Legacy Session");
+        assert_eq!(resumed.messages.len(), 2);
+        assert_eq!(resumed.messages[0].role, "user");
+        assert_eq!(resumed.messages[0].text, "Earlier prompt");
+        assert_eq!(
+            resumed.messages[1].thinking.as_deref(),
+            Some("Initial thought")
+        );
+
+        // set_config should gracefully tolerate -32601 on legacy CLI
+        session
+            .set_config(&ws, "s-legacy", Some("any-model"), Some("any-mode"))
+            .expect("set_config should degrade cleanly on -32601");
 
         manager.shutdown_all();
         let _ = std::fs::remove_dir_all(&base);

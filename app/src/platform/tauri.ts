@@ -58,6 +58,7 @@ import type {
   AntigravityPermissionDecision,
   AntigravityProbeResult,
   AntigravityPromptResult,
+  AntigravitySessionLoadResult,
   AntigravitySessionSummary,
   CodexProbeResult,
   CodexInstallStarted,
@@ -600,6 +601,18 @@ export const tauriPlatform: Platform = {
     invoke<AntigravitySessionSummary>('antigravity_session_new', { workspaceRoot }),
   antigravitySessionList: (workspaceRoot) =>
     invoke<AntigravitySessionSummary[]>('antigravity_session_list', { workspaceRoot }),
+  antigravitySessionLoad: (workspaceRoot, sessionId) =>
+    invoke<AntigravitySessionLoadResult>('antigravity_session_load', {
+      workspaceRoot,
+      sessionId,
+    }),
+  antigravitySetConfig: (workspaceRoot, sessionId, config) =>
+    invoke<void>('antigravity_set_config', {
+      workspaceRoot,
+      sessionId,
+      modelId: config.modelId ?? null,
+      modeId: config.modeId ?? null,
+    }),
   antigravityPromptStart: (workspaceRoot, sessionId, prompt, fileRefs?: AntigravityFileRef[]) =>
     invoke<AntigravityPromptResult>('antigravity_prompt_start', {
       workspaceRoot,

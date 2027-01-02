@@ -8,6 +8,7 @@ import { platform } from '../platform'
 import type {
   AntigravityEvent,
   AntigravityFileRef,
+  AntigravityModeInfo,
   AntigravityModelInfo,
   AntigravityPermissionDecision,
   AntigravityPermissionOption,
@@ -38,6 +39,9 @@ export interface AntigravityMessage {
   role: 'user' | 'assistant'
   turnId?: string
   text: string
+  thinking?: string
+  thinkingStartedAt?: number
+  thinkingDurationMs?: number | null
   fileRefs?: AntigravityFileRef[]
   streaming?: boolean
   toolCalls?: AntigravityToolCallItem[]
@@ -71,8 +75,12 @@ export interface AntigravityStoreState {
   sandboxEnabled: boolean
   availableModels: AntigravityModelInfo[]
   currentModelId: string | null
+  availableModes: AntigravityModeInfo[]
+  currentModeId: string | null
   sessions: AntigravitySessionSummary[]
   activeSessionId: string | null
+  loadingSessionId: string | null
+  loadedSessionIds: Record<string, true>
   messagesBySession: Record<string, AntigravityMessage[]>
   activeTurnId: string | null
   activeTurnSessionId: string | null
@@ -99,8 +107,12 @@ function createInitialState(): AntigravityStoreState {
     sandboxEnabled: true,
     availableModels: [],
     currentModelId: null,
+    availableModes: [],
+    currentModeId: null,
     sessions: [],
     activeSessionId: null,
+    loadingSessionId: null,
+    loadedSessionIds: {},
     messagesBySession: {},
     activeTurnId: null,
     activeTurnSessionId: null,
@@ -123,7 +135,10 @@ const completedTurnIds = new Set<string>()
 let msgSeq = 0
 let subscribedPlatform: Platform | null = null
 let unsubscribePlatformEvents: (() => void) | null = null
-const pendingDeltas = new Map<string, { sessionId: string; turnId: string; delta: string }>()
+const pendingDeltas = new Map<
+  string,
+  { sessionId: string; turnId: string; delta: string; thinkingDelta: string }
+>()
 let deltaFlushTimer: ReturnType<typeof setTimeout> | null = null
 
 function clearDeltaTimer(): void {
@@ -134,18 +149,37 @@ function clearDeltaTimer(): void {
 }
 
 function applyDeltaBatchToState(
-  entries: Iterable<{ sessionId: string; turnId: string; delta: string }>,
+  entries: Iterable<{
+    sessionId: string
+    turnId: string
+    delta: string
+    thinkingDelta: string
+  }>,
 ): boolean {
   let nextMessagesBySession: Record<string, AntigravityMessage[]> | null = null
+  const now = Date.now()
   for (const entry of entries) {
-    if (!entry.delta) continue
+    if (!entry.delta && !entry.thinkingDelta) continue
     const baseMap: Record<string, AntigravityMessage[]> =
       nextMessagesBySession ?? state.messagesBySession
     const { list, index } = ensureAssistantMessage(baseMap, entry.sessionId, entry.turnId)
     const target = list[index]
+    const nextThinking = entry.thinkingDelta
+      ? (target.thinking ?? '') + entry.thinkingDelta
+      : target.thinking
+    const thinkingStartedAt =
+      entry.thinkingDelta && target.thinkingStartedAt === undefined ? now : target.thinkingStartedAt
+    // Finalize thinking duration once visible answer text starts arriving.
+    const thinkingDurationMs =
+      entry.delta && target.thinking && target.thinkingDurationMs == null && thinkingStartedAt
+        ? Math.max(0, now - thinkingStartedAt)
+        : target.thinkingDurationMs
     list[index] = {
       ...target,
       text: target.text + entry.delta,
+      ...(nextThinking !== undefined ? { thinking: nextThinking } : {}),
+      ...(thinkingStartedAt !== undefined ? { thinkingStartedAt } : {}),
+      ...(thinkingDurationMs !== undefined ? { thinkingDurationMs } : {}),
       streaming: !completedTurnIds.has(entry.turnId),
     }
     nextMessagesBySession = {
@@ -258,12 +292,23 @@ function ensureAssistantMessage(
 
 /** Pure-ish reducer entrypoint also exposed for deterministic unit tests. */
 export function applyAntigravityEvent(event: AntigravityEvent): void {
-  if (event.type === 'assistantDelta') {
+  if (event.type === 'assistantDelta' || event.type === 'thinkingDelta') {
     if (!event.delta) return
+    const textDelta = event.type === 'assistantDelta' ? event.delta : ''
+    const thinkDelta = event.type === 'thinkingDelta' ? event.delta : ''
     // Leading-edge + 32ms trailing-edge batching: first token paints immediately
     // with zero latency, while high-frequency streaming bursts coalesce into <=30fps updates.
     if (deltaFlushTimer === null && pendingDeltas.size === 0) {
-      if (applyDeltaBatchToState([event])) {
+      if (
+        applyDeltaBatchToState([
+          {
+            sessionId: event.sessionId,
+            turnId: event.turnId,
+            delta: textDelta,
+            thinkingDelta: thinkDelta,
+          },
+        ])
+      ) {
         emit()
       }
       scheduleDeltaCooldown()
@@ -272,12 +317,14 @@ export function applyAntigravityEvent(event: AntigravityEvent): void {
     const key = `${event.sessionId}\0${event.turnId}`
     const prev = pendingDeltas.get(key)
     if (prev) {
-      prev.delta += event.delta
+      prev.delta += textDelta
+      prev.thinkingDelta += thinkDelta
     } else {
       pendingDeltas.set(key, {
         sessionId: event.sessionId,
         turnId: event.turnId,
-        delta: event.delta,
+        delta: textDelta,
+        thinkingDelta: thinkDelta,
       })
     }
     scheduleDeltaCooldown()
@@ -289,6 +336,44 @@ export function applyAntigravityEvent(event: AntigravityEvent): void {
   flushAntigravityDeltas(false)
 
   switch (event.type) {
+    case 'userMessageReplay': {
+      if (!event.text) return
+      const existing = state.messagesBySession[event.sessionId]
+        ? [...state.messagesBySession[event.sessionId]]
+        : []
+      const last = existing[existing.length - 1]
+      if (last && last.role === 'user' && last.turnId === 'replay') {
+        existing[existing.length - 1] = { ...last, text: last.text + event.text }
+      } else {
+        existing.push({
+          id: nextMessageId('agy-user-replay'),
+          role: 'user',
+          turnId: 'replay',
+          text: event.text,
+          createdAt: Date.now(),
+        })
+      }
+      state = {
+        ...state,
+        messagesBySession: {
+          ...state.messagesBySession,
+          [event.sessionId]: existing,
+        },
+      }
+      emit()
+      return
+    }
+    case 'configUpdated': {
+      state = {
+        ...state,
+        ...(event.availableModels ? { availableModels: event.availableModels } : {}),
+        ...(event.currentModelId !== null ? { currentModelId: event.currentModelId } : {}),
+        ...(event.availableModes ? { availableModes: event.availableModes } : {}),
+        ...(event.currentModeId !== null ? { currentModeId: event.currentModeId } : {}),
+      }
+      emit()
+      return
+    }
     case 'statusChanged': {
       const disconnected = event.status === 'disconnected'
       state = {
@@ -401,11 +486,20 @@ export function applyAntigravityEvent(event: AntigravityEvent): void {
     case 'turnCompleted': {
       completedTurnIds.add(event.turnId)
       const existing = state.messagesBySession[event.sessionId]
+      const now = Date.now()
       const nextMessagesBySession = existing
         ? {
             ...state.messagesBySession,
             [event.sessionId]: existing.map((m) =>
-              m.role === 'assistant' && m.turnId === event.turnId ? { ...m, streaming: false } : m,
+              m.role === 'assistant' && m.turnId === event.turnId
+                ? {
+                    ...m,
+                    streaming: false,
+                    ...(m.thinking && m.thinkingDurationMs == null && m.thinkingStartedAt
+                      ? { thinkingDurationMs: Math.max(0, now - m.thinkingStartedAt) }
+                      : {}),
+                  }
+                : m,
             ),
           }
         : state.messagesBySession
@@ -535,8 +629,12 @@ export async function connectAntigravity(
       sandboxEnabled: res.sandboxEnabled,
       availableModels: res.availableModels ?? [],
       currentModelId: res.currentModelId ?? null,
+      availableModes: res.availableModes ?? [],
+      currentModeId: res.currentModeId ?? null,
       sessions,
       activeSessionId: res.sessionId,
+      loadingSessionId: null,
+      loadedSessionIds: { ...state.loadedSessionIds, [res.sessionId]: true },
       busyAction: null,
       autoConnecting: false,
     }
@@ -681,8 +779,12 @@ export async function onAntigravityWorkspaceChange(
     agentVersion: null,
     availableModels: [],
     currentModelId: null,
+    availableModes: [],
+    currentModeId: null,
     sessions: [],
     activeSessionId: null,
+    loadingSessionId: null,
+    loadedSessionIds: {},
     messagesBySession: {},
     activeTurnId: null,
     activeTurnSessionId: null,
@@ -732,6 +834,13 @@ export async function createAntigravitySession(
           : state.availableModels,
       currentModelId:
         summary.currentModelId !== undefined ? summary.currentModelId : state.currentModelId,
+      availableModes:
+        summary.availableModes && summary.availableModes.length > 0
+          ? summary.availableModes
+          : state.availableModes,
+      currentModeId:
+        summary.currentModeId !== undefined ? summary.currentModeId : state.currentModeId,
+      loadedSessionIds: { ...state.loadedSessionIds, [summary.sessionId]: true },
       busyAction: null,
     }
     emit()
@@ -747,11 +856,178 @@ export async function createAntigravitySession(
   }
 }
 
-export function selectAntigravitySession(sessionId: string): void {
-  if (state.activeSessionId === sessionId) return
-  if (!state.sessions.some((s) => s.sessionId === sessionId)) return
-  state = { ...state, activeSessionId: sessionId }
+export async function loadAntigravitySession(
+  workspaceRoot: string,
+  sessionId: string,
+  plat: Platform = platform,
+): Promise<boolean> {
+  if (!workspaceRoot || !sessionId) return false
+  ensureAntigravityEventsSubscribed(plat)
+
+  if (state.connectionStatus !== 'connected') {
+    const ok = await connectAntigravity(workspaceRoot, plat)
+    if (!ok) return false
+  }
+
+  state = {
+    ...state,
+    activeSessionId: sessionId,
+    loadingSessionId: sessionId,
+    connectionError: null,
+  }
   emit()
+
+  try {
+    const res = await plat.antigravitySessionLoad(workspaceRoot, sessionId)
+    flushAntigravityDeltas(false)
+
+    // Convert any inline history messages returned by session/load (or session/resume)
+    // when replay events did not already populate the session message list.
+    const existingList = (state.messagesBySession[res.sessionId] ?? []).map((m) =>
+      m.streaming ? { ...m, streaming: false } : m,
+    )
+    let mergedMessages = existingList
+    if (existingList.length === 0 && res.messages.length > 0) {
+      const now = Date.now()
+      mergedMessages = res.messages.map((item, idx) => ({
+        id: nextMessageId(item.role === 'user' ? 'agy-hist-u' : 'agy-hist-a'),
+        role: item.role === 'user' ? 'user' : 'assistant',
+        text: item.text,
+        ...(item.thinking ? { thinking: item.thinking } : {}),
+        streaming: false,
+        createdAt: now + idx,
+      }))
+    }
+
+    const updatedSessions = state.sessions.some((s) => s.sessionId === res.sessionId)
+      ? state.sessions.map((s) =>
+          s.sessionId === res.sessionId
+            ? {
+                ...s,
+                title: res.title || s.title,
+                availableModels:
+                  res.availableModels.length > 0 ? res.availableModels : s.availableModels,
+                currentModelId: res.currentModelId ?? s.currentModelId,
+                availableModes:
+                  res.availableModes.length > 0 ? res.availableModes : s.availableModes,
+                currentModeId: res.currentModeId ?? s.currentModeId,
+              }
+            : s,
+        )
+      : [
+          {
+            sessionId: res.sessionId,
+            title: res.title,
+            cwd: res.cwd,
+            updatedAt: null,
+            availableModels: res.availableModels,
+            currentModelId: res.currentModelId,
+            availableModes: res.availableModes,
+            currentModeId: res.currentModeId,
+          },
+          ...state.sessions,
+        ]
+
+    state = {
+      ...state,
+      sessions: updatedSessions,
+      activeSessionId: res.sessionId,
+      loadingSessionId: state.loadingSessionId === sessionId ? null : state.loadingSessionId,
+      loadedSessionIds: { ...state.loadedSessionIds, [res.sessionId]: true },
+      availableModels: res.availableModels.length > 0 ? res.availableModels : state.availableModels,
+      currentModelId: res.currentModelId ?? state.currentModelId,
+      availableModes: res.availableModes.length > 0 ? res.availableModes : state.availableModes,
+      currentModeId: res.currentModeId ?? state.currentModeId,
+      messagesBySession: {
+        ...state.messagesBySession,
+        [res.sessionId]: mergedMessages,
+      },
+    }
+    emit()
+    return true
+  } catch (err) {
+    state = {
+      ...state,
+      loadingSessionId: state.loadingSessionId === sessionId ? null : state.loadingSessionId,
+      connectionError: err instanceof Error ? err.message : String(err),
+    }
+    emit()
+    return false
+  }
+}
+
+export function selectAntigravitySession(
+  sessionId: string,
+  workspaceRoot?: string | null,
+  plat: Platform = platform,
+): void {
+  if (!state.sessions.some((s) => s.sessionId === sessionId)) return
+  const alreadyLoaded = Boolean(state.loadedSessionIds[sessionId])
+  const hasLocalMessages = (state.messagesBySession[sessionId]?.length ?? 0) > 0
+  if (state.activeSessionId !== sessionId) {
+    state = { ...state, activeSessionId: sessionId }
+    emit()
+  }
+  const root = workspaceRoot ?? state.workspaceRoot
+  if (
+    state.connectionStatus === 'connected' &&
+    root &&
+    !alreadyLoaded &&
+    !hasLocalMessages &&
+    typeof plat.antigravitySessionLoad === 'function'
+  ) {
+    void loadAntigravitySession(root, sessionId, plat)
+  }
+}
+
+export async function setAntigravityModel(
+  workspaceRoot: string,
+  modelId: string,
+  plat: Platform = platform,
+): Promise<void> {
+  const sessionId = state.activeSessionId
+  state = { ...state, currentModelId: modelId }
+  emit()
+  if (
+    state.connectionStatus === 'connected' &&
+    sessionId &&
+    typeof plat.antigravitySetConfig === 'function'
+  ) {
+    try {
+      await plat.antigravitySetConfig(workspaceRoot, sessionId, { modelId })
+    } catch (err) {
+      state = {
+        ...state,
+        connectionError: err instanceof Error ? err.message : String(err),
+      }
+      emit()
+    }
+  }
+}
+
+export async function setAntigravityMode(
+  workspaceRoot: string,
+  modeId: string,
+  plat: Platform = platform,
+): Promise<void> {
+  const sessionId = state.activeSessionId
+  state = { ...state, currentModeId: modeId }
+  emit()
+  if (
+    state.connectionStatus === 'connected' &&
+    sessionId &&
+    typeof plat.antigravitySetConfig === 'function'
+  ) {
+    try {
+      await plat.antigravitySetConfig(workspaceRoot, sessionId, { modeId })
+    } catch (err) {
+      state = {
+        ...state,
+        connectionError: err instanceof Error ? err.message : String(err),
+      }
+      emit()
+    }
+  }
 }
 
 function antigravityRefKey(ref: AntigravityFileRef): string {

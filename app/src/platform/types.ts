@@ -396,6 +396,17 @@ export interface Platform {
   antigravitySessionNew(workspaceRoot: string): Promise<AntigravitySessionSummary>
   /** Lists ACP sessions for the granted workspace (ADR 0025). */
   antigravitySessionList(workspaceRoot: string): Promise<AntigravitySessionSummary[]>
+  /** Loads/resumes a historical ACP session inside the granted workspace (ADR 0025 Phase 2, Issue #358). */
+  antigravitySessionLoad(
+    workspaceRoot: string,
+    sessionId: string,
+  ): Promise<AntigravitySessionLoadResult>
+  /** Updates dynamic ACP session model and/or mode selection (ADR 0025 Phase 2, Issue #358). */
+  antigravitySetConfig(
+    workspaceRoot: string,
+    sessionId: string,
+    config: { modelId?: string | null; modeId?: string | null },
+  ): Promise<void>
   /** Starts a streaming prompt turn with optional validated `@file` attachments (ADR 0025). */
   antigravityPromptStart(
     workspaceRoot: string,
@@ -1236,6 +1247,18 @@ export interface AntigravityModelInfo {
   description: string | null
 }
 
+export interface AntigravityModeInfo {
+  id: string
+  name: string
+  description: string | null
+}
+
+export interface AntigravityHistoryMessage {
+  role: 'user' | 'assistant' | string
+  text: string
+  thinking?: string | null
+}
+
 export interface AntigravityProbeResult {
   available: boolean
   binaryPath: string | null
@@ -1251,6 +1274,19 @@ export interface AntigravitySessionSummary {
   updatedAt: string | null
   availableModels?: AntigravityModelInfo[]
   currentModelId?: string | null
+  availableModes?: AntigravityModeInfo[]
+  currentModeId?: string | null
+}
+
+export interface AntigravitySessionLoadResult {
+  sessionId: string
+  title: string
+  cwd: string
+  availableModels: AntigravityModelInfo[]
+  currentModelId: string | null
+  availableModes: AntigravityModeInfo[]
+  currentModeId: string | null
+  messages: AntigravityHistoryMessage[]
 }
 
 export interface AntigravityConnectResult {
@@ -1264,6 +1300,8 @@ export interface AntigravityConnectResult {
   sessions: AntigravitySessionSummary[]
   availableModels: AntigravityModelInfo[]
   currentModelId: string | null
+  availableModes?: AntigravityModeInfo[]
+  currentModeId?: string | null
 }
 
 export interface AntigravityFileRef {
@@ -1301,6 +1339,25 @@ export type AntigravityEvent =
       sessionId: string
       turnId: string
       delta: string
+    }
+  | {
+      type: 'thinkingDelta'
+      sessionId: string
+      turnId: string
+      delta: string
+    }
+  | {
+      type: 'userMessageReplay'
+      sessionId: string
+      text: string
+    }
+  | {
+      type: 'configUpdated'
+      sessionId: string
+      currentModelId: string | null
+      currentModeId: string | null
+      availableModels: AntigravityModelInfo[] | null
+      availableModes: AntigravityModeInfo[] | null
     }
   | {
       type: 'toolCall'

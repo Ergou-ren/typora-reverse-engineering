@@ -101,6 +101,9 @@ describe('CodexPanel UI — Scheme 1 Swiss Editorial + Empty State C (ADR 0024, 
     })
 
     expect(host.querySelector('[data-testid="codex-panel-empty"]')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-empty')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-empty-badge')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-action-row')).not.toBeNull()
     // Should NOT dump raw English PATH error; renders clean bilingual install card instead.
     expect(host.querySelector('.wb-codex-empty-error')).toBeNull()
     expect(host.querySelector('[data-testid="codex-install-card"]')).not.toBeNull()
@@ -194,14 +197,18 @@ describe('CodexPanel UI — Scheme 1 Swiss Editorial + Empty State C (ADR 0024, 
       await Promise.resolve()
     })
     expect(host.querySelector('[data-testid="codex-panel-connected"]')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-stream')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-stream-empty')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-composer-card')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-select')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-send-btn')).not.toBeNull()
 
-    // Click "+ @当前文档" -> attaches chip with exact line range 2-3.
+    // Click "@ 当前文档" -> attaches chip with unified @file · L2-L3 format (Issue #358).
     act(() => {
       host.querySelector<HTMLButtonElement>('[data-testid="codex-attach-doc-btn"]')!.click()
     })
     const chip = host.querySelector('[data-testid="codex-attached-chip"]')
-    expect(chip?.textContent).toContain('架构设计.md')
-    expect(chip?.textContent).toContain('2-3')
+    expect(chip?.textContent).toContain('@架构设计.md · L2-L3')
 
     // Type prompt and verify IME composition guards Mod+Enter against premature send.
     const textarea = host.querySelector<HTMLTextAreaElement>(
@@ -270,6 +277,13 @@ describe('CodexPanel UI — Scheme 1 Swiss Editorial + Empty State C (ADR 0024, 
         paths: [],
       })
     })
+
+    // Unified conversation stream structure matches AntigravityPanel (Issue #358).
+    expect(host.querySelector('.wb-agent-turn')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-user-card')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-assistant-block')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-tool-group')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-changed-files')).not.toBeNull()
 
     // Collapsible tool details start collapsed and expand on click.
     expect(host.querySelector('[data-testid="codex-tool-details"]')).toBeNull()
@@ -567,5 +581,96 @@ describe('CodexPanel UI — Scheme 1 Swiss Editorial + Empty State C (ADR 0024, 
       await Promise.resolve()
     })
     expect(errConnect).toHaveBeenCalledTimes(1)
+  })
+
+  it('renders Codex reasoning as default-collapsed AgentThinkingBlock and supports @ workspace fuzzy picker (Issue #358)', async () => {
+    const { setWorkspaceFilesForTest } = await import('./workspaceFiles')
+    setWorkspaceFilesForTest([
+      {
+        path: '/ws/docs/adr/0024-codex.md',
+        relPath: 'docs/adr/0024-codex.md',
+        name: '0024-codex.md',
+      },
+      { path: '/ws/src/App.tsx', relPath: 'src/App.tsx', name: 'App.tsx' },
+    ])
+    setUi({ workspaceFilesVersion: 42 })
+
+    seedBrowserMockCodex({
+      available: true,
+      binaryPath: '/opt/homebrew/bin/codex',
+      version: '0.181.0',
+      threads: [
+        {
+          id: 'thr-think',
+          title: 'Thinking Thread',
+          createdAt: '2027-01-02T00:00:00Z',
+          updatedAt: null,
+          cwd: '/ws',
+        },
+      ],
+    })
+    const { manager } = makeFakeManager()
+
+    root = createRoot(host)
+    await act(async () => {
+      root!.render(<CodexPanel manager={manager} platform={browserPlatform} />)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    // Emit reasoning + assistant text -> renders collapsed AgentThinkingBlock
+    act(() => {
+      emitBrowserMockCodexEvent({
+        type: 'turnStarted',
+        threadId: 'thr-think',
+        turnId: 'turn-think-1',
+      })
+      emitBrowserMockCodexEvent({
+        type: 'toolActivity',
+        threadId: 'thr-think',
+        turnId: 'turn-think-1',
+        itemId: 'reason-1',
+        kind: 'reasoning',
+        title: 'Reasoning',
+        detail: 'Step 1: inspect ADR 0024',
+        status: 'completed',
+      })
+      emitBrowserMockCodexEvent({
+        type: 'assistantDelta',
+        threadId: 'thr-think',
+        turnId: 'turn-think-1',
+        itemId: 'msg-1',
+        delta: 'Done reviewing.',
+      })
+    })
+    expect(host.querySelector('[data-testid="agent-thinking-block"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="agent-thinking-body"]')).toBeNull()
+    act(() => {
+      host.querySelector<HTMLButtonElement>('[data-testid="agent-thinking-toggle"]')!.click()
+    })
+    expect(host.querySelector('[data-testid="agent-thinking-body"]')?.textContent).toContain(
+      'Step 1: inspect ADR 0024',
+    )
+
+    // Type `@0024` in Codex composer -> opens @ picker -> Enter attaches file chip
+    const input = host.querySelector<HTMLTextAreaElement>('[data-testid="codex-composer-input"]')!
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
+      setter?.call(input, 'Check @0024')
+      input.setSelectionRange(11, 11)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(host.querySelector('[data-testid="agent-at-picker"]')).not.toBeNull()
+    act(() => {
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      )
+    })
+    expect(host.querySelector('[data-testid="agent-at-picker"]')).toBeNull()
+    expect(host.querySelectorAll('[data-testid="codex-attached-chip"]')).toHaveLength(1)
+    expect(host.querySelector('[data-testid="codex-attached-chip"]')?.textContent).toContain(
+      '0024-codex.md',
+    )
+    setWorkspaceFilesForTest([])
   })
 })
