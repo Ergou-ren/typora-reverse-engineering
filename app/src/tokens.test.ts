@@ -2,8 +2,10 @@
 // defined in tokens.css (both themes define the same set). Runtime-only
 // vars set from JS are allowlisted.
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { listDirectCssImports, readCombinedAppStyles } from './testUtils/readCombinedStyles'
 
 const css = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8')
 const RUNTIME_VARS = new Set(['--wb-motion-scale', '--sidebar-w', '--sidebar-widgets-h'])
@@ -82,7 +84,7 @@ function findLiteralDurations(text: string): string[] {
 
 describe('theme tokens', () => {
   const tokens = css('./tokens.css')
-  const styles = css('./styles.css')
+  const styles = readCombinedAppStyles()
   const exportStyles = css('./modules/export/export.css')
   const terminalStyles = css('./modules/terminal/styles.css')
   const mindmapStyles = css('./modules/mindmap/styles.css')
@@ -97,6 +99,18 @@ describe('theme tokens', () => {
       if (!defined.has(m[1]) && !RUNTIME_VARS.has(m[1])) missing.add(m[1])
     }
     expect([...missing]).toEqual([])
+  })
+
+  it('styles.css imports every shard in app/src/styles/*.css without orphans (Issue #360)', () => {
+    const entryPath = fileURLToPath(new URL('./styles.css', import.meta.url))
+    const shardsDir = fileURLToPath(new URL('./styles', import.meta.url))
+    const imported = listDirectCssImports(entryPath)
+    const onDisk = readdirSync(shardsDir)
+      .filter((f) => f.endsWith('.css'))
+      .map((f) => resolve(shardsDir, f))
+      .sort()
+    expect([...imported].sort()).toEqual(onDisk)
+    expect(imported.length).toBeGreaterThanOrEqual(8)
   })
 
   it('no undefined variables referenced in export.css', () => {

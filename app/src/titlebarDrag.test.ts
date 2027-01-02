@@ -4,6 +4,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { readCombinedAppStyles } from './testUtils/readCombinedStyles'
 
 interface CapabilityFile {
   identifier: string
@@ -47,7 +48,7 @@ describe('main window titlebar drag regression guards (Issue #95)', () => {
     // No unused overlay spacer that intercepts clicks in the left 300px of the title bar.
     expect(stripMatch![2]).not.toContain('wb-titlestrip-leftspace')
 
-    const css = readFileSync(join(appDir, 'src', 'styles.css'), 'utf8')
+    const css = readCombinedAppStyles()
     // Single consolidated `.wb-titlestrip` block (no duplicate definitions).
     const stripBlocks = css.match(/^\.wb-titlestrip\s*\{[\s\S]*?\}/gm) ?? []
     expect(stripBlocks).toHaveLength(1)

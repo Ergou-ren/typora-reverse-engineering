@@ -1,0 +1,3156 @@
+/* ---- v0.4: PDF reader card ---- */
+.wb-pdf-root {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  outline: none;
+  background: var(--paper);
+}
+.wb-pdf-scroller {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--paper);
+}
+.wb-pdf-pages {
+  position: relative;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 20px 24px;
+  gap: var(--space-4);
+  width: max-content;
+  min-width: 100%;
+}
+.wb-pdf-page-slot {
+  position: relative;
+  flex: none;
+  background: var(--pdf-page-bg);
+  box-shadow: var(--pdf-page-shadow);
+  overflow: hidden;
+}
+.wb-pdf-canvas {
+  display: block;
+}
+.wb-pdf-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap);
+  padding: 32px;
+  text-align: center;
+  color: var(--ink-2);
+  background: var(--surface);
+}
+.wb-pdf-state-title {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--ink);
+}
+.wb-pdf-state-msg {
+  font-size: var(--text-md);
+  color: var(--ink-soft);
+  max-width: 420px;
+  line-height: 1.5;
+}
+.wb-pdf-pagebtn {
+  border: none;
+  background: transparent;
+  font-size: var(--text-sm);
+  padding: 2px 6px;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.wb-pdf-pagebtn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.wb-pdf-pageinput {
+  width: 52px;
+  font-size: var(--text-sm);
+  padding: 1px 5px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+.wb-pdf-zoompct {
+  min-width: 38px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.wb-pdf-zoombtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ---- v0.4: PDF highlights, selection toolbar, note popover, annotations panel ---- */
+.wb-pdf-highlight-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+.wb-pdf-page-slot .textLayer {
+  z-index: 2;
+}
+.wb-pdf-highlight-rect {
+  position: absolute;
+  border-radius: var(--radius-xs);
+  mix-blend-mode: multiply;
+  transition:
+    outline-color var(--dur-fast-2) ease,
+    box-shadow var(--dur-fast-2) ease;
+}
+.wb-pdf-highlight-rect[data-color='yellow'] {
+  background: var(--pdf-hl-yellow);
+}
+.wb-pdf-highlight-rect[data-color='green'] {
+  background: var(--pdf-hl-green);
+}
+.wb-pdf-highlight-rect[data-color='blue'] {
+  background: var(--pdf-hl-blue);
+}
+.wb-pdf-highlight-rect[data-color='pink'] {
+  background: var(--pdf-hl-pink);
+}
+.wb-pdf-highlight-rect.wb-pdf-search-match {
+  background: var(--pdf-hl-yellow);
+  outline: 1.5px solid var(--accent);
+  outline-offset: 0.5px;
+}
+.wb-pdf-highlight-rect.wb-pdf-find-match {
+  background: var(--pdf-hl-yellow);
+}
+.wb-pdf-highlight-rect.wb-pdf-find-match.current {
+  background: var(--pdf-hl-flash);
+  outline: 1.5px solid var(--accent);
+  outline-offset: 0.5px;
+}
+.wb-pdf-highlight-rect.has-note {
+  border-bottom: 1.5px solid var(--accent);
+}
+.wb-pdf-highlight-rect.hovered,
+.wb-pdf-highlight-rect.active {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 0.5px;
+}
+@keyframes wb-pdf-hl-flash-anim {
+  0% {
+    box-shadow: 0 0 0 3px var(--pdf-hl-flash);
+    outline: 2px solid var(--accent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+    outline: 2px solid transparent;
+  }
+}
+.wb-pdf-highlight-rect.wb-pdf-highlight-flash {
+  animation: wb-pdf-hl-flash-anim var(--dur-flash) ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-pdf-highlight-rect.wb-pdf-highlight-flash {
+    animation: none;
+    outline: 2px solid var(--accent);
+  }
+}
+
+/* Reader selection floating pill & annotation edit popover (Issue #288, EPUB + PDF shared) */
+.wb-pdf-selbar {
+  position: absolute;
+  z-index: 25;
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+  padding: 5px 10px;
+  background: var(--annot-bar-bg);
+  border: 1px solid var(--annot-bar-border);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--annot-pop-shadow);
+  user-select: none;
+}
+.wb-pdf-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid var(--annot-bar-bg);
+  box-shadow: 0 0 0 1px var(--sb-card-border);
+  padding: 0;
+  cursor: pointer;
+  flex: none;
+  transition:
+    transform var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease;
+}
+.wb-pdf-swatch:hover {
+  transform: scale(1.14);
+}
+.wb-pdf-swatch:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--annot-bar-bg),
+    0 0 0 3.5px var(--sb-c1);
+}
+.wb-pdf-swatch.active {
+  border-color: var(--sb-card-hdr-bg);
+  box-shadow:
+    0 0 0 1.5px var(--sb-card-hdr-bg),
+    0 0 0 3px var(--sb-c1);
+}
+.wb-pdf-swatch[data-color='yellow'] {
+  background: var(--pdf-hl-yellow-solid);
+}
+.wb-pdf-swatch[data-color='green'] {
+  background: var(--pdf-hl-green-solid);
+}
+.wb-pdf-swatch[data-color='blue'] {
+  background: var(--pdf-hl-blue-solid);
+}
+.wb-pdf-swatch[data-color='pink'] {
+  background: var(--pdf-hl-pink-solid);
+}
+.wb-pdf-selbar-sep {
+  width: 1px;
+  height: 15px;
+  margin: 0 2px;
+  background: var(--sb-card-divider);
+}
+.wb-pdf-selbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: none;
+  background: transparent;
+  color: var(--sb-ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+.wb-pdf-selbtn:hover,
+.wb-pdf-selbtn:focus-visible {
+  outline: none;
+  background: var(--sb-hover);
+  color: var(--sb-ink-strong);
+}
+.wb-pdf-selbtn[data-action='excerpt'] {
+  color: var(--sb-c1-strong);
+}
+.wb-pdf-selbtn[data-action='excerpt']:hover,
+.wb-pdf-selbtn[data-action='excerpt']:focus-visible {
+  background: var(--sb-c1-pill-soft);
+  color: var(--sb-c1-strong);
+}
+.wb-pdf-selbtn[hidden] {
+  display: none;
+}
+
+.wb-pdf-annot-popover {
+  position: absolute;
+  z-index: 26;
+  width: min(296px, calc(100% - 16px));
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
+  padding: 0;
+  background: var(--annot-bar-bg);
+  border: 1px solid var(--annot-bar-border);
+  border-radius: var(--radius-11);
+  box-shadow: var(--annot-pop-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+}
+.wb-pdf-annot-pophead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 9px 12px;
+  background: var(--sb-card-hdr-bg);
+  border-bottom: 1px solid var(--sb-card-divider);
+  min-width: 0;
+}
+.wb-pdf-annot-popspacer {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.wb-pdf-annot-delete {
+  border: none;
+  background: transparent;
+  color: var(--sb-overdue-fg);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+  transition: background-color var(--dur-fast) ease;
+}
+.wb-pdf-annot-delete:hover,
+.wb-pdf-annot-delete:focus-visible {
+  outline: none;
+  background: var(--sb-overdue-bg);
+}
+.wb-pdf-annot-popover > .wb-annots-unlocated {
+  margin: 8px 12px 0;
+}
+.wb-pdf-annot-textarea {
+  width: calc(100% - 24px);
+  min-height: 76px;
+  max-height: 180px;
+  margin: 10px 12px;
+  resize: vertical;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--sb-input-border);
+  border-radius: var(--radius-btn);
+  background: var(--annot-bar-bg);
+  color: var(--sb-ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  outline: none;
+  transition:
+    border-color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease;
+}
+.wb-pdf-annot-textarea:focus {
+  border-color: var(--sb-input-focus-border);
+  box-shadow: var(--sb-input-focus-ring);
+}
+.wb-pdf-annot-textarea::placeholder {
+  color: var(--sb-ink-faint);
+}
+.wb-pdf-annot-popactions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 8px 12px;
+  background: var(--sb-card-hdr-bg);
+  border-top: 1px solid var(--sb-card-divider);
+}
+.wb-pdf-annot-btn {
+  border: 1px solid var(--sb-input-border);
+  background: var(--annot-bar-bg);
+  color: var(--sb-ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: 500;
+  padding: 4px 12px;
+  border-radius: var(--radius-btn);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+.wb-pdf-annot-btn:hover,
+.wb-pdf-annot-btn:focus-visible {
+  outline: none;
+  background: var(--sb-hover);
+  color: var(--sb-ink-strong);
+}
+.wb-pdf-annot-btn.primary,
+.wb-pdf-annot-btn-primary {
+  border-color: var(--sb-c1);
+  background: var(--sb-c1);
+  color: var(--sb-c1-active-fg);
+}
+.wb-pdf-annot-btn.primary:hover,
+.wb-pdf-annot-btn.primary:focus-visible,
+.wb-pdf-annot-btn-primary:hover,
+.wb-pdf-annot-btn-primary:focus-visible {
+  background: var(--sb-c1-strong);
+  border-color: var(--sb-c1-strong);
+  color: var(--sb-c1-active-fg);
+}
+
+/* Sidebar Annotations panel — Scheme 2 independent reading note cards (Issue #288) */
+.wb-annots {
+  padding: 4px 8px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+}
+.wb-annots-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1-5);
+  padding: 2px 2px 0;
+  min-width: 0;
+}
+.wb-annots-count {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--sb-ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-annots-filters {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+.wb-annots-filter-all {
+  border: 1px solid transparent;
+  background: var(--sb-pill-neutral-bg);
+  color: var(--sb-ink-3);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease;
+}
+.wb-annots-filter-all:hover {
+  color: var(--sb-ink-strong);
+}
+.wb-annots-filter-all.active {
+  background: var(--sb-c1-pill-bg);
+  color: var(--sb-c1-strong);
+}
+.wb-annots-filter-all:focus-visible {
+  outline: none;
+  box-shadow: var(--sb-input-focus-ring);
+}
+.wb-annots-filter-dot {
+  width: 11px;
+  height: 11px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--sidebar);
+  box-shadow: 0 0 0 1px var(--sb-card-border);
+  cursor: pointer;
+  flex: none;
+  transition:
+    transform var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease;
+}
+.wb-annots-filter-dot:hover {
+  transform: scale(1.16);
+}
+.wb-annots-filter-dot.active {
+  transform: scale(1.12);
+  box-shadow:
+    0 0 0 1.5px var(--sidebar),
+    0 0 0 3px var(--sb-c1);
+}
+.wb-annots-filter-dot:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 1.5px var(--sidebar),
+    0 0 0 3px var(--sb-c1);
+}
+.wb-annots-filter-dot[data-color='yellow'] {
+  background: var(--pdf-hl-yellow-solid);
+}
+.wb-annots-filter-dot[data-color='green'] {
+  background: var(--pdf-hl-green-solid);
+}
+.wb-annots-filter-dot[data-color='blue'] {
+  background: var(--pdf-hl-blue-solid);
+}
+.wb-annots-filter-dot[data-color='pink'] {
+  background: var(--pdf-hl-pink-solid);
+}
+
+.wb-annots-filter-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1-5);
+  padding: 12px 4px;
+}
+.wb-annots-filter-empty-text {
+  font-size: var(--text-md);
+  color: var(--sb-ink-3);
+  line-height: 1.45;
+}
+.wb-annots-filter-reset {
+  border: 1px solid var(--sb-card-border);
+  background: var(--sb-card-bg);
+  color: var(--sb-c1-strong);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: var(--radius-btn);
+  box-shadow: var(--sb-card-shadow);
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) ease,
+    background-color var(--dur-fast) ease;
+}
+.wb-annots-filter-reset:hover,
+.wb-annots-filter-reset:focus-visible {
+  outline: none;
+  border-color: var(--annot-card-hover-border);
+  background: var(--sb-c1-pill-soft);
+}
+
+.wb-annots-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.wb-annots-group-hdr {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 2px 3px;
+  border: none;
+  border-radius: var(--radius-input);
+  background: transparent;
+  color: var(--sb-ink-3);
+  font-family: var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+.wb-annots-group-hdr:hover,
+.wb-annots-group-hdr:focus-visible {
+  outline: none;
+  background: var(--sb-hover);
+  color: var(--sb-ink-strong);
+}
+.wb-annots-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sb-ink-muted);
+  flex: none;
+}
+.wb-annots-book {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sb-icon-reader);
+  flex: none;
+}
+.wb-annots-pagehdr {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-annots-group-count {
+  flex: none;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--sb-ink-3);
+  background: var(--sb-pill-neutral-bg);
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  line-height: 1.35;
+}
+
+.wb-annots-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.wb-annots-item {
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--sb-card-border);
+  border-radius: var(--radius-9);
+  background: var(--sb-card-bg);
+  box-shadow: var(--sb-card-shadow);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  text-align: left;
+  font-family: var(--font-ui);
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease,
+    transform var(--dur-fast) ease;
+}
+.wb-annots-item:hover,
+.wb-annots-item:focus-visible {
+  outline: none;
+  border-color: var(--annot-card-hover-border);
+  box-shadow: var(--annot-card-hover-shadow);
+  transform: translateY(-0.5px);
+}
+.wb-annots-card-top {
+  display: flex;
+  align-items: stretch;
+  gap: 9px;
+  padding: 9px 10px;
+}
+.wb-annots-bar {
+  width: 2.5px;
+  border-radius: var(--radius-xs);
+  flex: none;
+  align-self: stretch;
+  min-height: 16px;
+}
+.wb-annots-bar[data-color='yellow'] {
+  background: var(--pdf-hl-yellow-solid);
+}
+.wb-annots-bar[data-color='green'] {
+  background: var(--pdf-hl-green-solid);
+}
+.wb-annots-bar[data-color='blue'] {
+  background: var(--pdf-hl-blue-solid);
+}
+.wb-annots-bar[data-color='pink'] {
+  background: var(--pdf-hl-pink-solid);
+}
+.wb-annots-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.wb-annots-quote {
+  font-size: var(--text-md);
+  color: var(--sb-ink);
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.wb-annots-note-foot {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 7px 10px;
+  background: var(--sb-card-hdr-bg);
+  border-top: 1px solid var(--sb-card-divider);
+}
+.wb-annots-note-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--sb-ink-muted);
+  margin-top: 2px;
+  flex: none;
+}
+.wb-annots-note {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-sm);
+  color: var(--sb-ink-3);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.wb-annots-jump {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-end;
+  color: var(--sb-ink-muted);
+  opacity: 0.45;
+  transition:
+    opacity var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    transform var(--dur-fast) ease;
+}
+.wb-annots-jump-inline {
+  opacity: 0;
+}
+.wb-annots-item:hover .wb-annots-jump,
+.wb-annots-item:focus-visible .wb-annots-jump {
+  opacity: 1;
+  color: var(--sb-c1-strong);
+  transform: translate(1px, -1px);
+}
+.wb-annots-unlocated {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.3;
+  padding: 2px 6px;
+  border-radius: var(--radius-control);
+  background: var(--annot-unlocated-bg);
+  color: var(--annot-unlocated-fg);
+  border: 1px solid var(--annot-unlocated-border);
+}
+
+/* Minimal left-aligned empty state (Scheme 6 family, Issue #288) */
+.wb-annots-empty-flow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px 12px;
+}
+.wb-annots-empty-title {
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--sb-ink-2);
+  line-height: 1.4;
+}
+.wb-annots-empty-desc {
+  font-size: var(--text-sm);
+  color: var(--sb-ink-3);
+  line-height: 1.5;
+}
+.wb-annots-empty-action {
+  position: relative;
+  margin-top: 4px;
+  padding: 7px 12px 7px 14px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--sb-card-border);
+  background: var(--sb-card-bg);
+  box-shadow: var(--sb-card-shadow);
+  color: var(--sb-ink-strong);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+.wb-annots-empty-action::before {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 7px;
+  bottom: 7px;
+  width: 2.5px;
+  border-radius: var(--radius-xs);
+  background: var(--sb-c1);
+}
+.wb-annots-empty-action:hover,
+.wb-annots-empty-action:focus-visible {
+  outline: none;
+  border-color: var(--annot-card-hover-border);
+  box-shadow: var(--annot-card-hover-shadow);
+  color: var(--sb-c1-strong);
+}
+
+/* sidebar backlinks panel (ADR 0017 §2.2, Issues #178 & #272) */
+.wb-backlinks {
+  padding: 8px 8px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.wb-backlinks-group {
+  background: var(--sb-card-bg);
+  border: 1px solid var(--sb-card-border);
+  border-radius: var(--radius-9);
+  box-shadow: var(--sb-card-shadow);
+  overflow: hidden;
+}
+.wb-backlinks-group-hdr {
+  width: 100%;
+  height: 32px;
+  border: none;
+  border-bottom: 1px solid var(--sb-card-divider);
+  background: var(--sb-card-hdr-bg);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: 0 9px;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease;
+}
+.wb-backlinks-group.collapsed .wb-backlinks-group-hdr {
+  background: var(--sb-card-bg);
+  border-bottom-color: transparent;
+}
+.wb-backlinks-group-hdr:hover {
+  background: var(--sb-card-hover);
+}
+.wb-backlinks-caret {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sb-ink-muted);
+}
+.wb-backlinks-doc-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.wb-backlinks-doc-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--sb-ink-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-backlinks-count {
+  flex: none;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 0.5px 5.5px;
+  border-radius: var(--radius-pill);
+  background: var(--sb-pill-neutral-bg);
+  color: var(--sb-ink-3);
+  line-height: 1.4;
+}
+.wb-backlinks-items {
+  display: flex;
+  flex-direction: column;
+}
+.wb-backlinks-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-bottom: 1px solid var(--sb-item-divider);
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  color: var(--sb-ink-2);
+  transition: background-color var(--dur-fast) ease;
+}
+.wb-backlinks-item:last-child {
+  border-bottom: none;
+}
+.wb-backlinks-item:hover {
+  background: var(--sb-card-hover);
+}
+.wb-backlinks-item:focus-visible {
+  outline: 2px solid var(--sb-c1);
+  outline-offset: -2px;
+}
+.wb-backlinks-context {
+  font-size: var(--text-md);
+  color: var(--sb-ink-2);
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.wb-backlinks-hl {
+  color: var(--sb-c1-strong);
+  background: var(--sb-c1-pill-bg);
+  padding: 0.5px 4px;
+  border-radius: var(--radius-control);
+  font-weight: 500;
+}
+.wb-backlinks-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1-5);
+}
+.wb-backlinks-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.wb-backlinks-line {
+  font-family: var(--mono-font);
+  font-size: var(--text-xs);
+  color: var(--sb-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.wb-backlinks-kind {
+  font-size: var(--text-xs);
+  color: var(--sb-ink-muted);
+}
+.wb-backlinks-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--sb-c1);
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease;
+}
+.wb-backlinks-item:hover .wb-backlinks-jump,
+.wb-backlinks-item:focus-visible .wb-backlinks-jump {
+  opacity: 1;
+}
+
+/* ---- Sidebar mini-calendar floating card A (ADR 0017 §2.4, Issues #180 & #272) ---- */
+.wb-minical {
+  background: var(--sb-card-bg);
+  border: 1px solid var(--sb-card-border);
+  border-radius: var(--radius-9);
+  box-shadow: var(--sb-card-shadow);
+  overflow: hidden;
+}
+.wb-minical .wb-widget-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-0-5);
+  height: 32px;
+  padding: 0 7px;
+  background: var(--sb-card-hdr-bg);
+  border-bottom: 1px solid var(--sb-card-divider);
+}
+.wb-minical.collapsed .wb-widget-hdr {
+  background: var(--sb-card-bg);
+  border-bottom-color: transparent;
+}
+.wb-minical .wb-widget-title {
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.wb-minical .wb-widget-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.wb-minical .wb-widget-action,
+.wb-minical-todaybtn {
+  border: none;
+  border-radius: var(--radius-input);
+  background: var(--sb-c1-pill-soft);
+  color: var(--sb-c1-strong);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  padding: 2px 5px;
+  cursor: pointer;
+  line-height: 1.35;
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) ease;
+}
+.wb-minical .wb-widget-action:hover,
+.wb-minical-todaybtn:hover {
+  background: var(--sb-c1-pill-hover);
+}
+.wb-minical .wb-widget-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--sb-ink-muted);
+  cursor: pointer;
+  padding: 0;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+.wb-minical .wb-widget-iconbtn:hover {
+  background: var(--sb-hover);
+  color: var(--sb-ink-strong);
+}
+.wb-minical-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 7px 7px;
+}
+.wb-minical-navbtns {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.wb-minical-navbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--sb-ink-4);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+.wb-minical-navbtn:hover {
+  background: var(--sb-hover);
+  color: var(--sb-ink-strong);
+}
+.wb-minical-weekdays,
+.wb-minical-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+}
+.wb-minical-weekday {
+  text-align: center;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--sb-ink-muted);
+  padding: 1px 0 3px;
+}
+.wb-minical-weekday.is-weekend {
+  color: var(--sb-ink-faint);
+}
+.wb-minical-day {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 0 3px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--sb-ink);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease;
+}
+.wb-minical-day:hover {
+  background: var(--sb-hover);
+}
+.wb-minical-day.is-weekend {
+  color: var(--sb-ink-4);
+}
+.wb-minical-day.is-outside {
+  color: var(--sb-ink-outside);
+}
+.wb-minical-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  line-height: 1;
+}
+.wb-minical-day.is-selected:not(.is-today) .wb-minical-num {
+  background: var(--sb-c1-pill-bg);
+  color: var(--sb-c1-strong);
+  font-weight: 600;
+}
+.wb-minical-day.is-today .wb-minical-num {
+  background: var(--sb-c1);
+  color: var(--sb-c1-active-fg);
+  font-weight: 600;
+}
+.wb-minical-dots {
+  position: absolute;
+  bottom: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.wb-minical-dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+}
+.wb-minical-dot-task {
+  background: var(--sb-dot-dirty);
+}
+.wb-minical-dot-task.is-all-done {
+  background: var(--sb-dot-done);
+}
+.wb-minical-dot-note {
+  background: var(--sb-c1-icon);
+}
+.wb-minical-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin-top: var(--space-1-5);
+  padding-top: var(--space-1-5);
+  border-top: 1px solid var(--sb-card-divider);
+}
+.wb-minical-today-note-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  height: 26px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--sb-c1-pill-hover);
+  background: var(--sb-c1-pill-soft);
+  color: var(--sb-c1-strong);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease;
+}
+.wb-minical-today-note-btn:hover {
+  background: var(--sb-c1-pill-hover);
+  border-color: var(--sb-input-focus-border);
+}
+.wb-minical-selected-note-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--sb-card-border);
+  background: var(--sb-card-bg);
+  color: var(--sb-ink-2);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+.wb-minical-selected-note-btn:hover {
+  background: var(--sb-hover);
+  border-color: var(--sb-input-focus-border);
+  color: var(--sb-ink-strong);
+}
+
+/* ---- Full-size singleton Calendar tool card (ADR 0017 §2.4, Issue #180) ---- */
+.wb-cal-host {
+  container-type: inline-size;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+  background: var(--surface);
+  color: var(--ink);
+}
+.wb-cal-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 16px 20px;
+  gap: 12px;
+  box-sizing: border-box;
+}
+.wb-cal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+}
+.wb-cal-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+}
+.wb-cal-month-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.wb-cal-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.wb-cal-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.wb-cal-btn:hover {
+  background: var(--hover);
+}
+.wb-cal-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface);
+}
+.wb-cal-btn.primary:hover {
+  opacity: 0.92;
+}
+.wb-cal-layout {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  gap: 16px;
+  overflow: hidden;
+}
+.wb-cal-grid-pane {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wb-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  flex: none;
+}
+.wb-cal-weekday {
+  text-align: center;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink-3);
+  padding: 2px 0;
+}
+.wb-cal-grid {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+}
+.wb-cal-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  cursor: pointer;
+  overflow: hidden;
+  min-height: 0;
+}
+.wb-cal-cell:hover {
+  background: var(--hover);
+}
+.wb-cal-cell.is-outside {
+  background: var(--surface-2);
+  color: var(--ink-3);
+}
+.wb-cal-cell.is-selected {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.wb-cal-cell-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  flex: none;
+}
+.wb-cal-daynum {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.wb-cal-cell.is-today .wb-cal-daynum {
+  background: var(--accent);
+  color: var(--surface);
+  font-weight: 600;
+}
+.wb-cal-note-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: var(--radius-control);
+  background: var(--accent-soft-panel);
+  color: var(--accent);
+  cursor: pointer;
+}
+.wb-cal-note-badge:hover {
+  opacity: 0.85;
+}
+.wb-cal-cell-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow: hidden;
+}
+.wb-cal-task-pill {
+  font-size: var(--text-xs);
+  line-height: 1.35;
+  padding: 1px 4px;
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft-panel);
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-cal-task-pill.is-done {
+  background: var(--hover);
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+.wb-cal-task-more {
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+  padding-left: 4px;
+}
+.wb-cal-detail {
+  width: 260px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  min-height: 0;
+}
+.wb-cal-detail-hdr {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: none;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.wb-cal-detail-date {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.wb-cal-detail-note-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wb-cal-detail-note-status {
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+.wb-cal-detail-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+.wb-cal-detail-empty {
+  font-size: var(--text-md);
+  color: var(--ink-3);
+  padding: 12px 0;
+}
+.wb-cal-detail-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wb-cal-detail-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.wb-cal-detail-check {
+  margin-top: 2px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.wb-cal-detail-taskbtn {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink);
+}
+.wb-cal-detail-tasktext {
+  font-size: var(--text-md);
+  line-height: 1.35;
+  word-break: break-word;
+}
+.wb-cal-detail-item.is-done .wb-cal-detail-tasktext {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+.wb-cal-detail-source {
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+@container (max-width: 640px) {
+  .wb-cal-card {
+    padding: 12px 14px;
+    gap: 10px;
+  }
+  .wb-cal-layout {
+    flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+  }
+  .wb-cal-grid-pane {
+    flex: 0 0 auto;
+    min-height: 210px;
+  }
+  .wb-cal-detail {
+    width: auto;
+    flex: 1 0 auto;
+    min-height: 110px;
+  }
+}
+
+/* ---- Footnote hybrid decorations (ADR 0012 §2.3) ---- */
+.wb-footnote-def {
+  color: var(--ink-2);
+  font-size: 0.86em;
+  line-height: 1.45;
+}
+.wb-footnote-ref {
+  color: var(--footnote-ref);
+  font-size: 0.78em;
+  vertical-align: super;
+  line-height: 0;
+  cursor: default;
+  user-select: none;
+}
+.wb-footnote-def-mark {
+  color: var(--footnote-def-mark);
+  font-size: 1em;
+  font-weight: 600;
+  user-select: none;
+  margin-right: 0.25em;
+}
+
+/* ---- v0.6: EPUB reader card (ADR 0016, Issue #149, Issue #292) ---- */
+[data-epub-tone='ivory'] {
+  --epub-bg: var(--epub-tone-ivory-bg);
+  --epub-ink: var(--epub-tone-ivory-ink);
+  --epub-ink-soft: var(--epub-tone-ivory-ink-soft);
+  --epub-code-bg: var(--epub-tone-ivory-code-bg);
+  --epub-rule: var(--epub-tone-ivory-rule);
+}
+[data-epub-tone='warm'] {
+  --epub-bg: var(--epub-tone-warm-bg);
+  --epub-ink: var(--epub-tone-warm-ink);
+  --epub-ink-soft: var(--epub-tone-warm-ink-soft);
+  --epub-code-bg: var(--epub-tone-warm-code-bg);
+  --epub-rule: var(--epub-tone-warm-rule);
+}
+[data-epub-tone='sage'] {
+  --epub-bg: var(--epub-tone-sage-bg);
+  --epub-ink: var(--epub-tone-sage-ink);
+  --epub-ink-soft: var(--epub-tone-sage-ink-soft);
+  --epub-code-bg: var(--epub-tone-sage-code-bg);
+  --epub-rule: var(--epub-tone-sage-rule);
+}
+.wb-epub-root {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  outline: none;
+  background: var(--epub-bg);
+}
+.wb-epub-stage {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background: var(--epub-bg);
+}
+.wb-epub-chapter-slot {
+  position: absolute;
+  inset: 0;
+  display: none;
+}
+.wb-epub-chapter-slot.is-active {
+  display: block;
+}
+.wb-epub-frame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: var(--epub-bg);
+}
+.wb-epub-status {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap);
+  padding: 24px;
+  text-align: center;
+  color: var(--ink-3);
+  font-size: var(--text-md);
+  background: var(--epub-bg);
+}
+.wb-epub-status[hidden] {
+  display: none;
+}
+.wb-epub-error-title {
+  color: var(--ink);
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+.wb-epub-error-desc {
+  max-width: 420px;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+.wb-epub-bar-nav,
+.wb-epub-bar-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+.wb-epub-bar-nav {
+  flex: 1;
+}
+.wb-epub-bar-chapter {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+.wb-epub-bar-progress {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.wb-epub-bar-btn,
+.wb-epub-bar-pct {
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 5px;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.wb-epub-bar-btn:hover:not(:disabled),
+.wb-epub-bar-pct:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.wb-epub-bar-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.wb-epub-bar-tones {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin-right: var(--space-2);
+  padding-right: var(--space-2);
+  border-right: 1px solid var(--line);
+}
+.wb-epub-tone-dot {
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line-2);
+  background: var(--epub-tone-default-swatch);
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition:
+    transform var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard);
+}
+.wb-epub-tone-dot[data-tone='default'] {
+  background: var(--epub-tone-default-swatch);
+}
+.wb-epub-tone-dot[data-tone='ivory'] {
+  background: var(--epub-tone-ivory-swatch);
+}
+.wb-epub-tone-dot[data-tone='warm'] {
+  background: var(--epub-tone-warm-swatch);
+}
+.wb-epub-tone-dot[data-tone='sage'] {
+  background: var(--epub-tone-sage-swatch);
+}
+.wb-epub-tone-dot:hover {
+  border-color: var(--ink-3);
+  transform: scale(1.08);
+}
+.wb-epub-tone-dot[aria-checked='true'] {
+  box-shadow:
+    0 0 0 1.5px var(--stage-bar-bg),
+    0 0 0 2.75px var(--sb-c1);
+}
+.wb-epub-tone-dot:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 1.5px var(--stage-bar-bg),
+    0 0 0 2.75px var(--sb-c1);
+}
+
+/* ---- Sidebar Sessions panel & icon-rail soft green dot (ADR 0010 §2.3, Issues #163 & #272) ---- */
+.wb-railbadge {
+  position: absolute;
+  top: 3.5px;
+  right: 3.5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sb-dot-term);
+  border: 1.5px solid var(--sidebar);
+  box-sizing: content-box;
+  pointer-events: none;
+}
+
+.wb-sessions-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.wb-sessions-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 10px 6px;
+  flex-shrink: 0;
+}
+
+.wb-sessions-title {
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--sb-ink-strong);
+}
+
+.wb-sessions-newbtn {
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--sb-card-border);
+  border-radius: var(--radius-btn);
+  background: var(--sb-card-bg);
+  box-shadow: var(--sb-active-shadow);
+  color: var(--sb-c1-strong);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-sessions-newbtn:hover {
+  background: var(--sb-card-hover);
+  color: var(--sb-c1);
+}
+
+.wb-sessions-list {
+  padding: 2px 8px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wb-sessions-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.wb-sessions-section {
+  display: flex;
+  flex-direction: column;
+}
+
+.wb-sessions-divider {
+  flex: none;
+  height: 1px;
+  background: var(--sb-divider);
+  margin: 6px 10px 2px;
+}
+
+.wb-sessions-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  padding: 6px 10px 3px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--sb-ink-4);
+}
+
+.wb-sessions-subhead-l {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.wb-sessions-count {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--sb-ink-3);
+  background: var(--sb-pill-neutral-bg);
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  line-height: 1.45;
+}
+
+.wb-ssh-section {
+  padding-bottom: var(--space-3);
+}
+
+.wb-ssh-collapse-btn {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.wb-ssh-collapse-btn:hover {
+  color: var(--sb-ink-strong);
+}
+
+.wb-ssh-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.wb-ssh-addchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: none;
+  border-radius: var(--radius-input);
+  background: transparent;
+  color: var(--sb-c1-strong);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  padding: 2px 5px;
+  cursor: pointer;
+  line-height: 1.3;
+  transition: background-color var(--dur-fast) ease;
+}
+
+.wb-ssh-addchip:hover {
+  background: var(--sb-c1-pill-soft);
+}
+
+.wb-ssh-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.wb-ssh-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.wb-ssh-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono-font);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  line-height: 15px;
+  padding: 0 4.5px;
+  border-radius: var(--radius-control);
+  background: var(--sb-c1-pill-bg);
+  color: var(--sb-c1-strong);
+  flex-shrink: 0;
+}
+
+.wb-ssh-host-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 29px;
+  padding: 0 8px;
+  border-radius: var(--radius-btn);
+  border: 1px solid transparent;
+  cursor: pointer;
+  color: var(--sb-ink);
+  font-size: var(--text-md);
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease;
+}
+
+.wb-ssh-host-row:hover,
+.wb-ssh-host-row:focus-within {
+  background: var(--sb-card-bg);
+  border-color: var(--sb-card-border);
+  box-shadow: var(--sb-card-shadow);
+  color: var(--sb-ink-strong);
+}
+
+.wb-ssh-host-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--text-md);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-ssh-host-row:hover .wb-ssh-host-name,
+.wb-ssh-host-row:focus-within .wb-ssh-host-name {
+  font-weight: 600;
+}
+
+.wb-ssh-host-ip {
+  margin-left: auto;
+  flex: none;
+  max-width: 92px;
+  font-family: var(--mono-font);
+  font-size: var(--text-xs);
+  color: var(--sb-ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-ssh-host-actions {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.wb-ssh-host-row:hover .wb-ssh-host-ip,
+.wb-ssh-host-row:focus-within .wb-ssh-host-ip {
+  display: none;
+}
+
+.wb-ssh-host-row:hover .wb-ssh-host-actions,
+.wb-ssh-host-row:focus-within .wb-ssh-host-actions {
+  display: inline-flex;
+}
+
+.wb-ssh-connect-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sb-c1-strong);
+  margin-left: 1px;
+}
+
+.wb-ssh-connect-hint {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--sb-c1-strong);
+  gap: 2px;
+}
+
+.wb-ssh-iconbtn {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--sb-ink-4);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-ssh-iconbtn:hover {
+  background: var(--sb-hover);
+  color: var(--sb-ink-strong);
+}
+
+.wb-ssh-iconbtn-danger:hover {
+  color: var(--danger);
+}
+
+.wb-ssh-empty {
+  padding: var(--space-1-5) var(--space-2-5);
+  font-size: var(--text-sm);
+  color: var(--sb-ink-muted);
+  line-height: 1.45;
+}
+
+/* Left Sessions panel welcome — Scheme 6 left-aligned minimal text flow (Issue #286) */
+.wb-sessions-empty-flow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 4px 4px 10px;
+}
+.wb-sessions-empty-hint {
+  font-size: var(--text-sm);
+  color: var(--sb-ink-3);
+  padding: 0 8px;
+  line-height: 1.45;
+}
+.wb-sessions-empty-action {
+  position: relative;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px 0 11px;
+  border-radius: var(--radius-btn);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--sb-ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+.wb-sessions-empty-action::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 6px;
+  bottom: 6px;
+  width: 2.2px;
+  border-radius: var(--radius-xs);
+  background: var(--sb-c1);
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease;
+}
+.wb-sessions-empty-action:hover,
+.wb-sessions-empty-action:focus-visible {
+  outline: none;
+  background: var(--sb-card-bg);
+  border-color: var(--sb-card-border);
+  box-shadow: var(--sb-active-shadow);
+  color: var(--sb-ink-strong);
+}
+.wb-sessions-empty-action:hover::before,
+.wb-sessions-empty-action:focus-visible::before {
+  opacity: 1;
+}
+.wb-sessions-empty-plus {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--sb-ink-3);
+}
+.wb-sessions-empty-action:hover .wb-sessions-empty-plus,
+.wb-sessions-empty-action:focus-visible .wb-sessions-empty-plus {
+  color: var(--sb-c1);
+}
+.wb-sessions-empty-note {
+  font-size: var(--text-xs);
+  color: var(--sb-ink-3);
+  padding: 2px 8px 0;
+  line-height: 1.4;
+}
+
+/* In-app SSH Connection / Bookmark modal (ADR 0018, Issue #195) */
+.wb-ssh-dialog {
+  width: 440px;
+  max-width: calc(100vw - 32px);
+}
+
+.wb-ssh-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+  margin-top: var(--space-3);
+}
+
+.wb-ssh-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.wb-ssh-field-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.wb-ssh-field-grow {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wb-ssh-field-port {
+  width: 96px;
+  flex-shrink: 0;
+}
+
+.wb-ssh-label {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.wb-ssh-input {
+  width: 100%;
+  padding: var(--space-1-5) var(--space-2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-input);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-ui);
+  outline: none;
+  transition: border-color var(--dur-fast) var(--ease-standard);
+}
+
+.wb-ssh-input:focus {
+  border-color: var(--accent);
+}
+
+.wb-ssh-input::placeholder {
+  color: var(--ink-4);
+}
+
+.wb-ssh-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.wb-ssh-error {
+  padding: var(--space-1-5) var(--space-2);
+  border-radius: var(--radius-input);
+  background: var(--surface-2);
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+
+.wb-session-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px 0 11px;
+  border-radius: var(--radius-btn);
+  border: 1px solid transparent;
+  cursor: pointer;
+  color: var(--sb-ink);
+  font-size: var(--text-md);
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease;
+}
+
+.wb-session-row::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 7px;
+  bottom: 7px;
+  width: 2.2px;
+  border-radius: var(--radius-xs);
+  background: var(--sb-dot-term);
+}
+
+.wb-session-row.exited::before {
+  background: var(--sb-session-exit-bar);
+}
+
+.wb-session-row:hover {
+  background: var(--sb-hover);
+}
+
+.wb-session-row.active {
+  background: var(--sb-card-bg);
+  border-color: var(--sb-card-border);
+  box-shadow: var(--sb-active-shadow);
+  color: var(--sb-ink-strong);
+  font-weight: 600;
+}
+
+.wb-session-row.exited {
+  opacity: 0.68;
+}
+
+.wb-session-row.exited .wb-session-name {
+  color: var(--sb-ink-3);
+}
+
+.wb-session-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--sb-ink-3);
+  flex-shrink: 0;
+}
+
+.wb-session-icon.is-ssh-icon {
+  color: var(--sb-c1-icon);
+}
+
+.wb-session-row.active .wb-session-icon:not(.is-ssh-icon) {
+  color: var(--sb-ink-strong);
+}
+
+.wb-session-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-session-right {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 20px;
+}
+
+.wb-session-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wb-session-loc {
+  font-size: var(--text-xs);
+  color: var(--sb-ink-muted);
+  white-space: nowrap;
+}
+
+.wb-session-close {
+  display: none;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--sb-ink-muted);
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.wb-session-close:hover {
+  background: var(--sb-hover);
+  color: var(--danger);
+}
+
+.wb-session-row:hover .wb-session-meta,
+.wb-session-row:focus-within .wb-session-meta {
+  display: none;
+}
+
+.wb-session-row:hover .wb-session-close,
+.wb-session-row:focus-within .wb-session-close {
+  display: inline-flex;
+}
+
+/* ---- Task due-date hybrid badges (ADR 0017 §2.3, Issue #179) ---- */
+.wb-task-date {
+  display: inline;
+  font-family: var(--font-ui);
+  font-size: 0.86em;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-task-date-overdue {
+  background: var(--alert-caution-bg);
+  color: var(--alert-caution-title);
+}
+
+.wb-task-date-today {
+  background: var(--accent-soft-panel);
+  color: var(--accent);
+}
+
+.wb-task-date-upcoming {
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.wb-task-date-done {
+  background: var(--surface-2);
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
+/* ---- Sidebar home bottom-half floating widget cards (workbench-ui-design §6.2, Issues #179 & #272) ---- */
+.wb-homewidgets-resizer {
+  position: relative;
+  flex: none;
+  height: 7px;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.wb-homewidgets-resizer::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 3px;
+  height: 1px;
+  background: var(--sb-divider);
+  transition: background-color var(--dur-fast) ease;
+}
+
+.wb-homewidgets-resizer.disabled {
+  cursor: default;
+}
+
+.wb-homewidgets-resizer::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 2px;
+  height: 2px;
+  border-radius: var(--radius-2xs);
+  background: transparent;
+  transition: background-color var(--dur-fast) ease;
+}
+
+.wb-homewidgets-resizer:not(.disabled):hover::after,
+.wb-homewidgets-resizer:not(.disabled):focus-visible::after,
+.wb-homewidgets-resizer.dragging::after {
+  background: var(--sb-c1);
+}
+
+.wb-homewidgets {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 4px 8px 8px;
+  height: var(--sidebar-widgets-h, auto);
+  max-height: min(460px, 58vh);
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.wb-homewidgets.custom-height {
+  max-height: none;
+}
+
+.wb-homewidgets.all-collapsed {
+  height: auto;
+  overflow: visible;
+}
+
+.wb-homewidgets-slot:empty {
+  display: none;
+}
+
+.wb-widget {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: none;
+}
+
+.wb-widget-icon-c1 {
+  color: var(--sb-c1-icon);
+  flex: none;
+}
+
+.wb-tasks-widget {
+  background: var(--sb-card-bg);
+  border: 1px solid var(--sb-card-border);
+  border-radius: var(--radius-9);
+  box-shadow: var(--sb-card-shadow);
+  overflow: hidden;
+}
+
+.wb-widget-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  height: 32px;
+  padding: 0 8px;
+  background: var(--sb-card-hdr-bg);
+  border-bottom: 1px solid var(--sb-card-divider);
+  flex: none;
+}
+
+.wb-tasks-widget.collapsed .wb-widget-head {
+  background: var(--sb-card-bg);
+  border-bottom-color: transparent;
+}
+
+.wb-widget-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sb-ink-strong);
+  font-family: inherit;
+  font-size: var(--text-md);
+  font-weight: 600;
+  padding: 2px 4px;
+  margin-left: -4px;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.wb-widget-toggle:hover {
+  background: var(--sb-hover);
+}
+
+.wb-widget-count {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--sb-ink-3);
+  background: var(--sb-pill-neutral-bg);
+  padding: 0.5px 5.5px;
+  border-radius: var(--radius-pill);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.wb-widget-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 0;
+  background: transparent;
+  color: var(--sb-c1-strong);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  padding: 2px 5px;
+  border-radius: var(--radius-input);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) ease;
+}
+
+.wb-widget-all:hover {
+  background: var(--sb-c1-pill-soft);
+}
+
+.wb-widget-body {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+
+.wb-widget-empty {
+  font-size: var(--text-sm);
+  color: var(--sb-ink-muted);
+  padding: 10px 10px 8px;
+}
+
+.wb-tw-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 5px 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.wb-tw-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 29px;
+  border-radius: var(--radius-md);
+  padding: 3px 7px 3px 10px;
+  transition: background-color var(--dur-fast) ease;
+}
+
+.wb-tw-item.is-overdue::before,
+.wb-tw-item.is-today::before {
+  content: '';
+  position: absolute;
+  left: 2.5px;
+  top: 6px;
+  bottom: 6px;
+  width: 2.2px;
+  border-radius: var(--radius-xs);
+}
+
+.wb-tw-item.is-overdue::before {
+  background: var(--sb-overdue-bar);
+}
+
+.wb-tw-item.is-today::before {
+  background: var(--sb-today-bar);
+}
+
+.wb-tw-item:hover {
+  background: var(--sb-card-hover);
+}
+
+.wb-tw-check {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  border: 1.4px solid var(--sb-check-border);
+  border-radius: var(--radius-control);
+  background: var(--sb-check-bg);
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) ease,
+    background-color var(--dur-fast) ease;
+}
+
+.wb-tw-check:hover:not(:disabled) {
+  border-color: var(--sb-c1);
+  background: var(--sb-c1-pill-soft);
+}
+
+.wb-tw-check:focus-visible {
+  outline: 2px solid var(--sb-c1);
+  outline-offset: 1px;
+}
+
+.wb-tw-check:checked {
+  background: var(--sb-c1);
+  border-color: var(--sb-c1);
+}
+
+.wb-tw-check:checked::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 7px;
+  box-sizing: border-box;
+  border: solid var(--sb-c1-active-fg);
+  border-width: 0 1.7px 1.7px 0;
+  transform: translate(-50%, -61%) rotate(45deg);
+}
+
+.wb-tasks-check {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.wb-tw-jump {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1-5);
+  border: 0;
+  background: transparent;
+  color: var(--sb-ink);
+  font-family: inherit;
+  font-size: var(--text-md);
+  text-align: left;
+  padding: 2px 0;
+  cursor: pointer;
+}
+
+.wb-tw-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-tasks-widget .wb-tasks-badge {
+  border-radius: var(--radius-input);
+  font-weight: 600;
+  padding: 1.5px 5.5px;
+}
+
+.wb-tasks-widget .wb-tasks-badge-overdue {
+  color: var(--sb-overdue-fg);
+  background: var(--sb-overdue-bg);
+}
+
+.wb-tasks-widget .wb-tasks-badge-today {
+  color: var(--sb-today-fg);
+  background: var(--sb-today-bg);
+}
+
+.wb-tasks-widget .wb-tasks-badge-upcoming {
+  color: var(--sb-ink-4);
+  background: var(--sb-pill-subtle-bg);
+}
+
+.wb-tw-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  border-top: 1px solid var(--sb-card-divider);
+  background: var(--sb-card-hdr-bg);
+  padding: 7px 9px;
+}
+
+.wb-tw-quickadd {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.wb-tw-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--sb-ink);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  padding: 1px 0;
+  outline: none;
+}
+
+.wb-tw-input::placeholder {
+  color: var(--sb-ink-muted);
+}
+
+.wb-tw-input:focus {
+  color: var(--sb-ink-strong);
+}
+
+.wb-tw-addbtn {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--sb-c1-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.wb-tw-addbtn:hover:not(:disabled) {
+  background: var(--sb-c1-pill-soft);
+}
+
+.wb-tw-addbtn:disabled {
+  color: var(--sb-ink-muted);
+  opacity: 0.7;
+  cursor: default;
+}
+
+.wb-tw-completed {
+  flex: none;
+  font-size: var(--text-xs);
+  color: var(--sb-ink-4);
+  background: var(--sb-pill-neutral-bg);
+  padding: 1px 6px;
+  border-radius: var(--radius-control);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---- Shared task date pills (widget + tasks card) ---- */
+.wb-tasks-badge {
+  flex: none;
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wb-tasks-badge-overdue {
+  background: var(--alert-caution-bg);
+  color: var(--alert-caution-title);
+}
+
+.wb-tasks-badge-today {
+  background: var(--accent-soft-panel);
+  color: var(--accent);
+}
+
+.wb-tasks-badge-upcoming {
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.wb-tasks-badge-done {
+  background: var(--surface-2);
+  color: var(--ink-3);
+}
+
+/* ---- Singleton Tasks tool card (ADR 0004 §2.2, Issue #179) ---- */
+.wb-tasks-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-ui);
+  min-height: 0;
+}
+
+.wb-tasks-header {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 12px 16px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.wb-tasks-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.wb-tasks-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: var(--text-md);
+  padding: 4px 9px;
+  cursor: pointer;
+}
+
+.wb-tasks-tab:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.wb-tasks-tab.active {
+  background: var(--accent-soft-panel);
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.wb-tasks-tab-count {
+  font-size: var(--text-xs);
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-tasks-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.wb-tasks-search {
+  flex: 1;
+  min-width: 160px;
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.wb-tasks-search-icon {
+  position: absolute;
+  left: 8px;
+  color: var(--ink-3);
+  pointer-events: none;
+}
+
+.wb-tasks-search-input {
+  width: 100%;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--text-md);
+  padding: 5px 8px 5px 28px;
+  outline: none;
+}
+
+.wb-tasks-search-input::placeholder {
+  color: var(--ink-3);
+}
+
+.wb-tasks-search-input:focus {
+  border-color: var(--accent);
+}
+
+.wb-tasks-groupby {
+  display: inline-flex;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 2px;
+  gap: var(--space-0-5);
+}
+
+.wb-tasks-groupby button {
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+.wb-tasks-groupby button.active {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.wb-tasks-filefilter {
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--text-md);
+  padding: 4px 8px;
+  max-width: 220px;
+  outline: none;
+}
+
+.wb-tasks-filefilter:focus {
+  border-color: var(--accent);
+}
+
+.wb-tasks-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.wb-tasks-empty {
+  color: var(--ink-3);
+  font-size: var(--text-ui);
+  padding: 24px 8px;
+  text-align: center;
+}
+
+.wb-tasks-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+}
+
+.wb-tasks-section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink-2);
+  padding: 0 4px;
+}
+
+.wb-tasks-section-count {
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+  background: var(--surface-2);
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-tasks-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+}
+
+.wb-tasks-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px 8px;
+  border-radius: var(--radius-md);
+  min-height: 30px;
+}
+
+.wb-tasks-row:hover {
+  background: var(--hover);
+}
+
+.wb-tasks-row.checked .wb-tasks-text {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
+.wb-tasks-jump {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--text-ui);
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+}
+
+.wb-tasks-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-tasks-meta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.wb-tasks-source {
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-tasks-quickadd {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--paper-raised);
+}
+
+.wb-tasks-quickadd-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--text-md);
+  padding: 6px 10px;
+  outline: none;
+}
+
+.wb-tasks-quickadd-input::placeholder {
+  color: var(--ink-3);
+}
+
+.wb-tasks-quickadd-input:focus {
+  border-color: var(--accent);
+}
+
+.wb-tasks-datetoggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  padding: 5px 8px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-tasks-datetoggle.active {
+  background: var(--accent-soft-panel);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.wb-tasks-quickadd-submit {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--accent);
+  color: var(--surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.wb-tasks-quickadd-submit:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* ---- Excalidraw Drawing Card (ADR 0020, Issue #207) ---- */
+.wb-drawing-root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  outline: none;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.wb-drawing-surface,
+.wb-drawing-canvas-host {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.wb-drawing-status {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  background: var(--paper);
+  color: var(--ink-soft);
+}
+
+.wb-drawing-status[hidden] {
+  display: none;
+}
+
+.wb-drawing-error-title {
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.wb-drawing-error-desc {
+  max-width: 420px;
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+  word-break: break-word;
+}
+
+.wb-drawing-bar-btn {
+  appearance: none;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+  line-height: 1.2;
+  padding: 2px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.wb-drawing-bar-btn:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--ink-soft);
+}
+
+.wb-drawing-bar-btn-primary {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft-panel);
+}
+
+.wb-drawing-bar-btn-primary:hover:not(:disabled) {
+  color: var(--surface);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.wb-drawing-bar-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

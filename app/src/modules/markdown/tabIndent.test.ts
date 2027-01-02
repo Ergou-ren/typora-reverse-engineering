@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { readCombinedAppStyles } from '../../testUtils/readCombinedStyles'
 import { EditorState, EditorSelection } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { indentUnit, syntaxTree } from '@codemirror/language'
@@ -860,7 +861,7 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
 
     // Verify CSS contracts (line-level 2em tab-size with zero vertical margin/inline-block,
     // inline .wb-para-tab preserved for #235, matching export.css).
-    const appStyles = readFileSync(join(__dirname, '../../styles.css'), 'utf8')
+    const appStyles = readCombinedAppStyles()
     const exportStyles = readFileSync(join(__dirname, '../export/export.css'), 'utf8')
     const lineRuleMatch = appStyles.match(/\.cm-line\.wb-para-tab-line\s*\{([^}]*)\}/s)
     expect(lineRuleMatch).not.toBeNull()

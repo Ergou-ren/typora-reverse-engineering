@@ -1,0 +1,1495 @@
+/* ---- hybrid block decorations ---- */
+.wb-codeblock {
+  font-family: var(--mono-font);
+  font-size: 0.92em;
+  background: var(--codeblock-bg);
+  padding-left: 16px;
+  padding-right: 16px;
+  line-height: 1.62;
+  --rule: var(--codeblock-header-rule);
+  box-shadow:
+    inset 1px 0 0 var(--codeblock-border),
+    inset -1px 0 0 var(--codeblock-border);
+}
+
+.cm-editor .cm-line.wb-codeblock {
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.wb-codeblock-first {
+  border-top: 6px solid transparent;
+  background: var(--codeblock-header-bg);
+  background-clip: padding-box;
+  border-top-left-radius: 6px 12px;
+  border-top-right-radius: 6px 12px;
+  padding-top: 2px;
+  box-shadow:
+    inset 1px 0 0 var(--codeblock-border),
+    inset -1px 0 0 var(--codeblock-border),
+    inset 0 1px 0 var(--codeblock-border);
+}
+
+.wb-codeblock-first + .wb-codeblock:not(.wb-codeblock-first) {
+  padding-top: 6px;
+}
+
+/* Adjacent code blocks with 0 blank lines (Issue #114): widen the transparent
+   border-top instead of adding vertical margin on .cm-line so CodeMirror's
+   getBoundingClientRect().height stays exact and .wb-fence-close (height: 0.6em)
+   is never compressed by border-bottom under global border-box. */
+.wb-codeblock-last + .wb-codeblock-first {
+  border-top-width: 12px;
+  border-top-left-radius: 6px 18px;
+  border-top-right-radius: 6px 18px;
+}
+
+.wb-codeblock-last {
+  border-bottom-left-radius: var(--radius-card);
+  border-bottom-right-radius: var(--radius-card);
+  padding-bottom: 5px;
+  box-shadow:
+    inset 1px 0 0 var(--codeblock-border),
+    inset -1px 0 0 var(--codeblock-border),
+    inset 0 -1px 0 var(--codeblock-border);
+}
+
+.wb-codeblock-first.wb-codeblock-last {
+  box-shadow: inset 0 0 0 1px var(--codeblock-border);
+}
+
+/* Scheme 3: Deep Slate dark code card (Issue #280) — strictly scoped to
+   fenced .wb-codeblock lines so prose, inline code & source mode stay isolated. */
+[data-code-theme='dark'] .wb-codeblock {
+  --codeblock-bg: var(--code-dark-bg);
+  --codeblock-header-bg: var(--code-dark-header-bg);
+  --codeblock-border: var(--code-dark-border);
+  --codeblock-header-rule: var(--code-dark-header-rule);
+  --rule: var(--code-dark-header-rule);
+  --codeblock-lang-fg: var(--code-dark-lang-fg);
+  --codeblock-btn-bg: var(--code-dark-btn-bg);
+  --codeblock-btn-hover-bg: var(--code-dark-btn-hover-bg);
+  --codeblock-btn-fg: var(--code-dark-btn-fg);
+  --ink: var(--code-dark-fg);
+  --ink-soft: var(--code-dark-operator);
+  --ink-faint: var(--code-dark-comment);
+  --code-keyword: var(--code-dark-keyword);
+  --code-string: var(--code-dark-string);
+  --code-comment: var(--code-dark-comment);
+  --code-number: var(--code-dark-number);
+  --code-type: var(--code-dark-type);
+  --code-function: var(--code-dark-function);
+  --code-operator: var(--code-dark-operator);
+  --code-invalid: var(--code-dark-invalid);
+  color: var(--code-dark-fg);
+}
+
+[data-code-theme='dark'] .wb-codeblock::selection,
+[data-code-theme='dark'] .wb-codeblock *::selection {
+  background: var(--code-dark-selection-bg);
+}
+
+[data-code-theme='dark'] .wb-codeblock .wb-fence-header-lang:hover,
+[data-code-theme='dark'] .wb-codeblock .wb-fence-copy-btn:hover,
+[data-code-theme='dark'] .wb-codeblock .wb-fence-send-btn:hover {
+  color: var(--code-dark-btn-hover-fg);
+}
+
+[data-code-theme='dark'] .wb-codeblock .wb-fence-copy-btn.is-copied {
+  background: var(--code-dark-copied-bg);
+  color: var(--code-dark-copied-fg);
+}
+
+.wb-fence {
+  color: var(--ink-faint);
+  font-size: 0.78em;
+}
+
+.wb-code-lang {
+  color: var(--ink-faint);
+  font-style: italic;
+}
+
+.wb-quote {
+  border-left: 2.5px solid var(--md-quote-border);
+  background: var(--md-quote-bg);
+  border-top-right-radius: var(--radius-md);
+  border-bottom-right-radius: var(--radius-md);
+  padding-left: 14px;
+  padding-right: 12px;
+  padding-top: 0.16em;
+  padding-bottom: 0.16em;
+  color: var(--ink-soft);
+}
+
+.wb-quote-d2 {
+  border-left-color: var(--md-quote-border-d2);
+}
+
+.wb-quote-d3 {
+  border-left-color: var(--md-quote-border-d3);
+}
+
+.wb-quote + .wb-quote {
+  border-top-right-radius: 0;
+}
+
+.wb-quote:has(+ .wb-quote) {
+  border-bottom-right-radius: 0;
+}
+
+/* Prose first-line indent and inline tabs in hybrid mode (ADR 0012 §2.5):
+   - Leading `\t` on prose, blockquote, and blank-tab lines uses `.cm-line.wb-para-tab-line`
+     (`tab-size: 2em`) directly on the `.cm-line` block container without wrapping `\t`
+     in an `inline-block` `<span>`, avoiding nested `RenderBlockFlow` ghost carets in
+     macOS WKWebView (#356) while keeping zero `.cm-line` vertical margin.
+   - Mid-paragraph inline `\t` (#235) continues to use `.wb-para-tab` so an inline tab
+     between text renders at a fixed `2em` width rather than snapping to a smaller
+     remainder of a tab stop. */
+.cm-line.wb-para-tab-line {
+  tab-size: 2em;
+}
+
+.wb-para-tab {
+  display: inline-block;
+  min-width: 2em;
+  tab-size: 2em;
+}
+
+/* GFM alert blocks (ADR 0012 §2.3, Issue #309) */
+.wb-alert {
+  padding-left: 16px;
+  padding-right: 12px;
+  padding-top: 0.16em;
+  padding-bottom: 0.16em;
+  border-top-right-radius: var(--radius-md);
+  border-bottom-right-radius: var(--radius-md);
+}
+
+.wb-alert + .wb-alert {
+  border-top-right-radius: 0;
+}
+
+.wb-alert:has(+ .wb-alert) {
+  border-bottom-right-radius: 0;
+}
+
+.wb-alert-note {
+  border-left: 3px solid var(--alert-note-border);
+  background-color: var(--alert-note-bg);
+}
+
+.wb-alert-tip {
+  border-left: 3px solid var(--alert-tip-border);
+  background-color: var(--alert-tip-bg);
+}
+
+.wb-alert-important {
+  border-left: 3px solid var(--alert-important-border);
+  background-color: var(--alert-important-bg);
+}
+
+.wb-alert-warning {
+  border-left: 3px solid var(--alert-warning-border);
+  background-color: var(--alert-warning-bg);
+}
+
+.wb-alert-caution {
+  border-left: 3px solid var(--alert-caution-border);
+  background-color: var(--alert-caution-bg);
+}
+
+/* Alert header widget — replaces the first line (`> [!NOTE]`). Keep inline-flex
+   (never block `display: flex`) so CM6's surrounding inline `.cm-widgetBuffer`
+   elements stay on the same line box instead of forcing empty lines above/below. */
+.wb-alert:has(.wb-alert-header) {
+  padding-top: 0.36em;
+  padding-bottom: 0.12em;
+  line-height: 1.35;
+}
+
+.wb-alert-header {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  gap: 0.4em;
+  font-weight: 600;
+  font-size: 0.93em;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  user-select: none;
+}
+
+.wb-alert-header-note {
+  color: var(--alert-note-title);
+}
+
+.wb-alert-header-tip {
+  color: var(--alert-tip-title);
+}
+
+.wb-alert-header-important {
+  color: var(--alert-important-title);
+}
+
+.wb-alert-header-warning {
+  color: var(--alert-warning-title);
+}
+
+.wb-alert-header-caution {
+  color: var(--alert-caution-title);
+}
+
+.wb-alert-header-note .wb-alert-icon::before {
+  content: 'ℹ';
+}
+
+.wb-alert-header-tip .wb-alert-icon::before {
+  content: '✦';
+}
+
+.wb-alert-header-important .wb-alert-icon::before {
+  content: '◆';
+}
+
+.wb-alert-header-warning .wb-alert-icon::before {
+  content: '⚠';
+}
+
+.wb-alert-header-caution .wb-alert-icon::before {
+  content: '✖';
+}
+
+.wb-bullet {
+  color: var(--ink-3);
+  padding-right: 0.35em;
+}
+
+.wb-list-ordered {
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+  padding-right: 0.25em;
+}
+
+.wb-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  box-sizing: border-box;
+  width: 1.15em;
+  height: 1.15em;
+  margin: 0 0.45em 0 0.1em;
+  vertical-align: -0.2em;
+  border: 1.5px solid var(--ink-faint);
+  border-radius: 0.25em;
+  background: var(--paper-raised);
+  cursor: default;
+}
+
+.wb-checkbox:hover {
+  border-color: var(--ink-soft);
+}
+
+.wb-checkbox:checked {
+  background: var(--md-checkbox-accent);
+  border-color: var(--md-checkbox-accent);
+}
+
+.wb-checkbox:checked::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0.32em;
+  height: 0.56em;
+  box-sizing: border-box;
+  border: solid var(--surface);
+  border-width: 0 0.14em 0.14em 0;
+  transform: translate(-50%, -61%) rotate(45deg);
+}
+
+.wb-hr {
+  /* The rule text is hidden; draw the rule on the line itself. */
+  background-image: linear-gradient(
+    to bottom,
+    transparent calc(50% - 0.5px),
+    var(--rule) calc(50% - 0.5px),
+    var(--rule) calc(50% + 0.5px),
+    transparent calc(50% + 0.5px)
+  );
+  height: 1.2em;
+}
+
+.wb-setext-underline {
+  color: var(--ink-faint);
+}
+
+.wb-image {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-control);
+}
+
+.wb-image-wrap {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.wb-image-block {
+  display: block;
+  width: 100%;
+  margin: 0.45em 0;
+}
+
+.wb-image-frame {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  line-height: 0;
+  border-radius: var(--radius-control);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.wb-image-frame .wb-image {
+  display: block;
+  -webkit-user-drag: none;
+}
+
+.wb-image-frame.is-resizing {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 1px;
+  user-select: none;
+}
+
+.wb-image-resize-handle {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1.5px solid var(--accent);
+  box-shadow: var(--shadow-focus);
+  cursor: nwse-resize;
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease;
+  touch-action: none;
+}
+
+.wb-image-resize-handle::before {
+  content: '';
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--accent);
+  border-bottom: 1.5px solid var(--accent);
+  border-bottom-right-radius: var(--radius-2xs);
+}
+
+.wb-image-frame:hover .wb-image-resize-handle,
+.wb-image-frame.is-resizing .wb-image-resize-handle {
+  opacity: 0.96;
+}
+
+.wb-image-frame.is-resizing .wb-image-resize-handle::after {
+  content: attr(data-size);
+  position: absolute;
+  right: 0;
+  bottom: 20px;
+  padding: 2px 6px;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--shadow-focus);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.wb-image-caption {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.86em;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.wb-icon {
+  display: block;
+  flex-shrink: 0;
+}
+
+.wb-image-broken {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-family: var(--font-ui);
+  font-size: 0.82em;
+  color: var(--ink-faint);
+  background: var(--code-bg);
+  border: 1px dashed var(--rule);
+  border-radius: var(--radius-control);
+  padding: 0.35em 0.8em;
+}
+
+.wb-table-raw {
+  font-family: var(--mono-font);
+  font-size: 0.92em;
+}
+
+/* Floating image size context menu (mounted on document.body, Issue #61). */
+.wb-image-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 144px;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-focus);
+  padding: 5px;
+  font-family: var(--font-ui);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  outline: none;
+}
+
+.wb-image-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  width: 100%;
+  border: none;
+  border-radius: var(--radius-input);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  text-align: left;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+
+.wb-image-menu-item:hover,
+.wb-image-menu-item:focus-visible {
+  background: var(--surface-2);
+  outline: none;
+}
+
+.wb-image-menu-item.is-active {
+  background: var(--accent-soft-panel);
+  color: var(--accent);
+}
+
+.wb-image-menu-check {
+  width: 14px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wb-image-menu-sep {
+  height: 1px;
+  background: var(--rule);
+  margin: 3px 4px;
+}
+
+/* Search panel */
+.wb-search-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 6px 10px;
+  font-family: var(--font-ui);
+  font-size: var(--text-ui);
+  background: var(--paper-raised);
+  border-bottom: 1px solid var(--line);
+}
+.wb-search-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+.wb-search-input {
+  flex: 0 1 220px;
+  padding: 3px 7px;
+  border: 1px solid var(--ink-faint);
+  border-radius: var(--radius-input);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+.wb-markdown-root .wb-search-row {
+  flex-wrap: wrap;
+}
+.wb-search-options {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+}
+.wb-markdown-root .wb-search-input {
+  flex: 1 1 110px;
+  min-width: min(80px, 100%);
+  max-width: 220px;
+}
+.wb-split-editor .wb-search-input {
+  max-width: none;
+}
+.wb-search-action {
+  white-space: nowrap;
+  max-width: 100%;
+  padding-inline: min(8px, 7%);
+}
+.wb-search-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.wb-search-input::placeholder {
+  color: var(--ink-3);
+}
+.wb-search-count {
+  min-width: 44px;
+  color: var(--ink-soft);
+  font-size: var(--text-md);
+  text-align: right;
+}
+.wb-search-btn {
+  border: 1px solid var(--ink-faint);
+  border-radius: var(--radius-input);
+  background: var(--paper);
+  color: var(--ink);
+  padding: 2px 8px;
+  font: inherit;
+  cursor: pointer;
+}
+.wb-search-btn:hover {
+  border-color: var(--accent);
+}
+.wb-search-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 6px;
+}
+.wb-search-toggle {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink-soft);
+  font-size: var(--text-md);
+  cursor: pointer;
+}
+.wb-search-close {
+  margin-left: auto;
+  border: none;
+  background: none;
+  font-size: var(--text-lg);
+  color: var(--ink-soft);
+}
+
+/* Block math: rendered replacement + live preview under revealed source. */
+.wb-blockmath {
+  display: block;
+  padding: 14px 16px;
+  margin: 10px 0;
+  text-align: center;
+  overflow-x: auto;
+  cursor: default;
+  border-radius: var(--radius-md);
+  background: var(--paper-raised);
+}
+
+.wb-blockmath-preview {
+  border: 1px dashed var(--rule);
+  background: transparent;
+}
+
+.wb-blockmath .wb-math-raw,
+.wb-inlinemath .wb-math-raw {
+  font-family: var(--mono-font);
+  font-size: 0.86em;
+  color: var(--ink-soft);
+}
+
+.wb-inlinemath {
+  cursor: default;
+}
+
+.wb-math-delim {
+  color: var(--ink-faint);
+}
+
+/* Front matter: quiet monospace box; delimiter lines collapse to rules. */
+.wb-frontmatter {
+  font-family: var(--mono-font);
+  font-size: 0.82em;
+  color: var(--ink-soft);
+  background: var(--paper-raised);
+}
+
+.wb-frontmatter-delim {
+  background-image: linear-gradient(
+    to bottom,
+    transparent calc(50% - 0.5px),
+    var(--rule) calc(50% - 0.5px),
+    var(--rule) calc(50% + 0.5px),
+    transparent calc(50% + 0.5px)
+  );
+}
+
+/* Fence chrome: opening line becomes a header bar with language picker on the
+   left and copy button on the right (Issue #60 / #112); keeps the subtle
+   header divider above the code body while removing the bottom rule on the
+   closing line. */
+.wb-fence-header {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  vertical-align: middle;
+  gap: var(--gap);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 1.75em;
+  margin-top: 2px;
+  margin-bottom: 0;
+  padding: 2px 0 5px;
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--font-ui);
+  user-select: none;
+}
+
+.wb-fence-header-lang,
+.wb-fence-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border: none;
+  border-radius: var(--radius-input);
+  color: var(--codeblock-btn-fg);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  padding: 2px 8px;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-fence-header-lang {
+  background: var(--codeblock-btn-bg);
+  color: var(--codeblock-lang-fg);
+  font-family: var(--mono-font);
+  font-weight: 500;
+}
+
+.wb-fence-copy-btn {
+  background: transparent;
+}
+
+.wb-fence-header-lang:hover,
+.wb-fence-copy-btn:hover {
+  background: var(--codeblock-btn-hover-bg);
+  color: var(--ink);
+}
+
+.wb-fence-header-lang:active,
+.wb-fence-copy-btn:active {
+  background: var(--codeblock-btn-hover-bg);
+  transform: translateY(0.5px);
+}
+
+.wb-fence-header-lang:focus-visible,
+.wb-fence-copy-btn:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.wb-fence-lang-empty {
+  color: var(--ink-faint);
+}
+
+.wb-fence-lang-caret {
+  display: inline-flex;
+  align-items: center;
+  color: inherit;
+  opacity: 0.72;
+}
+
+.wb-fence-copied-label {
+  display: none;
+}
+
+.wb-fence-copy-btn.is-copied {
+  background: var(--accent-soft-panel);
+  color: var(--accent);
+}
+
+.wb-fence-copy-btn.is-copied .wb-fence-copy-label {
+  display: none;
+}
+
+.wb-fence-copy-btn.is-copied .wb-fence-copied-label {
+  display: inline;
+}
+
+.wb-fence-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.wb-fence-send-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--radius-input);
+  background: transparent;
+  color: var(--codeblock-btn-fg);
+  padding: 3px 6px;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-fence-send-btn:hover {
+  background: var(--codeblock-btn-hover-bg);
+  color: var(--ink);
+}
+
+.wb-fence-send-btn:active {
+  background: var(--codeblock-btn-hover-bg);
+  transform: translateY(0.5px);
+}
+
+.wb-fence-send-btn:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Floating searchable language picker popover (mounted on document.body). */
+.wb-lang-picker {
+  position: fixed;
+  z-index: 1000;
+  width: 224px;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-focus);
+  padding: 6px;
+  font-family: var(--font-ui);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.wb-lang-picker-input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-input);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  padding: 5px 8px;
+  outline: none;
+}
+
+.wb-lang-picker-input:focus {
+  border-color: var(--accent);
+}
+
+.wb-lang-picker-input::placeholder {
+  color: var(--ink-3);
+}
+
+.wb-lang-picker-list {
+  max-height: 232px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.wb-lang-picker-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  width: 100%;
+  border: none;
+  border-radius: var(--radius-input);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  text-align: left;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+
+.wb-lang-picker-item.is-active {
+  background: var(--accent-soft-panel);
+  color: var(--accent);
+}
+
+.wb-lang-picker-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-lang-picker-check {
+  color: var(--accent);
+}
+
+.wb-lang-picker-tag {
+  font-family: var(--mono-font);
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+  flex-shrink: 0;
+}
+
+.wb-lang-picker-item.is-active .wb-lang-picker-tag {
+  color: var(--accent);
+}
+
+.wb-lang-picker-empty {
+  padding: 10px 8px;
+  text-align: center;
+  font-size: var(--text-md);
+  color: var(--ink-3);
+}
+
+.wb-fence-close {
+  height: 0.6em;
+}
+
+/* KaTeX error rendering uses the palette's invalid-token color, not the
+   library default red. */
+.katex-error {
+  color: var(--code-invalid) !important;
+}
+
+/* Mermaid diagrams: rendered replacement + live preview under raw source. */
+.wb-mermaid {
+  position: relative;
+  display: block;
+  padding: 10px 14px;
+  margin: 4px 0;
+  text-align: center;
+  cursor: default;
+  border-radius: var(--radius-md);
+  background: var(--paper-raised);
+}
+
+.wb-mermaid-body {
+  display: block;
+}
+
+.wb-mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Hover action pill on rendered Mermaid blocks (ADR 0022, Issue #311): zero noise at rest */
+.wb-mermaid-hoverbar {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  padding: var(--space-0-5);
+  border-radius: var(--radius-btn);
+  border: 1px solid var(--ms-pill-border);
+  background: var(--ms-pill-bg);
+  box-shadow: var(--ms-pill-shadow);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-standard);
+}
+
+.wb-mermaid:hover .wb-mermaid-hoverbar,
+.wb-mermaid:focus-within .wb-mermaid-hoverbar {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.wb-mermaid-hover-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-input);
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
+}
+
+.wb-mermaid-hover-btn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.wb-mermaid-hover-btn-primary {
+  background: var(--sb-c1-pill-soft);
+  color: var(--sb-c1-strong);
+  font-weight: 500;
+}
+
+.wb-mermaid-hover-btn-primary:hover {
+  background: var(--sb-c1-pill-hover);
+  color: var(--sb-c1-strong);
+}
+
+.wb-mermaid-hover-sep {
+  width: 1px;
+  height: 12px;
+  background: var(--line);
+}
+
+.wb-mermaid-preview {
+  border: 1px dashed var(--rule);
+  background: transparent;
+}
+
+.wb-mermaid-pending {
+  padding: 18px 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  color: var(--ink-faint);
+}
+
+.wb-mermaid-error {
+  padding: 8px 0;
+  font-family: var(--mono-font);
+  font-size: 0.82em;
+  color: var(--code-invalid);
+  white-space: pre-wrap;
+  text-align: left;
+}
+
+/* Block HTML hybrid rendering (ADR 0013 §2.1, ADR 0008, Issue #57) */
+.wb-blockhtml {
+  display: block;
+  margin: 6px 0;
+  padding: 2px 0;
+  cursor: default;
+  color: var(--ink);
+  white-space: normal;
+  overflow-x: auto;
+}
+
+.wb-blockhtml-preview {
+  padding: 8px 12px;
+  border: 1px dashed var(--rule);
+  border-radius: var(--radius-md);
+  background: transparent;
+}
+
+.wb-blockhtml-raw {
+  font-family: var(--mono-font);
+  font-size: 0.86em;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+  padding: 4px 0;
+}
+
+.wb-blockhtml > :first-child {
+  margin-top: 0;
+}
+
+.wb-blockhtml > :last-child {
+  margin-bottom: 0;
+}
+
+.wb-blockhtml details {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+  background: var(--paper-raised);
+}
+
+.wb-blockhtml summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink);
+  user-select: none;
+}
+
+.wb-blockhtml details[open] > summary {
+  margin-bottom: 8px;
+}
+
+.wb-blockhtml figure {
+  margin: 8px 0;
+  text-align: center;
+}
+
+.wb-blockhtml figcaption {
+  margin-top: 6px;
+  font-size: 0.86em;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.wb-blockhtml table {
+  border-collapse: collapse;
+  margin: 4px 0;
+  max-width: 100%;
+  font-size: 0.93em;
+  line-height: 1.55;
+}
+
+.wb-blockhtml caption {
+  caption-side: top;
+  margin-bottom: 6px;
+  font-size: 0.9em;
+  color: var(--ink-soft);
+  text-align: left;
+}
+
+.wb-blockhtml th,
+.wb-blockhtml td {
+  border: 1px solid var(--rule);
+  padding: 6px 12px;
+  text-align: left;
+}
+
+.wb-blockhtml th {
+  background: var(--paper-raised);
+  font-weight: 600;
+}
+
+.wb-blockhtml blockquote {
+  margin: 6px 0;
+  padding: 2px 0 2px 16px;
+  border-left: 3px solid var(--rule);
+  color: var(--ink-soft);
+}
+
+.wb-blockhtml pre {
+  background: var(--code-bg);
+  border-radius: var(--radius-md);
+  padding: 10px 14px;
+  overflow-x: auto;
+  font-family: var(--mono-font);
+  font-size: 0.92em;
+  line-height: 1.6;
+  margin: 6px 0;
+}
+
+.wb-blockhtml pre code {
+  background: none;
+  padding: 0;
+  font-size: 1em;
+}
+
+.wb-blockhtml code,
+.wb-blockhtml samp {
+  font-family: var(--mono-font);
+  font-size: 0.9em;
+  background: var(--code-bg);
+  border-radius: var(--radius-sm);
+  padding: 0.08em 0.25em;
+}
+
+.wb-blockhtml kbd {
+  font-family: var(--mono-font);
+  font-size: 0.86em;
+  padding: 0.1em 0.38em;
+  border: 1px solid var(--line-2);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-control);
+  background: var(--paper-raised);
+  color: var(--ink);
+}
+
+.wb-blockhtml mark {
+  background: var(--mark-bg);
+  color: inherit;
+  border-radius: var(--radius-xs);
+}
+
+.wb-blockhtml sup,
+.wb-blockhtml sub {
+  font-size: 0.78em;
+  line-height: 0;
+}
+
+.wb-blockhtml sup {
+  vertical-align: super;
+}
+
+.wb-blockhtml sub {
+  vertical-align: sub;
+}
+
+.wb-blockhtml hr {
+  border: none;
+  border-top: 1px solid var(--rule);
+  margin: 12px 0;
+}
+
+.wb-blockhtml ul,
+.wb-blockhtml ol {
+  margin: 6px 0;
+  padding-left: 1.6em;
+}
+
+.wb-blockhtml dl {
+  margin: 6px 0;
+}
+
+.wb-blockhtml dt {
+  font-weight: 700;
+}
+
+.wb-blockhtml dd {
+  margin: 2px 0 6px 1.4em;
+  color: var(--ink-soft);
+}
+
+.wb-blockhtml a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-soft);
+  text-underline-offset: 2px;
+}
+
+.wb-blockhtml img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-control);
+}
+
+/* Tables: editable grid replacing the table source (ADR 0008 §2.4, Issues #62, #140).
+   Two-layer container: outer `.wb-table` keeps `overflow: visible` for the
+   floating toolbar & outer `+` inserters; inner `.wb-table-scroll` owns
+   horizontal scrolling for wide tables. */
+.wb-table {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: 12px 0;
+  padding: 0;
+  overflow: visible;
+  cursor: default;
+}
+
+.wb-table-scroll {
+  width: 100%;
+  max-width: 100%;
+  padding: 0 0 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .wb-table-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--table-scrollbar-thumb) var(--table-scrollbar-track);
+  }
+}
+
+.wb-table-scroll::-webkit-scrollbar {
+  height: 10px;
+}
+
+.wb-table-scroll::-webkit-scrollbar-track {
+  background: var(--table-scrollbar-track);
+  border-radius: var(--radius-pill);
+}
+
+.wb-table-scroll::-webkit-scrollbar-thumb {
+  background-color: var(--table-scrollbar-thumb);
+  border: 2px solid transparent;
+  background-clip: content-box;
+  border-radius: var(--radius-pill);
+}
+
+.wb-table-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: var(--table-scrollbar-thumb-hover);
+}
+
+.wb-table-scroll::-webkit-scrollbar-thumb:active {
+  background-color: var(--table-scrollbar-thumb-active);
+}
+
+/* Floating table toolbar (Issue #140, scheme 2A): pinned above `.wb-table`
+   (never obscuring row 0) and unaffected by `.wb-table-scroll` horizontal scroll. */
+.wb-table-toolbar {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 10px);
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  max-width: 100%;
+  padding: 3px 4px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  font-family: var(--font-ui);
+  user-select: none;
+  -webkit-user-select: none;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(2px);
+  transition:
+    opacity var(--dur-fast) ease,
+    transform var(--dur-fast) ease;
+}
+
+/* Invisible hover bridge between toolbar and table top edge so moving the
+   pointer up from the table never loses `:hover`. */
+.wb-table-toolbar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 12px;
+}
+
+.wb-table-toolbar.wb-table-toolbar-bottom {
+  top: calc(100% + 8px);
+  bottom: auto;
+  transform: translateY(-2px);
+}
+
+.wb-table-toolbar.wb-table-toolbar-bottom::after {
+  top: auto;
+  bottom: 100%;
+  height: 10px;
+}
+
+.wb-table:hover > .wb-table-toolbar,
+.wb-table:focus-within > .wb-table-toolbar {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+.wb-table-tb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-table-tb-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.wb-table-tb-btn:active:not(:disabled) {
+  background: var(--hover);
+  transform: translateY(0.5px);
+}
+
+.wb-table-tb-btn.is-active {
+  background: var(--accent-soft-panel);
+  color: var(--accent);
+}
+
+.wb-table-tb-btn.is-active:hover:not(:disabled) {
+  background: var(--accent-soft-panel);
+  color: var(--accent);
+}
+
+.wb-table-tb-btn.wb-table-tb-danger:hover:not(:disabled) {
+  background: var(--alert-caution-bg);
+  color: var(--danger);
+}
+
+.wb-table-tb-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+.wb-table-tb-sep {
+  display: inline-block;
+  width: 1px;
+  height: 14px;
+  margin: 0 2px;
+  background: var(--line);
+  flex-shrink: 0;
+}
+
+.wb-table-tb-reset-slot {
+  display: inline-flex;
+  align-items: center;
+}
+
+.wb-table-tb-reset-slot[hidden] {
+  display: none;
+}
+
+/* Shared divider `+` row/column inserter buttons & 2px preview line (Issue #140).
+   Mounted on the outer left/top margin so interior cell borders stay free for
+   Phase 2 (#141) drag-resize handles. */
+.wb-table-plus-btn {
+  position: absolute;
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink-2);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--dur-fast) ease,
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-table-plus-row {
+  transform: translateY(-50%);
+}
+
+.wb-table-plus-col {
+  transform: translateX(-50%);
+}
+
+.wb-table-plus-btn.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.wb-table-plus-btn:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface);
+}
+
+.wb-table-insert-line {
+  position: absolute;
+  z-index: 18;
+  border-radius: var(--radius-2xs);
+  background: var(--accent);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease;
+}
+
+.wb-table-insert-line.is-visible {
+  opacity: 1;
+}
+
+/* Shared drag-resize guide line & border hover cursors (Issue #141). */
+.wb-table-resize-guide {
+  position: absolute;
+  z-index: 19;
+  border-radius: var(--radius-2xs);
+  background: var(--accent-soft);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease;
+}
+
+.wb-table-resize-guide.is-visible {
+  opacity: 0.72;
+}
+
+.wb-table-resize-guide.is-dragging {
+  background: var(--accent);
+  opacity: 1;
+}
+
+.wb-table-grid[data-resize-cursor='col'],
+.wb-table-grid[data-resize-cursor='col'] .wb-table-cell {
+  cursor: col-resize;
+}
+
+.wb-table-grid[data-resize-cursor='row'],
+.wb-table-grid[data-resize-cursor='row'] .wb-table-cell {
+  cursor: row-resize;
+}
+
+.wb-table-grid {
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.93em;
+  line-height: 1.55;
+}
+
+.wb-table-cell {
+  border: 1px solid var(--md-table-border);
+  padding: 7px 12px;
+  height: 1.9em;
+  vertical-align: top;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  outline: none;
+  cursor: text;
+}
+
+.wb-table-cell img {
+  max-width: 100%;
+  height: auto;
+}
+
+.wb-table-cell:focus {
+  background: var(--md-table-head-bg);
+  box-shadow: inset 0 0 0 1px var(--md-quote-border);
+}
+
+th.wb-table-cell {
+  font-weight: 600;
+  background: var(--md-table-head-bg);
+}

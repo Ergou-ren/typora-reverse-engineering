@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import zh from './zh'
-import en from './en'
+import zh, { zhShards } from './zh'
+import en, { enShards } from './en'
 import { t, tn, setLocale, resetLocaleForTests, detectLocale } from './index'
 
 beforeEach(() => {
@@ -35,6 +35,30 @@ describe('key-set parity', () => {
     for (const base of ones) {
       expect(keys).toContain(`${base}.other`)
     }
+  })
+
+  it('modular domain shards have zero duplicate keys and exact shard-to-pack parity (Issue #360)', () => {
+    expect(Object.keys(zhShards).sort()).toEqual(Object.keys(enShards).sort())
+    const seenZh = new Set<string>()
+    const dupZh: string[] = []
+    for (const [domain, shard] of Object.entries(zhShards)) {
+      for (const k of Object.keys(shard)) {
+        if (seenZh.has(k)) dupZh.push(`${domain}:${k}`)
+        seenZh.add(k)
+      }
+    }
+    const seenEn = new Set<string>()
+    const dupEn: string[] = []
+    for (const [domain, shard] of Object.entries(enShards)) {
+      for (const k of Object.keys(shard)) {
+        if (seenEn.has(k)) dupEn.push(`${domain}:${k}`)
+        seenEn.add(k)
+      }
+    }
+    expect(dupZh).toEqual([])
+    expect(dupEn).toEqual([])
+    expect(seenZh.size).toBe(Object.keys(zh).length)
+    expect(seenEn.size).toBe(Object.keys(en).length)
   })
 })
 

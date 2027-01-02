@@ -1,0 +1,559 @@
+:root {
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-ui);
+}
+
+::selection {
+  background: var(--selection-bg);
+}
+
+input[type='checkbox'] {
+  accent-color: var(--accent);
+}
+
+.wb-app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* Top strip: 38px unified bar with drag region and macOS traffic-light safe zone (Issue #276). */
+.wb-titlestrip {
+  height: var(--chrome-titlebar-h);
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0 var(--space-3-5);
+  position: relative;
+  background: var(--sidebar);
+  border-bottom: 1px solid var(--sb-rail-sep);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.wb-titlestrip[data-os='mac'] {
+  padding-left: 78px;
+}
+
+.wb-titlestrip-left {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  min-width: 0;
+  pointer-events: none;
+}
+
+.wb-titlestrip-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.wb-topbar-btn {
+  pointer-events: auto;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-btn);
+  background: transparent;
+  color: var(--sb-ink-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-topbar-btn:hover {
+  background: var(--sb-hover);
+  color: var(--sb-ink-strong);
+}
+
+.wb-topbar-btn.active {
+  background: var(--sb-c1-pill-bg);
+  color: var(--sb-c1-strong);
+}
+
+.wb-topbar-btn.active:hover {
+  background: var(--sb-c1-pill-hover);
+}
+
+.wb-topbar-cmdpill {
+  pointer-events: auto;
+  height: 24px;
+  padding: 0 7px 0 8px;
+  border-radius: var(--radius-btn);
+  background: var(--stage-pill-bg);
+  border: 1px solid var(--stage-pill-border);
+  box-shadow: var(--stage-pill-shadow);
+  color: var(--sb-ink-3);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  flex-shrink: 0;
+  font-family: var(--font-ui);
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+
+.wb-topbar-cmdpill:hover {
+  background: var(--sb-card-hover);
+  border-color: var(--stage-card-focus-border);
+  color: var(--sb-ink-strong);
+}
+
+.wb-topbar-kbd {
+  font-family: var(--mono-font);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--sb-ink-3);
+  background: var(--stage-kbd-bg);
+  padding: 0.5px 4.5px;
+  border-radius: var(--radius-control);
+  pointer-events: none;
+}
+
+.wb-topbar-btn .wb-icon,
+.wb-topbar-cmdpill .wb-icon {
+  pointer-events: none;
+}
+
+.wb-editor-scroll {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 8px 24px 48px;
+}
+
+.wb-editor-column {
+  max-width: var(--editor-line-width);
+  margin: 0 auto;
+}
+
+.cm-editor {
+  background: transparent;
+}
+
+.cm-editor.cm-focused {
+  outline: none;
+}
+
+.cm-editor .cm-selectionBackground {
+  background: var(--selection-bg-unfocused) !important;
+}
+
+.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+  background: var(--selection-bg) !important;
+}
+
+.cm-editor .cm-cursor,
+.cm-editor .cm-dropCursor {
+  border-left-color: var(--accent);
+}
+
+.cm-editor .cm-searchMatch {
+  background-color: var(--search-match-bg);
+  border-radius: var(--radius-xs);
+}
+
+.cm-editor .cm-searchMatch.cm-searchMatch-selected {
+  background-color: var(--search-match-selected-bg);
+  outline: 1px solid var(--accent);
+}
+
+.cm-editor .cm-panels {
+  background-color: var(--paper-raised);
+  color: var(--ink);
+}
+
+.cm-editor .cm-panels-top {
+  border-bottom: none;
+}
+
+.cm-editor .cm-panels-bottom {
+  border-top: 1px solid var(--line);
+}
+
+.cm-editor .cm-tooltip {
+  background-color: var(--surface);
+  border: 1px solid var(--line-2);
+  color: var(--ink);
+}
+
+.cm-content {
+  caret-color: var(--accent);
+  padding: 0;
+  min-width: 0;
+  max-width: 100%;
+  text-autospace: ideograph-alpha ideograph-numeric;
+  hanging-punctuation: allow-end;
+}
+
+.cm-scroller,
+.wb-editor-column .cm-editor > .cm-scroller {
+  overflow: visible;
+}
+
+.cm-line {
+  padding: 0.1em 2px;
+}
+
+/* Compact visual spacing for single paragraph/block-separator blank lines in
+   hybrid mode (Issue #190, Option B). Box-internal properties only — never
+   add vertical margin on .cm-line so CM6 HeightMap & split scrollSync stay exact. */
+.cm-line.wb-para-gap {
+  font-size: 0.65em;
+  line-height: 1;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* Hybrid-mode marks */
+.wb-strong {
+  font-weight: 700;
+}
+
+.wb-em {
+  font-style: italic;
+}
+
+.wb-code {
+  font-family: var(--mono-font);
+  font-size: 0.9em;
+  color: var(--md-inline-code-fg);
+  background: var(--md-inline-code-bg);
+  border: 1px solid var(--md-inline-code-border);
+  border-radius: var(--radius-input);
+  padding: 0.08em 0.36em;
+}
+
+.wb-strike {
+  text-decoration: line-through;
+  text-decoration-color: var(--ink-faint);
+}
+
+.wb-mark {
+  background: var(--mark-bg);
+  border-radius: var(--radius-xs);
+}
+
+.wb-sup,
+.wb-sub {
+  font-size: 0.78em;
+  line-height: 0;
+}
+
+.wb-sup {
+  vertical-align: super;
+}
+
+.wb-sub {
+  vertical-align: sub;
+}
+
+.wb-link {
+  color: var(--md-link);
+  text-decoration: underline;
+  text-decoration-color: var(--md-link-underline);
+  text-underline-offset: 2.5px;
+}
+
+/* Wikilink hybrid rendering (ADR 0017 §2.1, Issue #177) */
+.wb-wikilink {
+  color: var(--md-link);
+  text-decoration: underline;
+  text-decoration-color: var(--md-link-underline);
+  text-underline-offset: 2.5px;
+}
+
+.wb-wikilink-missing {
+  color: var(--wikilink-missing);
+  text-decoration: underline dashed;
+  text-decoration-color: var(--wikilink-missing);
+  text-underline-offset: 3px;
+}
+
+/* CM6 Wikilink autocomplete popup (ADR 0017 §2.1, Issue #177) */
+.cm-tooltip.cm-tooltip-autocomplete {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-popover);
+  overflow: hidden;
+  font-family: inherit;
+  font-size: var(--text-ui);
+}
+
+.cm-tooltip.cm-tooltip-autocomplete > ul {
+  font-family: inherit;
+  max-height: 240px;
+  padding: 4px;
+}
+
+.cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 9px;
+  border-radius: var(--radius-input);
+  color: var(--ink);
+}
+
+.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--accent-soft-panel);
+  color: var(--ink);
+}
+
+.cm-tooltip.cm-tooltip-autocomplete .cm-completionLabel {
+  font-weight: 500;
+  color: inherit;
+}
+
+.cm-tooltip.cm-tooltip-autocomplete .cm-completionDetail {
+  margin-left: auto;
+  font-style: normal;
+  font-size: var(--text-md);
+  color: var(--ink-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+
+/* Undefined reference links/images stay plain text in hybrid mode (ADR 0012 §2.4),
+   overriding lezer's unconditional tags.link / tags.processingInstruction coloring. */
+.cm-line .wb-link-plain,
+.cm-line .wb-link-plain span {
+  color: inherit;
+}
+
+/* Link reference definition lines (ADR 0012 §2.4): muted, not hidden. */
+.cm-line.wb-link-def {
+  color: var(--ink-faint);
+  font-size: 0.9em;
+  opacity: 0.72;
+}
+
+/* Inline HTML hybrid rendering & comments (ADR 0013 §2.1, Issue #56) */
+.wb-inline-html kbd {
+  font-family: var(--mono-font);
+  font-size: 0.86em;
+  padding: 0.1em 0.38em;
+  border: 1px solid var(--line-2);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-control);
+  background: var(--paper-raised);
+  color: var(--ink);
+}
+
+.wb-inline-html mark {
+  background: var(--mark-bg);
+  color: inherit;
+  border-radius: var(--radius-xs);
+}
+
+.wb-inline-html sup,
+.wb-inline-html sub {
+  font-size: 0.78em;
+  line-height: 0;
+}
+
+.wb-inline-html sup {
+  vertical-align: super;
+}
+
+.wb-inline-html sub {
+  vertical-align: sub;
+}
+
+.wb-inline-html code,
+.wb-inline-html samp {
+  font-family: var(--mono-font);
+  font-size: 0.9em;
+  background: var(--code-bg);
+  border-radius: var(--radius-sm);
+  padding: 0.08em 0.25em;
+}
+
+.wb-inline-html a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-soft);
+  text-underline-offset: 2px;
+}
+
+.wb-inline-html img {
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+  border-radius: var(--radius-control);
+}
+
+.cm-line .wb-html-comment,
+.cm-line .wb-html-comment span,
+.cm-line.wb-html-comment {
+  color: var(--ink-faint);
+  opacity: 0.72;
+}
+
+.cm-content.wb-link-hover-mod,
+.cm-content.wb-link-hover-mod * {
+  cursor: pointer !important;
+}
+
+/* Headings H1–H6 (Issue #67, §10.2): CM6-safe vertical padding only (never
+   vertical margin on .cm-line so HeightMap and split scrollSync stay exact). */
+.wb-h1,
+.wb-h2,
+.wb-h3,
+.wb-h4,
+.wb-h5,
+.wb-h6 {
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.015em;
+}
+
+.wb-h1 {
+  font-size: 1.85em;
+  line-height: 1.28;
+  padding-top: 0.6em;
+  padding-bottom: 0.25em;
+  letter-spacing: -0.022em;
+}
+.cm-line:has(.wb-h1) {
+  border-bottom: 1px solid var(--md-h1-rule);
+  padding-bottom: 0.35em;
+}
+.wb-h2 {
+  font-size: 1.5em;
+  line-height: 1.32;
+  padding-top: 0.55em;
+  padding-bottom: 0.2em;
+}
+.wb-h3 {
+  font-size: 1.29em;
+  line-height: 1.38;
+  padding-top: 0.45em;
+  padding-bottom: 0.15em;
+  letter-spacing: -0.01em;
+}
+.wb-h4 {
+  font-size: 1.14em;
+  line-height: 1.42;
+  padding-top: 0.35em;
+  padding-bottom: 0.1em;
+}
+.wb-h5 {
+  font-size: 1em;
+  line-height: 1.45;
+  padding-top: 0.28em;
+  padding-bottom: 0.08em;
+}
+.wb-h6 {
+  font-size: 1em;
+  font-weight: 600;
+  line-height: 1.45;
+  padding-top: 0.24em;
+  padding-bottom: 0.06em;
+  color: var(--ink-soft);
+}
+/* Override Lezer's unconditional tags.heading (700 / --ink) inside H6 so H6
+   stays visually distinct from H5 in hybrid mode (Issue #137). */
+.cm-line .wb-h6,
+.cm-line .wb-h6 span:not(.wb-link):not(.wb-strong) {
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.cm-content > .cm-line:first-child.wb-h1,
+.cm-content > .cm-line:first-child.wb-h2,
+.cm-content > .cm-line:first-child.wb-h3,
+.cm-content > .cm-line:first-child.wb-h4,
+.cm-content > .cm-line:first-child.wb-h5,
+.cm-content > .cm-line:first-child.wb-h6 {
+  padding-top: 0;
+}
+
+/* Status bar */
+.wb-statusbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3-5);
+  height: 26px;
+  padding: 0 12px;
+  border-top: 1px solid var(--rule);
+  background: var(--paper-raised);
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+  font-family: var(--font-ui);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.wb-statusbar .spacer {
+  flex: 1;
+}
+
+.wb-perf {
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-error {
+  color: var(--accent);
+}
+
+/* ---- title strip workspace / focus label ---- */
+.wb-titlestrip-name {
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--sb-ink-2);
+  pointer-events: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-titlestrip-focus {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 260px);
+  font-weight: 500;
+  color: var(--sb-ink-3);
+}
