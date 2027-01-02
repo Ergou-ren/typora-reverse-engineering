@@ -66,11 +66,13 @@ export const AgentToolCallStrip = memo(function AgentToolCallStrip({
 export const AgentToolCallGroup = memo(function AgentToolCallGroup({
   items,
   summaryText,
+  wrapperTestId,
   toggleTestId = 'codex-tool-toggle',
   detailsTestId = 'codex-tool-details',
 }: {
   items: readonly SharedToolCallItem[]
   summaryText: string
+  wrapperTestId?: string
   toggleTestId?: string
   detailsTestId?: string
 }) {
@@ -79,7 +81,7 @@ export const AgentToolCallGroup = memo(function AgentToolCallGroup({
   const hasRunning = items.some((i) => i.status === 'running')
 
   return (
-    <div className="wb-agent-tool-group">
+    <div className="wb-agent-tool-group" data-testid={wrapperTestId}>
       <button
         type="button"
         className="wb-agent-tool-group-toggle"
@@ -102,7 +104,15 @@ export const AgentToolCallGroup = memo(function AgentToolCallGroup({
         <div className="wb-agent-tool-group-details" data-testid={detailsTestId}>
           {items.map((tool) => (
             <div key={tool.id} className="wb-agent-tool-group-row">
-              <div className="wb-agent-tool-group-row-title">{tool.title}</div>
+              <div className="wb-agent-tool-group-row-head">
+                <span className="wb-agent-tool-group-row-title">{tool.title}</span>
+                {tool.statusLabel && (
+                  <span className="wb-agent-tool-status">{tool.statusLabel}</span>
+                )}
+              </div>
+              {tool.locations && tool.locations.length > 0 && (
+                <div className="wb-agent-tool-locs">{tool.locations.join(', ')}</div>
+              )}
               {tool.input && <pre className="wb-agent-tool-pre">{tool.input}</pre>}
               {tool.output && (
                 <pre className="wb-agent-tool-pre wb-agent-tool-out">{tool.output}</pre>

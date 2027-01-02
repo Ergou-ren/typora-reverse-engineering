@@ -101,6 +101,9 @@ describe('CodexPanel UI — Scheme 1 Swiss Editorial + Empty State C (ADR 0024, 
     })
 
     expect(host.querySelector('[data-testid="codex-panel-empty"]')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-empty')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-empty-badge')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-action-row')).not.toBeNull()
     // Should NOT dump raw English PATH error; renders clean bilingual install card instead.
     expect(host.querySelector('.wb-codex-empty-error')).toBeNull()
     expect(host.querySelector('[data-testid="codex-install-card"]')).not.toBeNull()
@@ -194,14 +197,18 @@ describe('CodexPanel UI — Scheme 1 Swiss Editorial + Empty State C (ADR 0024, 
       await Promise.resolve()
     })
     expect(host.querySelector('[data-testid="codex-panel-connected"]')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-stream')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-stream-empty')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-composer-card')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-select')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-send-btn')).not.toBeNull()
 
-    // Click "+ @当前文档" -> attaches chip with exact line range 2-3.
+    // Click "@ 当前文档" -> attaches chip with unified @file · L2-L3 format (Issue #358).
     act(() => {
       host.querySelector<HTMLButtonElement>('[data-testid="codex-attach-doc-btn"]')!.click()
     })
     const chip = host.querySelector('[data-testid="codex-attached-chip"]')
-    expect(chip?.textContent).toContain('架构设计.md')
-    expect(chip?.textContent).toContain('2-3')
+    expect(chip?.textContent).toContain('@架构设计.md · L2-L3')
 
     // Type prompt and verify IME composition guards Mod+Enter against premature send.
     const textarea = host.querySelector<HTMLTextAreaElement>(
@@ -270,6 +277,13 @@ describe('CodexPanel UI — Scheme 1 Swiss Editorial + Empty State C (ADR 0024, 
         paths: [],
       })
     })
+
+    // Unified conversation stream structure matches AntigravityPanel (Issue #358).
+    expect(host.querySelector('.wb-agent-turn')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-user-card')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-assistant-block')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-tool-group')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-changed-files')).not.toBeNull()
 
     // Collapsible tool details start collapsed and expand on click.
     expect(host.querySelector('[data-testid="codex-tool-details"]')).toBeNull()

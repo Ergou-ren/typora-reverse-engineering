@@ -168,6 +168,9 @@ describe('AntigravityPanel (ADR 0025, Issue #332)', () => {
     })
 
     expect(host.querySelector('[data-testid="agy-empty-cold-start"]')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-empty')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-empty-badge')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-action-row')).not.toBeNull()
     const copyBtn = host.querySelector<HTMLButtonElement>('[data-testid="agy-copy-install-btn"]')
     expect(copyBtn).not.toBeNull()
 
@@ -197,10 +200,16 @@ describe('AntigravityPanel (ADR 0025, Issue #332)', () => {
 
     // Auto-probe -> auto-connect enters connected stream directly without manual click (Issue #347).
     expect(h.antigravityConnect).toHaveBeenCalledWith('/ws')
+    expect(host.querySelector('.wb-agent-stream')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-stream-empty')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-composer-card')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-select')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-send-btn')).not.toBeNull()
     expect(host.querySelector('[data-testid="agy-model-select"]')?.textContent).toContain(
       'Gemini 3 Pro',
     )
-    expect(host.querySelector('[data-testid="agy-sandbox-pill"]')).not.toBeNull()
+    // Redundant bottom static sandbox pill is removed in unified composer (Issue #358).
+    expect(host.querySelector('[data-testid="agy-sandbox-pill"]')).toBeNull()
 
     // Attach @ Current Doc -> should pick up relative path + CM6 selection lines L3-L8
     const attachBtn = host.querySelector<HTMLButtonElement>('[data-testid="agy-attach-doc-btn"]')!
@@ -282,6 +291,13 @@ describe('AntigravityPanel (ADR 0025, Issue #332)', () => {
         ],
       })
     })
+
+    // Unified conversation stream structure & zero redundant uppercase Antigravity eyebrow
+    expect(host.querySelector('.wb-agent-user-card')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-assistant-block')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-tool-group')).not.toBeNull()
+    expect(host.querySelector('.wb-agent-changed-files')).not.toBeNull()
+    expect(host.querySelector('.wb-agy-eyebrow')).toBeNull()
 
     // XSS safety: zero <script> elements and zero javascript: hrefs
     expect(host.querySelectorAll('script')).toHaveLength(0)

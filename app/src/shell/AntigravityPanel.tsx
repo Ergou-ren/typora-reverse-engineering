@@ -7,11 +7,9 @@ import { platform } from '../platform'
 import type { AntigravityFileRef, Platform } from '../platform/types'
 import {
   AntigravityBadgeIcon,
-  ArrowRight,
   Check,
   ChevronDown,
   Copy,
-  FileText,
   FolderOpen,
   GitBranch,
   Icon,
@@ -22,11 +20,20 @@ import {
   X,
 } from '../ui/Icon'
 import { AgentApprovalCard } from './agent/AgentApprovalCard'
-import { AgentAtPicker } from './agent/AgentAtPicker'
 import { AgentBackgroundApprovalBanner } from './agent/AgentBackgroundApprovalBanner'
-import { AgentContextChips, type AgentContextChipItem } from './agent/AgentContextChips'
+import { AgentComposer } from './agent/AgentComposer'
+import type { AgentContextChipItem } from './agent/AgentContextChips'
+import {
+  AgentChangedFiles,
+  AgentErrorBanner,
+  AgentStreamEmpty,
+  AgentStreamingIndicator,
+  AgentUserCard,
+} from './agent/AgentConversationParts'
+import { AgentEmptyState, type AgentEmptyActionRow } from './agent/AgentEmptyState'
+import { formatAgentFileRefLabel } from './agent/formatFileRef'
 import { AgentThinkingBlock } from './agent/AgentThinkingBlock'
-import { AgentToolCallStrip } from './agent/AgentToolCallBlock'
+import { AgentToolCallGroup } from './agent/AgentToolCallBlock'
 import { useAgentAtPicker } from './agent/useAgentAtPicker'
 import type { CardManager } from './cardManager'
 import type { WorkspaceController } from './workspaceController'
@@ -78,14 +85,7 @@ function toWorkspaceRelPath(absPath: string, workspaceRoot: string): string | nu
 }
 
 function formatFileRefLabel(ref: AntigravityFileRef): string {
-  const base = ref.relPath.split('/').pop() ?? ref.relPath
-  if (ref.startLine && ref.endLine && ref.endLine > ref.startLine) {
-    return `@${base} · L${ref.startLine}-L${ref.endLine}`
-  }
-  if (ref.startLine) {
-    return `@${base} · L${ref.startLine}`
-  }
-  return `@${base}`
+  return formatAgentFileRefLabel(ref.relPath, ref.startLine, ref.endLine)
 }
 
 function fileRefKey(ref: AntigravityFileRef): string {
@@ -367,7 +367,6 @@ export function AntigravityPanel({
   }, [agy.availableModels, agy.currentModelId])
 
   const sendShortcutLabel = plat.os === 'mac' ? '⌘↩' : 'Ctrl+↩'
-  const composerAnchorRef = useRef<HTMLDivElement | null>(null)
 
   const handlePickAtCandidate = useCallback((candidate: { relPath: string }) => {
     const cur = getAntigravityState().composerAttachments
@@ -401,6 +400,68 @@ export function AntigravityPanel({
     const cur = getAntigravityState().composerAttachments
     setAntigravityComposerAttachments(cur.filter((item) => fileRefKey(item) !== key))
   }, [])
+
+  const coldStartActions: AgentEmptyActionRow[] = root
+    ? [
+        ...(agy.probe?.available
+          ? [
+              {
+                key: 'connect',
+                icon: <AntigravityBadgeIcon size={15} />,
+                title: isConnecting
+                  ? t('antigravity.empty.connecting')
+                  : t('antigravity.empty.connectAction'),
+                subtitle: t('antigravity.empty.connectSub'),
+                accent: true,
+                disabled: isConnecting,
+                showArrow: true,
+                testId: 'agy-connect-btn',
+                onClick: () => void connectAntigravity(root, plat),
+              },
+              {
+                key: 'login',
+                icon: <Icon icon={Terminal} size={15} />,
+                title: t('antigravity.empty.loginAction'),
+                subtitle: t('antigravity.empty.loginSub'),
+                showArrow: true,
+                testId: 'agy-login-terminal-btn',
+                onClick: () => void handleOpenLoginTerminal(),
+              },
+            ]
+          : [
+              {
+                key: 'copy-install',
+                icon: <Icon icon={installCopied ? Check : Copy} size={15} />,
+                title: installCopied
+                  ? t('antigravity.empty.copiedInstall')
+                  : t('antigravity.empty.copyInstallAction'),
+                subtitle:
+                  agy.probe?.installHint ??
+                  'npm install -g @google/antigravity-cli || brew install antigravity-cli',
+                accent: true,
+                testId: 'agy-copy-install-btn',
+                onClick: () => void handleCopyInstallCmd(),
+              },
+              {
+                key: 'install-terminal',
+                icon: <Icon icon={Terminal} size={15} />,
+                title: t('antigravity.empty.openTerminalAction'),
+                subtitle: t('antigravity.empty.openTerminalSub'),
+                showArrow: true,
+                testId: 'agy-install-terminal-btn',
+                onClick: () => void handleOpenLoginTerminal(),
+              },
+            ]),
+        {
+          key: 'reprobe',
+          icon: <Icon icon={RotateCw} size={14} />,
+          title: agy.probing ? t('antigravity.empty.probing') : t('antigravity.empty.reprobe'),
+          disabled: agy.probing,
+          testId: 'agy-reprobe-btn',
+          onClick: () => void probeAntigravity(plat),
+        },
+      ]
+    : []
 
   return (
     <div className="wb-agy-panel" data-testid="antigravity-panel">
@@ -490,187 +551,69 @@ export function AntigravityPanel({
         </div>
       )}
 
-      {/* Body: Cold-Start Empty State C OR Connected Chat Stream */}
+      {/* Body: Unified Cold-Start Empty State OR Connected Chat Stream */}
       {!root ? (
-        <div className="wb-agy-empty" data-testid="agy-empty-no-workspace">
-          <div className="wb-agy-empty-hero">
-            <span className="wb-agy-empty-badge">
-              <AntigravityBadgeIcon size={20} />
-            </span>
-            <div className="wb-agy-empty-title">{t('antigravity.empty.noWorkspaceTitle')}</div>
-            <div className="wb-agy-empty-desc">{t('antigravity.empty.noWorkspaceDesc')}</div>
-          </div>
-          <div className="wb-agy-action-list">
-            <button
-              type="button"
-              className="wb-agy-action-row wb-agy-action-row-accent"
-              onClick={() => void controller.openFolder()}
-            >
-              <Icon icon={FolderOpen} size={15} />
-              <span className="wb-agy-action-row-text">
-                <span className="wb-agy-action-row-title">{t('antigravity.empty.openFolder')}</span>
-              </span>
-              <Icon icon={ArrowRight} size={13} className="wb-agy-action-row-arrow" />
-            </button>
-          </div>
-        </div>
+        <AgentEmptyState
+          testId="agy-empty-no-workspace"
+          badge={<AntigravityBadgeIcon size={20} />}
+          title={t('antigravity.empty.noWorkspaceTitle')}
+          description={t('antigravity.empty.noWorkspaceDesc')}
+          actions={[
+            {
+              key: 'open-folder',
+              icon: <Icon icon={FolderOpen} size={15} />,
+              title: t('antigravity.empty.openFolder'),
+              accent: true,
+              showArrow: true,
+              onClick: () => void controller.openFolder(),
+            },
+          ]}
+          footer={
+            embedded && active ? <AgentBackgroundApprovalBanner activeEngine="antigravity" /> : null
+          }
+        />
       ) : !isConnected ? (
-        <div className="wb-agy-empty" data-testid="agy-empty-cold-start">
-          <div className="wb-agy-empty-hero">
-            <span className="wb-agy-empty-badge">
-              <AntigravityBadgeIcon size={20} />
-            </span>
-            <div className="wb-agy-empty-title">
-              {isAutoConnecting
-                ? t('antigravity.empty.autoConnectingTitle')
-                : agy.probe && !agy.probe.available
-                  ? t('antigravity.empty.notInstalledTitle')
-                  : t('antigravity.empty.readyTitle')}
-            </div>
-            <div className="wb-agy-empty-desc">
-              {isAutoConnecting
-                ? t('antigravity.empty.autoConnectingDesc')
-                : agy.probe && !agy.probe.available
-                  ? t('antigravity.empty.notInstalledDesc')
-                  : agy.authRequired && !agy.connectionError
-                    ? t('antigravity.empty.authRequiredDesc')
-                    : t('antigravity.empty.readyDesc')}
-            </div>
-            {!isAutoConnecting && agy.probe?.available && (
-              <div className="wb-agy-probe-meta">
+        <AgentEmptyState
+          testId="agy-empty-cold-start"
+          badge={<AntigravityBadgeIcon size={20} />}
+          title={
+            isAutoConnecting
+              ? t('antigravity.empty.autoConnectingTitle')
+              : agy.probe && !agy.probe.available
+                ? t('antigravity.empty.notInstalledTitle')
+                : t('antigravity.empty.readyTitle')
+          }
+          description={
+            isAutoConnecting
+              ? t('antigravity.empty.autoConnectingDesc')
+              : agy.probe && !agy.probe.available
+                ? t('antigravity.empty.notInstalledDesc')
+                : agy.authRequired && !agy.connectionError
+                  ? t('antigravity.empty.authRequiredDesc')
+                  : t('antigravity.empty.readyDesc')
+          }
+          meta={
+            !isAutoConnecting && agy.probe?.available ? (
+              <>
                 <span>{agy.probe.version ?? 'agy'}</span>
                 <span>·</span>
                 <span>{t('antigravity.sandboxOn')}</span>
-              </div>
-            )}
-          </div>
-
-          {!isAutoConnecting && agy.connectionError && (
-            <div className="wb-agy-error-banner" role="alert" data-testid="agy-connection-error">
-              <Icon icon={TriangleAlert} size={13} />
-              <span>{agy.connectionError}</span>
-            </div>
-          )}
-
-          {isAutoConnecting ? (
-            <div
-              className="wb-agy-autoconnect-card"
-              role="status"
-              aria-live="polite"
-              data-testid="agy-auto-connecting"
-            >
-              <span className="wb-agy-autoconnect-dot" aria-hidden="true" />
-              <span className="wb-agy-autoconnect-text">
-                {t('antigravity.empty.autoConnecting')}
-              </span>
-            </div>
-          ) : (
-            <div className="wb-agy-action-list">
-              {agy.probe?.available ? (
-                <>
-                  <button
-                    type="button"
-                    className="wb-agy-action-row wb-agy-action-row-accent"
-                    data-testid="agy-connect-btn"
-                    disabled={isConnecting}
-                    onClick={() => void connectAntigravity(root, plat)}
-                  >
-                    <AntigravityBadgeIcon size={15} />
-                    <span className="wb-agy-action-row-text">
-                      <span className="wb-agy-action-row-title">
-                        {isConnecting
-                          ? t('antigravity.empty.connecting')
-                          : t('antigravity.empty.connectAction')}
-                      </span>
-                      <span className="wb-agy-action-row-sub">
-                        {t('antigravity.empty.connectSub')}
-                      </span>
-                    </span>
-                    <Icon icon={ArrowRight} size={13} className="wb-agy-action-row-arrow" />
-                  </button>
-
-                  <button
-                    type="button"
-                    className="wb-agy-action-row"
-                    data-testid="agy-login-terminal-btn"
-                    onClick={() => void handleOpenLoginTerminal()}
-                  >
-                    <Icon icon={Terminal} size={15} />
-                    <span className="wb-agy-action-row-text">
-                      <span className="wb-agy-action-row-title">
-                        {t('antigravity.empty.loginAction')}
-                      </span>
-                      <span className="wb-agy-action-row-sub">
-                        {t('antigravity.empty.loginSub')}
-                      </span>
-                    </span>
-                    <Icon icon={ArrowRight} size={13} className="wb-agy-action-row-arrow" />
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    className="wb-agy-action-row wb-agy-action-row-accent"
-                    data-testid="agy-copy-install-btn"
-                    onClick={() => void handleCopyInstallCmd()}
-                  >
-                    <Icon icon={installCopied ? Check : Copy} size={15} />
-                    <span className="wb-agy-action-row-text">
-                      <span className="wb-agy-action-row-title">
-                        {installCopied
-                          ? t('antigravity.empty.copiedInstall')
-                          : t('antigravity.empty.copyInstallAction')}
-                      </span>
-                      <span className="wb-agy-action-row-sub">
-                        {agy.probe?.installHint ??
-                          'npm install -g @google/antigravity-cli || brew install antigravity-cli'}
-                      </span>
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    className="wb-agy-action-row"
-                    data-testid="agy-install-terminal-btn"
-                    onClick={() => void handleOpenLoginTerminal()}
-                  >
-                    <Icon icon={Terminal} size={15} />
-                    <span className="wb-agy-action-row-text">
-                      <span className="wb-agy-action-row-title">
-                        {t('antigravity.empty.openTerminalAction')}
-                      </span>
-                      <span className="wb-agy-action-row-sub">
-                        {t('antigravity.empty.openTerminalSub')}
-                      </span>
-                    </span>
-                    <Icon icon={ArrowRight} size={13} className="wb-agy-action-row-arrow" />
-                  </button>
-                </>
-              )}
-
-              <button
-                type="button"
-                className="wb-agy-action-row"
-                data-testid="agy-reprobe-btn"
-                disabled={agy.probing}
-                onClick={() => void probeAntigravity(plat)}
-              >
-                <Icon icon={RotateCw} size={14} />
-                <span className="wb-agy-action-row-text">
-                  <span className="wb-agy-action-row-title">
-                    {agy.probing ? t('antigravity.empty.probing') : t('antigravity.empty.reprobe')}
-                  </span>
-                </span>
-              </button>
-            </div>
-          )}
-          {embedded && active && <AgentBackgroundApprovalBanner activeEngine="antigravity" />}
-        </div>
+              </>
+            ) : null
+          }
+          error={agy.connectionError}
+          errorTestId="agy-connection-error"
+          autoConnectingLabel={isAutoConnecting ? t('antigravity.empty.autoConnecting') : null}
+          autoConnectingTestId="agy-auto-connecting"
+          actions={coldStartActions}
+          footer={
+            embedded && active ? <AgentBackgroundApprovalBanner activeEngine="antigravity" /> : null
+          }
+        />
       ) : (
         <>
-          {/* Chat Stream */}
-          <div className="wb-agy-stream" data-testid="agy-message-stream">
+          {/* Unified Chat Stream */}
+          <div className="wb-agent-stream" data-testid="agy-message-stream">
             {agy.loadingSessionId === agy.activeSessionId && agy.activeSessionId && (
               <div className="wb-agent-session-loading" data-testid="agy-session-loading">
                 {t('agent.session.loading')}
@@ -695,31 +638,31 @@ export function AntigravityPanel({
             )}
 
             {messages.length === 0 && activePermissions.length === 0 && (
-              <div className="wb-agy-session-welcome" data-testid="agy-session-welcome">
-                <div className="wb-agy-session-welcome-eyebrow">ANTIGRAVITY · AGY ACP</div>
-                <p className="wb-agy-session-welcome-text">{t('antigravity.stream.welcomeHint')}</p>
-              </div>
+              <AgentStreamEmpty
+                testId="agy-session-welcome"
+                title={t('antigravity.title')}
+                subtitle={t('antigravity.stream.welcomeHint')}
+              />
             )}
 
             {messages.map((msg) =>
               msg.role === 'user' ? (
-                <div key={msg.id} className="wb-agy-msg-user" data-testid="agy-msg-user">
-                  {msg.fileRefs && msg.fileRefs.length > 0 && (
-                    <div className="wb-agy-msg-refs">
-                      {msg.fileRefs.map((ref) => (
-                        <span key={fileRefKey(ref)} className="wb-agy-ref-chip">
-                          <Icon icon={FileText} size={11} />
-                          <span>{formatFileRefLabel(ref)}</span>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {msg.text && <div className="wb-agy-msg-user-text">{msg.text}</div>}
-                </div>
+                <AgentUserCard
+                  key={msg.id}
+                  testId="agy-msg-user"
+                  text={msg.text}
+                  chips={(msg.fileRefs ?? []).map((ref) => ({
+                    key: fileRefKey(ref),
+                    label: formatFileRefLabel(ref),
+                    title: ref.relPath,
+                  }))}
+                />
               ) : (
-                <div key={msg.id} className="wb-agy-msg-assistant" data-testid="agy-msg-assistant">
-                  <div className="wb-agy-eyebrow">ANTIGRAVITY · AGY ACP</div>
-
+                <div
+                  key={msg.id}
+                  className="wb-agent-assistant-block"
+                  data-testid="agy-msg-assistant"
+                >
                   {msg.thinking && (
                     <AgentThinkingBlock
                       text={msg.thinking}
@@ -729,28 +672,29 @@ export function AntigravityPanel({
                   )}
 
                   {msg.toolCalls && msg.toolCalls.length > 0 && (
-                    <div className="wb-agy-tools">
-                      {msg.toolCalls.map((tc) => (
-                        <AgentToolCallStrip
-                          key={tc.toolCallId}
-                          item={{
-                            id: tc.toolCallId,
-                            title: tc.title,
-                            status:
-                              tc.status === 'completed'
-                                ? 'completed'
-                                : tc.status === 'failed'
-                                  ? 'failed'
-                                  : 'running',
-                            statusLabel: tc.status,
-                            input: tc.input,
-                            output: tc.output,
-                            locations: tc.locations,
-                          }}
-                          testId="agy-tool-strip"
-                        />
-                      ))}
-                    </div>
+                    <AgentToolCallGroup
+                      items={msg.toolCalls.map((tc) => ({
+                        id: tc.toolCallId,
+                        title: tc.title,
+                        status:
+                          tc.status === 'completed'
+                            ? 'completed'
+                            : tc.status === 'failed'
+                              ? 'failed'
+                              : 'running',
+                        statusLabel: tc.status,
+                        input: tc.input,
+                        output: tc.output,
+                        locations: tc.locations,
+                      }))}
+                      summaryText={t('codex.toolSummary', {
+                        count: msg.toolCalls.length,
+                        latest: msg.toolCalls[msg.toolCalls.length - 1]?.title ?? '',
+                      })}
+                      wrapperTestId="agy-tool-strip"
+                      toggleTestId="agy-tool-toggle"
+                      detailsTestId="agy-tool-details"
+                    />
                   )}
 
                   {msg.text && (
@@ -787,48 +731,35 @@ export function AntigravityPanel({
                     })()}
 
                   {msg.streaming && (
-                    <div className="wb-agy-streaming-indicator" data-testid="agy-streaming">
-                      <span className="wb-agy-streaming-dot" aria-hidden="true" />
-                      <span>{t('antigravity.stream.thinking')}</span>
-                    </div>
+                    <AgentStreamingIndicator
+                      testId="agy-streaming"
+                      label={t('antigravity.stream.thinking')}
+                    />
                   )}
 
                   {msg.changedFiles && msg.changedFiles.length > 0 && (
-                    <div className="wb-agy-changed-files" data-testid="agy-changed-files">
-                      {msg.changedFiles.map((file) => (
-                        <button
-                          key={file.relPath}
-                          type="button"
-                          className="wb-agy-file-pill"
-                          data-testid="agy-file-diff-pill"
-                          onClick={() => handleOpenDiff(file.relPath)}
-                        >
-                          <span className={`wb-agy-file-badge is-${file.status.toLowerCase()}`}>
-                            {file.status}
-                          </span>
-                          <span className="wb-agy-file-path">{file.relPath}</span>
-                          <span className="wb-agy-file-diff-cta">
-                            {t('antigravity.stream.viewDiff')}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
+                    <AgentChangedFiles
+                      listTestId="agy-changed-files"
+                      diffBtnTestId="agy-file-diff-pill"
+                      viewDiffLabel={t('antigravity.stream.viewDiff')}
+                      files={msg.changedFiles.map((file) => ({
+                        key: file.relPath,
+                        displayName: file.relPath,
+                        title: file.relPath,
+                        statusBadge: file.status,
+                      }))}
+                      onOpenDiff={handleOpenDiff}
+                    />
                   )}
 
                   {msg.error && (
-                    <div className="wb-agy-error-banner" role="alert">
-                      <Icon icon={TriangleAlert} size={13} />
-                      <span>{msg.error}</span>
-                      {msg.authRequired && (
-                        <button
-                          type="button"
-                          className="wb-agy-link-btn"
-                          onClick={() => void handleOpenLoginTerminal()}
-                        >
-                          {t('antigravity.empty.loginAction')}
-                        </button>
-                      )}
-                    </div>
+                    <AgentErrorBanner
+                      message={msg.error}
+                      actionLabel={
+                        msg.authRequired ? t('antigravity.empty.loginAction') : undefined
+                      }
+                      onAction={msg.authRequired ? () => void handleOpenLoginTerminal() : undefined}
+                    />
                   )}
                 </div>
               ),
@@ -866,70 +797,33 @@ export function AntigravityPanel({
 
           {embedded && active && <AgentBackgroundApprovalBanner activeEngine="antigravity" />}
 
-          {/* Composer */}
-          <div className="wb-agy-composer wb-agent-composer-anchor" ref={composerAnchorRef}>
-            <AgentAtPicker
-              open={atPicker.open}
-              query={atPicker.query}
-              candidates={atPicker.candidates}
-              activeIndex={atPicker.activeIndex}
-              onSelect={atPicker.selectCandidate}
-              onHoverIndex={atPicker.setActiveIndex}
-              onClose={atPicker.close}
-              anchorRef={composerAnchorRef}
-            />
-
-            <AgentContextChips
-              items={attachmentChipItems}
-              removeLabel={t('antigravity.composer.removeRef')}
-              chipTestId="agy-attachment-chip"
-              onRemove={handleRemoveAttachment}
-            />
-
-            <textarea
-              ref={composerInputRef}
-              className="wb-agy-input"
-              data-testid="agy-prompt-input"
-              rows={2}
-              value={promptText}
-              placeholder={t('antigravity.composer.placeholder')}
-              aria-label={t('antigravity.composer.placeholder')}
-              onChange={(e) => {
-                const next = e.target.value
-                setAntigravityComposerDraft(next)
-                atPicker.syncFromInput(next, e.target.selectionStart)
-              }}
-              onClick={(e) =>
-                atPicker.syncFromInput(e.currentTarget.value, e.currentTarget.selectionStart)
-              }
-              onCompositionStart={() => {
-                composingRef.current = true
-                atPicker.close()
-              }}
-              onCompositionEnd={(e) => {
-                composingRef.current = false
-                atPicker.syncFromInput(e.currentTarget.value, e.currentTarget.selectionStart)
-              }}
-              onKeyDown={(e) => {
-                if (atPicker.handleKeyDown(e)) return
-                if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                  e.preventDefault()
-                  void handleSend()
-                }
-              }}
-            />
-
-            <div className="wb-agy-composer-bar">
-              <div className="wb-agent-config-controls">
-                <button
-                  type="button"
-                  className="wb-agy-btn wb-agy-btn-outline wb-agy-btn-sm"
-                  data-testid="agy-attach-doc-btn"
-                  onClick={handleAttachCurrentDoc}
-                >
-                  {t('antigravity.composer.attachCurrentDoc')}
-                </button>
+          {/* Unified 3-Row Pure-Paper Composer */}
+          <AgentComposer
+            value={promptText}
+            placeholder={t('antigravity.composer.placeholder')}
+            onChange={setAntigravityComposerDraft}
+            onSend={() => void handleSend()}
+            onStop={() => void cancelAntigravityPrompt(plat)}
+            isStreaming={isStreaming}
+            canSend={Boolean(promptText.trim() || attachments.length > 0)}
+            sendLabel={t('antigravity.composer.send')}
+            stopLabel={t('antigravity.composer.stop')}
+            shortcutLabel={sendShortcutLabel}
+            attachDocLabel={t('antigravity.composer.attachCurrentDoc')}
+            removeChipLabel={t('antigravity.composer.removeRef')}
+            chips={attachmentChipItems}
+            onAttachCurrentDoc={handleAttachCurrentDoc}
+            onRemoveChip={handleRemoveAttachment}
+            atPicker={atPicker}
+            textareaRef={composerInputRef}
+            composingRef={composingRef}
+            inputTestId="agy-prompt-input"
+            attachBtnTestId="agy-attach-doc-btn"
+            chipTestId="agy-attachment-chip"
+            sendBtnTestId="agy-send-btn"
+            stopBtnTestId="agy-stop-btn"
+            controls={
+              <>
                 {agy.availableModels.length > 0 ? (
                   <select
                     className="wb-agent-select"
@@ -947,7 +841,7 @@ export function AntigravityPanel({
                     ))}
                   </select>
                 ) : (
-                  <span className="wb-agy-sandbox-pill" data-testid="agy-model-pill">
+                  <span className="wb-agent-model-pill" data-testid="agy-model-pill">
                     {activeModelLabel}
                   </span>
                 )}
@@ -968,34 +862,9 @@ export function AntigravityPanel({
                     ))}
                   </select>
                 )}
-                <span className="wb-agy-sandbox-pill" data-testid="agy-sandbox-pill">
-                  {t('antigravity.sandboxOn')}
-                </span>
-              </div>
-
-              {isStreaming ? (
-                <button
-                  type="button"
-                  className="wb-agy-btn wb-agy-btn-outline wb-agy-btn-danger-outline wb-agy-btn-sm"
-                  data-testid="agy-stop-btn"
-                  onClick={() => void cancelAntigravityPrompt(plat)}
-                >
-                  {t('antigravity.composer.stop')}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="wb-agy-btn wb-agy-btn-accent wb-agy-btn-sm"
-                  data-testid="agy-send-btn"
-                  disabled={!promptText.trim() && attachments.length === 0}
-                  onClick={() => void handleSend()}
-                >
-                  <span>{t('antigravity.composer.send')}</span>
-                  <span className="wb-agy-kbd">{sendShortcutLabel}</span>
-                </button>
-              )}
-            </div>
-          </div>
+              </>
+            }
+          />
         </>
       )}
     </div>
