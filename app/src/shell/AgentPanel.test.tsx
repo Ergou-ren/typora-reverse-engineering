@@ -4,7 +4,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import stylesCss from '../styles.css?raw'
+import { readCombinedAppStyles } from '../testUtils/readCombinedStyles'
 import agentPanelSource from './AgentPanel.tsx?raw'
 import { installDispatcher } from '../commands/dispatcher'
 import type { AntigravityEvent, CodexEvent, Platform } from '../platform/types'
@@ -424,6 +424,7 @@ describe('Unified AgentPanel (Issue #352)', () => {
   })
 
   it('positions popovers within narrow 256px/260px sidebar bounds and isolates AgentPanel from engine streaming re-renders', () => {
+    const stylesCss = readCombinedAppStyles()
     const topbarBlock = stylesCss.match(/\.wb-agent-topbar\s*\{[^}]*\}/)?.[0] ?? ''
     const enginePopoverBlock = stylesCss.match(/\.wb-agent-engine-popover\s*\{[^}]*\}/)?.[0] ?? ''
     const sessionWrapBlock = stylesCss.match(/\.wb-agent-session-wrap\s*\{[^}]*\}/)?.[0] ?? ''

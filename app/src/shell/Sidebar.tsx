@@ -6,6 +6,8 @@ import { t } from '../i18n'
 import { activeScopes, runCommand } from '../commands'
 import { registerKeyInterceptor } from '../commands/dispatcher'
 import {
+  lazy,
+  Suspense,
   useEffect,
   useRef,
   useState,
@@ -46,11 +48,14 @@ import { BacklinksPanel } from './BacklinksPanel'
 import { CalendarWidget } from './CalendarWidget'
 import { SearchPanel } from './search/SearchPanel'
 import { SessionsPanel } from './SessionsPanel'
-import { GitPanel } from './GitPanel'
 import { getGitState, subscribeGit } from './gitStore'
-import { AgentPanel } from './AgentPanel'
 import { getAntigravityState, subscribeAntigravity } from './antigravityStore'
 import { getCodexState, subscribeCodex } from './codexStore'
+
+// On-demand lazy sidebar panels (Issue #360): keep heavy Git & Agent UI code
+// out of the initial main entry chunk until the user opens or wakes them.
+const LazyGitPanel = lazy(() => import('./GitPanel').then((m) => ({ default: m.GitPanel })))
+const LazyAgentPanel = lazy(() => import('./AgentPanel').then((m) => ({ default: m.AgentPanel })))
 import { TasksWidget } from './TasksWidget'
 import { countRunningTerminals } from './sessionsModel'
 import {
@@ -181,7 +186,7 @@ export function Sidebar(props: SidebarProps) {
   const side: SidebarSide = props.side ?? 'left'
   const isRight = side === 'right'
   const ui = useSyncExternalStore(subscribeUi, getUi)
-  const git = useSyncExternalStore(subscribeGit, getGitState)
+  const gitTotalChanges = useSyncExternalStore(subscribeGit, () => getGitState().totalChanges)
   const agyPendingCount = useSyncExternalStore(
     subscribeAntigravity,
     () => getAntigravityState().pendingPermissions.length,
@@ -865,14 +870,14 @@ export function Sidebar(props: SidebarProps) {
             {panelId === 'git' && (
               <>
                 <Icon icon={GitPullRequest} size={16} />
-                {git.totalChanges > 0 && (
+                {gitTotalChanges > 0 && (
                   <span
                     className="wb-railbadge-count"
                     data-testid="git-rail-badge"
-                    data-count={git.totalChanges}
-                    aria-label={t('sidebar.gitChanges', { count: git.totalChanges })}
+                    data-count={gitTotalChanges}
+                    aria-label={t('sidebar.gitChanges', { count: gitTotalChanges })}
                   >
-                    {git.totalChanges > 99 ? '99+' : git.totalChanges}
+                    {gitTotalChanges > 99 ? '99+' : gitTotalChanges}
                   </span>
                 )}
               </>
@@ -963,16 +968,40 @@ export function Sidebar(props: SidebarProps) {
           </div>
         ) : activePanel === 'git' ? (
           <div className="wb-panelbody">
-            <GitPanel controller={props.controller} manager={props.manager} />
+            {drawerOpen ? (
+              <Suspense
+                fallback={
+                  <div
+                    className="wb-sidebar-lazy-fallback"
+                    data-testid="sidebar-lazy-fallback"
+                    aria-busy="true"
+                  />
+                }
+              >
+                <LazyGitPanel controller={props.controller} manager={props.manager} />
+              </Suspense>
+            ) : null}
           </div>
         ) : activePanel === 'agent' ? (
           <div className="wb-panelbody">
-            <AgentPanel
-              controller={props.controller}
-              manager={props.manager}
-              onNewTerminal={openNewTerminal}
-              onOpenTerminalInDir={props.onOpenTerminalInDir}
-            />
+            {drawerOpen ? (
+              <Suspense
+                fallback={
+                  <div
+                    className="wb-sidebar-lazy-fallback"
+                    data-testid="sidebar-lazy-fallback"
+                    aria-busy="true"
+                  />
+                }
+              >
+                <LazyAgentPanel
+                  controller={props.controller}
+                  manager={props.manager}
+                  onNewTerminal={openNewTerminal}
+                  onOpenTerminalInDir={props.onOpenTerminalInDir}
+                />
+              </Suspense>
+            ) : null}
           </div>
         ) : (
           <>

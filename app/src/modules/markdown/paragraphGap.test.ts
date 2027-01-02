@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeAll, afterEach } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readCombinedAppStyles } from '../../testUtils/readCombinedStyles'
 import { EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { markdown } from '@codemirror/lang-markdown'
@@ -333,7 +332,7 @@ describe('Typora-aligned arrow skipping & single-Backspace/Delete merge (Issue #
   })
 
   it('styles.css never applies vertical margin to .cm-line.wb-para-gap (CM6 HeightMap redline)', () => {
-    const css = readFileSync(join(__dirname, '../../styles.css'), 'utf8')
+    const css = readCombinedAppStyles()
     const match = /\.cm-line\.wb-para-gap\s*\{([^}]*)\}/.exec(css)
     expect(match).not.toBeNull()
     const body = match![1]
