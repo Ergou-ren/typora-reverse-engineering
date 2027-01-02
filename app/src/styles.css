@@ -698,10 +698,18 @@ input[type='checkbox'] {
   border-bottom-right-radius: 0;
 }
 
-/* Prose indent and inline tabs in hybrid mode (ADR 0012 §2.5):
-   each marked `\t` renders at exact 2em (2 CJK characters) scaling live with
-   --editor-font-size, while preserving the native U+0009 character for 1-step
-   arrow/Backspace navigation and zero .cm-line vertical margin. */
+/* Prose first-line indent and inline tabs in hybrid mode (ADR 0012 §2.5):
+   - Leading `\t` on prose, blockquote, and blank-tab lines uses `.cm-line.wb-para-tab-line`
+     (`tab-size: 2em`) directly on the `.cm-line` block container without wrapping `\t`
+     in an `inline-block` `<span>`, avoiding nested `RenderBlockFlow` ghost carets in
+     macOS WKWebView (#356) while keeping zero `.cm-line` vertical margin.
+   - Mid-paragraph inline `\t` (#235) continues to use `.wb-para-tab` so an inline tab
+     between text renders at a fixed `2em` width rather than snapping to a smaller
+     remainder of a tab stop. */
+.cm-line.wb-para-tab-line {
+  tab-size: 2em;
+}
+
 .wb-para-tab {
   display: inline-block;
   min-width: 2em;

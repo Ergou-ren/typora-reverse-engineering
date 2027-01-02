@@ -557,7 +557,7 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
     },
   )
 
-  it('keeps the same one-character indent through Enter, Tab, first input and undo (#232)', () => {
+  it('keeps the same one-character indent through Enter, Tab, first input and undo without inline-block span (#232, #356)', () => {
     const start = '对照正文起点\n\n\t正文'
     const view = mountEditor(start)
     view.focus()
@@ -568,9 +568,12 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
     const caret = indented.length
     expect(view.state.doc.toString()).toBe(indented)
     expect(view.state.selection.main.head).toBe(caret)
-    const lastTab = () => view.contentDOM.lastElementChild?.querySelector('.wb-para-tab')
-    expect(lastTab()?.textContent).toBe('\t')
-    expect(window.getSelection()?.anchorNode).toBe(lastTab()?.firstChild)
+    const lastLine = () => view.contentDOM.lastElementChild
+    expect(lastLine()?.classList.contains('wb-para-tab-line')).toBe(true)
+    expect(lastLine()?.querySelector('.wb-para-tab')).toBeNull()
+    expect(lastLine()?.firstChild?.nodeType).toBe(Node.TEXT_NODE)
+    expect(lastLine()?.firstChild?.textContent).toBe('\t')
+    expect(window.getSelection()?.anchorNode).toBe(lastLine()?.firstChild)
     expect(window.getSelection()?.anchorOffset).toBe(1)
 
     view.dispatch({ ...view.state.replaceSelection('正'), userEvent: 'input.type' })
@@ -578,43 +581,53 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
     expect(view.state.selection.main.head).toBe(caret + 1)
     cursorCharLeft(view)
     expect(view.state.selection.main.head).toBe(caret)
-    expect(lastTab()?.textContent).toBe('\t')
+    expect(lastLine()?.classList.contains('wb-para-tab-line')).toBe(true)
+    expect(lastLine()?.querySelector('.wb-para-tab')).toBeNull()
+    expect(lastLine()?.firstChild?.textContent).toBe('\t正')
     cursorCharLeft(view)
     expect(view.state.selection.main.head).toBe(caret - 1)
     cursorCharRight(view)
     deleteCharBackward(view)
     expect(view.state.doc.toString()).toBe(start + '\n\n正')
+    expect(lastLine()?.classList.contains('wb-para-tab-line')).toBe(false)
     keydownOn(view.contentDOM, 'z', { metaKey: true })
     expect(view.state.doc.toString()).toBe(indented + '正')
     expect(view.state.selection.main.head).toBe(caret)
+    expect(lastLine()?.classList.contains('wb-para-tab-line')).toBe(true)
+    expect(lastLine()?.querySelector('.wb-para-tab')).toBeNull()
   })
 
   it.each(['中文', 'English'])(
-    'preserves the optional imported prefix while editing %s (#233)',
+    'preserves the optional imported prefix while editing %s (#233, #356)',
     (text) => {
       for (const prefix of ['', '\u200b']) {
         for (const count of [1, 2]) {
           const source = prefix + '\t'.repeat(count) + text
           const view = mountEditor(source)
-          const tabs = view.contentDOM.querySelectorAll('.wb-para-tab')
-          expect(tabs).toHaveLength(count)
-          for (const mark of tabs) expect(mark.textContent).toBe('\t')
+          const firstLine = () => view.contentDOM.firstElementChild
+          expect(firstLine()?.classList.contains('wb-para-tab-line')).toBe(true)
+          expect(view.contentDOM.querySelectorAll('.wb-para-tab')).toHaveLength(0)
           view.dispatch({ selection: { anchor: source.length } })
           keydownOn(view.contentDOM, 'Tab', { shiftKey: true })
           expect(view.state.doc.toString()).toBe(prefix + '\t'.repeat(count - 1) + text)
+          expect(firstLine()?.classList.contains('wb-para-tab-line')).toBe(count > 1)
           keydownOn(view.contentDOM, 'z', { metaKey: true })
           expect(view.state.doc.toString()).toBe(source)
+          expect(firstLine()?.classList.contains('wb-para-tab-line')).toBe(true)
           keydownOn(view.contentDOM, ']', { metaKey: true })
           expect(view.state.doc.toString()).toBe(prefix + '\t'.repeat(count + 1) + text)
+          expect(firstLine()?.classList.contains('wb-para-tab-line')).toBe(true)
+          expect(view.contentDOM.querySelectorAll('.wb-para-tab')).toHaveLength(0)
         }
       }
     },
   )
 
-  it('leaves lone zero-width spaces, fenced code and lists alone (#233)', () => {
+  it('leaves lone zero-width spaces, fenced code and lists alone (#233, #356)', () => {
     const before = '\u200b正文\n\n- \u200b\titem\n\n~~~\n\u200b\tcode\n~~~'
     const view = mountEditor(before)
     expect(view.contentDOM.querySelector('.wb-para-tab')).toBeNull()
+    expect(view.contentDOM.querySelector('.wb-para-tab-line')).toBeNull()
     for (const n of [1, 3, 6]) {
       view.dispatch({ selection: { anchor: view.state.doc.line(n).to } })
       keydownOn(view.contentDOM, 'Tab', { shiftKey: true })
@@ -635,6 +648,10 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
     expect(view.state.selection.main.head).toBe(left.length + 1)
     const tab = view.domAtPos(left.length, 1).node.parentElement
     expect(tab?.classList.contains('wb-para-tab')).toBe(true)
+    expect(view.contentDOM.querySelectorAll('.wb-para-tab')).toHaveLength(1)
+    expect(view.contentDOM.firstElementChild?.classList.contains('wb-para-tab-line')).toBe(
+      left.startsWith('\t'),
+    )
     keydownOn(view.contentDOM, 'z', { metaKey: true })
     expect(view.state.doc.toString()).toBe(text)
     expect(view.state.selection.main.head).toBe(left.length)
@@ -736,7 +753,7 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
     expect(roView.state.doc.toString()).toBe('\treadonly')
   })
 
-  it('exempts leading \\t from IndentedCode while preserving 4-space CodeBlock and emits wb-para-tab marks in hybrid mode (Issue #191)', () => {
+  it('exempts leading \\t from IndentedCode while preserving 4-space CodeBlock and emits wb-para-tab-line line decorations in hybrid mode (Issue #191, #356)', () => {
     const doc = [
       '\t中文段落',
       '',
@@ -755,10 +772,12 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
       '  - foo',
       '',
       '\tbar',
+      '',
+      '> \t',
     ].join('\n')
 
     const view = mountEditor(doc, { mode: 'hybrid', initialTabSize: 'tab' })
-    // Place caret inside the first indented paragraph to confirm wb-para-tab stays active while typing.
+    // Place caret inside the first indented paragraph to confirm wb-para-tab-line stays active while typing.
     view.dispatch({ selection: { anchor: 2 } })
 
     const tree = syntaxTree(view.state)
@@ -784,27 +803,41 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
 
     const decos = computeHybridDecorations(view.state, [{ from: 0, to: view.state.doc.length }])
     const tabMarks = decos.marks.filter((m) => m.class === 'wb-para-tab')
+    const tabLines = decos.lines.filter((l) => l.class === 'wb-para-tab-line')
 
     const l1 = view.state.doc.line(1)
     const l3 = view.state.doc.line(3)
     const l5 = view.state.doc.line(5)
     const l7 = view.state.doc.line(7)
+    const l9 = view.state.doc.line(9)
     const l12 = view.state.doc.line(12)
     const l17 = view.state.doc.line(17)
+    const l19 = view.state.doc.line(19)
 
-    // Prose, double-tab prose, blank tab-only prose line, and blockquote prose get wb-para-tab.
-    expect(tabMarks).toContainEqual({ from: l1.from, to: l1.from + 1, class: 'wb-para-tab' })
-    expect(tabMarks).toContainEqual({ from: l3.from, to: l3.from + 1, class: 'wb-para-tab' })
-    expect(tabMarks).toContainEqual({ from: l3.from + 1, to: l3.from + 2, class: 'wb-para-tab' })
-    expect(tabMarks).toContainEqual({ from: l5.from, to: l5.from + 1, class: 'wb-para-tab' })
-    expect(tabMarks).toContainEqual({ from: l7.from + 2, to: l7.from + 3, class: 'wb-para-tab' })
+    // Leading \t never creates inline-block wb-para-tab spans (#356).
+    expect(tabMarks).toHaveLength(0)
+    expect(view.contentDOM.querySelector('.wb-para-tab')).toBeNull()
 
-    // Fenced code block tab and list-item continuation tab do NOT receive wb-para-tab.
-    expect(tabMarks.some((m) => m.from >= l12.from && m.to <= l12.to)).toBe(false)
-    expect(tabMarks.some((m) => m.from >= l17.from && m.to <= l17.to)).toBe(false)
+    // Prose, double-tab prose, blank tab-only prose line, and blockquote prose/blank-tab lines get wb-para-tab-line.
+    expect(tabLines).toContainEqual({ from: l1.from, class: 'wb-para-tab-line' })
+    expect(tabLines).toContainEqual({ from: l3.from, class: 'wb-para-tab-line' })
+    expect(tabLines).toContainEqual({ from: l5.from, class: 'wb-para-tab-line' })
+    expect(tabLines).toContainEqual({ from: l7.from, class: 'wb-para-tab-line' })
+    expect(tabLines).toContainEqual({ from: l19.from, class: 'wb-para-tab-line' })
+
+    // Blockquote lines keep both wb-quote and wb-para-tab-line merged on the rendered .cm-line DOM node.
+    const cmLines = Array.from(view.contentDOM.querySelectorAll<HTMLElement>('.cm-line'))
+    expect(cmLines[6]?.classList.contains('wb-quote')).toBe(true)
+    expect(cmLines[6]?.classList.contains('wb-para-tab-line')).toBe(true)
+    expect(cmLines[18]?.classList.contains('wb-quote')).toBe(true)
+    expect(cmLines[18]?.classList.contains('wb-para-tab-line')).toBe(true)
+
+    // 4-space code block, fenced code block tab, and list-item continuation tab do NOT receive wb-para-tab-line.
+    expect(tabLines.some((l) => l.from === l9.from)).toBe(false)
+    expect(tabLines.some((l) => l.from === l12.from)).toBe(false)
+    expect(tabLines.some((l) => l.from === l17.from)).toBe(false)
 
     // Leading \t paragraphs do NOT get wb-codeblock line class; 4-space code block DOES.
-    const l9 = view.state.doc.line(9)
     expect(decos.lines.some((l) => l.from === l1.from && l.class.includes('wb-codeblock'))).toBe(
       false,
     )
@@ -813,7 +846,8 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
     )
 
     // Interop with #190 paragraphGap: pressing Tab on a new EOF paragraph line
-    // keeps `.wb-para-gap` on the preceding separator blank line (zero jump).
+    // keeps `.wb-para-gap` on the preceding separator blank line (zero jump)
+    // and applies `.wb-para-tab-line` on the tab line without `.wb-para-tab` span.
     const eofView = mountEditor('第一段\n\n\t', { mode: 'hybrid', initialTabSize: 'tab' })
     const eofDecos = computeHybridDecorations(eofView.state, [
       { from: 0, to: eofView.state.doc.length },
@@ -821,15 +855,17 @@ describe('Tab / Shift-Tab indentation via command keymap (Issue #133)', () => {
     const gapLine = eofView.state.doc.line(2)
     const tabLine = eofView.state.doc.line(3)
     expect(eofDecos.lines).toContainEqual({ from: gapLine.from, class: 'wb-para-gap' })
-    expect(eofDecos.marks).toContainEqual({
-      from: tabLine.from,
-      to: tabLine.from + 1,
-      class: 'wb-para-tab',
-    })
+    expect(eofDecos.lines).toContainEqual({ from: tabLine.from, class: 'wb-para-tab-line' })
+    expect(eofDecos.marks.filter((m) => m.class === 'wb-para-tab')).toHaveLength(0)
 
-    // Verify CSS contracts (2em width/tab-size, zero vertical margin, matching export.css).
+    // Verify CSS contracts (line-level 2em tab-size with zero vertical margin/inline-block,
+    // inline .wb-para-tab preserved for #235, matching export.css).
     const appStyles = readFileSync(join(__dirname, '../../styles.css'), 'utf8')
     const exportStyles = readFileSync(join(__dirname, '../export/export.css'), 'utf8')
+    const lineRuleMatch = appStyles.match(/\.cm-line\.wb-para-tab-line\s*\{([^}]*)\}/s)
+    expect(lineRuleMatch).not.toBeNull()
+    expect(lineRuleMatch![1]).toMatch(/tab-size:\s*2em/)
+    expect(lineRuleMatch![1]).not.toMatch(/margin|inline-block|transition/)
     expect(appStyles).toMatch(/\.wb-para-tab\s*\{[^}]*tab-size:\s*2em/s)
     expect(appStyles).toMatch(/\.wb-para-tab\s*\{[^}]*min-width:\s*2em/s)
     expect(exportStyles).toMatch(/\.wb-export\s+p\.wb-indent\s*\{[^}]*text-indent:\s*2em/s)
