@@ -27,6 +27,8 @@ export interface WorkspaceControllerDeps {
   manager: CardManager
   notify: NotifyFn
   fileExtensions: () => string[]
+  /** Cooldown window (ms) for coalescing burst fs-changed events after an immediate leading flush. */
+  fsCooldownMs?: number
 }
 
 export class WorkspaceController {
@@ -35,6 +37,11 @@ export class WorkspaceController {
   private watched = new Map<string, string>() // canonical path -> cardId
   private unsubs: (() => void)[] = []
   private reloading = new Set<string>()
+  private pendingFsPaths = new Set<string>()
+  private fsFlushInFlight = false
+  private fsCooldownActive = false
+  private fsCooldownTimer: ReturnType<typeof setTimeout> | null = null
+  private disposed = false
 
   constructor(deps: WorkspaceControllerDeps) {
     this.deps = deps
@@ -50,6 +57,13 @@ export class WorkspaceController {
   }
 
   dispose(): void {
+    this.disposed = true
+    if (this.fsCooldownTimer !== null) {
+      clearTimeout(this.fsCooldownTimer)
+      this.fsCooldownTimer = null
+    }
+    this.pendingFsPaths.clear()
+    this.fsCooldownActive = false
     for (const u of this.unsubs) u()
   }
 
@@ -107,7 +121,7 @@ export class WorkspaceController {
       }
       await this.tree.refreshDir(dir)
       setUi({ treeVersion: getUi().treeVersion + 1 })
-      void loadWorkspaceFiles(dir)
+      void loadWorkspaceFiles(dir, this.deps.platform)
       if (typeof this.deps.platform.mdIndexSyncWorkspace === 'function') {
         void syncWorkspaceIndex(dir, this.deps.platform)
       }
@@ -181,17 +195,20 @@ export class WorkspaceController {
   }
 
   private async onFsChanged(paths: string[], _kinds: string[]): Promise<void> {
-    scheduleWorkspaceFilesRefresh()
-    if (getUi().workspaceRoot) {
-      await this.tree.refreshForChangedPaths(paths)
-      setUi({ treeVersion: getUi().treeVersion + 1 })
-      if (typeof this.deps.platform.gitStatus === 'function') {
-        scheduleGitRefresh(getUi().workspaceRoot, 260, this.deps.platform)
-      }
+    if (this.disposed || paths.length === 0) return
+
+    // 1. Coalesce tree / workspace-file / Git refreshes across burst fs-changed events
+    //    (leading-edge immediate when idle; trailing single flush after burst cooldown).
+    for (const p of paths) this.pendingFsPaths.add(p)
+    if (!this.fsFlushInFlight && !this.fsCooldownActive) {
+      void this.flushPendingWorkspaceRefresh()
     }
+
+    // 2. Keep open-card external-change / conflict detection immediate (O(open cards)).
     const os = this.deps.platform.os
     const unique = Array.from(new Set(paths.map((p) => normalizePath(p, os))))
     for (const canon of unique) {
+      if (this.disposed) return
       const cards = this.cardsForPath(canon)
       for (const card of cards) {
         if (!isMarkdownCard(card) || !card.path()) continue
@@ -212,6 +229,44 @@ export class WorkspaceController {
           card.setExternalConflict(action.notice, disk.fingerprint)
         }
         setCardNotice(id, action.notice)
+      }
+    }
+  }
+
+  private async flushPendingWorkspaceRefresh(): Promise<void> {
+    if (this.disposed || this.fsFlushInFlight || this.pendingFsPaths.size === 0) return
+    this.fsFlushInFlight = true
+    const batch = Array.from(this.pendingFsPaths)
+    this.pendingFsPaths.clear()
+
+    try {
+      scheduleWorkspaceFilesRefresh(400, this.deps.platform)
+      const root = getUi().workspaceRoot
+      if (root) {
+        await this.tree.refreshForChangedPaths(batch)
+        if (this.disposed) return
+        setUi({ treeVersion: getUi().treeVersion + 1 })
+        if (typeof this.deps.platform.gitStatus === 'function') {
+          scheduleGitRefresh(root, 260, this.deps.platform)
+        }
+      }
+    } finally {
+      this.fsFlushInFlight = false
+      if (!this.disposed) {
+        const cooldownMs = this.deps.fsCooldownMs ?? 150
+        if (cooldownMs > 0) {
+          this.fsCooldownActive = true
+          if (this.fsCooldownTimer !== null) clearTimeout(this.fsCooldownTimer)
+          this.fsCooldownTimer = setTimeout(() => {
+            this.fsCooldownTimer = null
+            this.fsCooldownActive = false
+            if (!this.disposed && this.pendingFsPaths.size > 0) {
+              void this.flushPendingWorkspaceRefresh()
+            }
+          }, cooldownMs)
+        } else if (this.pendingFsPaths.size > 0) {
+          void this.flushPendingWorkspaceRefresh()
+        }
       }
     }
   }

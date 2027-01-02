@@ -258,8 +258,181 @@ fn classify_kind(kind: &notify::EventKind) -> &'static str {
     }
 }
 
+const WATCHER_QUIET_WINDOW: std::time::Duration = std::time::Duration::from_millis(150);
+const WATCHER_MAX_WAIT: std::time::Duration = std::time::Duration::from_millis(600);
+const WATCHER_TRY_RECV_DRAIN_CAP: usize = 4096;
+
+/// Returns true for high-churn noise paths (Git objects/logs/locks, build/package
+/// artifacts, OS/editor swap files) that should not trigger full tree/Git refresh storms,
+/// while preserving lightweight Git state signals (`.git/HEAD`, `.git/index`, `.git/refs/*`,
+/// merge/rebase heads).
+pub(crate) fn should_ignore_watcher_path(path: &Path) -> bool {
+    let comps: Vec<String> = path
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(os) => Some(os.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+
+    if let Some(git_idx) = comps.iter().position(|c| c == ".git") {
+        let rest = &comps[git_idx + 1..];
+        if rest.is_empty() {
+            return false;
+        }
+        if let Some(last) = rest.last() {
+            if last.ends_with(".lock") {
+                return true;
+            }
+        }
+        let first = rest[0].as_str();
+        let is_git_signal = matches!(
+            first,
+            "HEAD"
+                | "index"
+                | "refs"
+                | "packed-refs"
+                | "MERGE_HEAD"
+                | "REBASE_HEAD"
+                | "CHERRY_PICK_HEAD"
+                | "ORIG_HEAD"
+                | "FETCH_HEAD"
+        );
+        return !is_git_signal;
+    }
+
+    for comp in &comps {
+        if matches!(
+            comp.as_str(),
+            "node_modules"
+                | "target"
+                | ".next"
+                | ".nuxt"
+                | ".turbo"
+                | ".cache"
+                | ".parcel-cache"
+                | ".pytest_cache"
+                | "__pycache__"
+                | ".venv"
+        ) {
+            return true;
+        }
+    }
+
+    if let Some(file_name) = comps.last() {
+        let lower = file_name.to_ascii_lowercase();
+        if matches!(lower.as_str(), ".ds_store" | "thumbs.db" | "desktop.ini")
+            || lower.ends_with(".swp")
+            || lower.ends_with(".swo")
+            || lower.ends_with(".swx")
+            || lower.ends_with('~')
+        {
+            return true;
+        }
+    }
+
+    false
+}
+
+fn merge_event_kind(existing: &str, incoming: &str) -> String {
+    if incoming == "other" {
+        return existing.to_string();
+    }
+    if existing == "other" {
+        return incoming.to_string();
+    }
+    incoming.to_string()
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct CoalescedWatcherBatch {
+    paths: Vec<String>,
+    kinds: Vec<String>,
+    md_paths: Vec<PathBuf>,
+}
+
+impl CoalescedWatcherBatch {
+    fn is_empty(&self) -> bool {
+        self.paths.is_empty()
+    }
+}
+
+fn coalesce_watcher_batch(
+    events: impl IntoIterator<Item = (PathBuf, String)>,
+) -> CoalescedWatcherBatch {
+    let mut by_path: std::collections::BTreeMap<PathBuf, String> =
+        std::collections::BTreeMap::new();
+    for (p, k) in events {
+        if should_ignore_watcher_path(&p) {
+            continue;
+        }
+        by_path
+            .entry(p)
+            .and_modify(|prev| *prev = merge_event_kind(prev, &k))
+            .or_insert(k);
+    }
+
+    let mut paths = Vec::with_capacity(by_path.len());
+    let mut kinds = Vec::with_capacity(by_path.len());
+    let mut md_paths = Vec::new();
+    for (p, k) in by_path {
+        if crate::metadata::md_index::is_markdown_path(&p) {
+            md_paths.push(p.clone());
+        }
+        paths.push(p.to_string_lossy().to_string());
+        kinds.push(k);
+    }
+
+    CoalescedWatcherBatch {
+        paths,
+        kinds,
+        md_paths,
+    }
+}
+
+/// Blocks for the first raw watcher event, then drains incoming events using
+/// trailing debounce (`quiet_window`) bounded by `max_wait` so burst writes
+/// coalesce cleanly without starving UI updates.
+fn drain_debounced_batch(
+    rx: &std::sync::mpsc::Receiver<(PathBuf, String)>,
+    quiet_window: std::time::Duration,
+    max_wait: std::time::Duration,
+) -> Option<CoalescedWatcherBatch> {
+    let first = rx.recv().ok()?;
+    let mut pending = vec![first];
+    let first_at = std::time::Instant::now();
+    let max_deadline = first_at + max_wait;
+    let mut quiet_deadline = (first_at + quiet_window).min(max_deadline);
+
+    loop {
+        let now = std::time::Instant::now();
+        if now >= quiet_deadline {
+            break;
+        }
+        match rx.recv_timeout(quiet_deadline - now) {
+            Ok(ev) => {
+                pending.push(ev);
+                quiet_deadline = (std::time::Instant::now() + quiet_window).min(max_deadline);
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+
+    // Drain any already-queued events up to a safe cap so burst spikes stay coalesced.
+    for _ in 0..WATCHER_TRY_RECV_DRAIN_CAP {
+        match rx.try_recv() {
+            Ok(ev) => pending.push(ev),
+            Err(_) => break,
+        }
+    }
+
+    Some(coalesce_watcher_batch(pending))
+}
+
 /// Starts (once) the debounce pump: raw events pour into a channel; after
-/// 150ms of quiet the batch is merged and emitted to the frontend.
+/// `WATCHER_QUIET_WINDOW` of quiet (or at most `WATCHER_MAX_WAIT` during
+/// sustained bursts) the batch is deduplicated, merged, and emitted once.
 fn ensure_debounce_pump(app: &tauri::AppHandle, state: &WatcherState) {
     use tauri::{Emitter, Manager};
     let mut guard = state.inner.lock().unwrap();
@@ -271,55 +444,18 @@ fn ensure_debounce_pump(app: &tauri::AppHandle, state: &WatcherState) {
     let handle = app.clone();
     let ws_dir_shared = Arc::clone(&state.workspace_dir);
     std::thread::spawn(move || {
-        let mut pending: Vec<(PathBuf, String)> = Vec::new();
-        // Block for the first event, then drain with a quiet window; when
-        // every sender is gone the channel errors and the pump exits.
-        while let Ok(first) = rx.recv() {
-            pending.push(first);
-            let mut deadline = std::time::Instant::now() + std::time::Duration::from_millis(150);
-            loop {
-                let now = std::time::Instant::now();
-                if now >= deadline {
-                    break;
-                }
-                match rx.recv_timeout(deadline - now) {
-                    Ok(ev) => {
-                        pending.push(ev);
-                        // quiet window resets on every event
-                        deadline =
-                            std::time::Instant::now() + std::time::Duration::from_millis(150);
-                    }
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
-                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
-                }
-            }
-            if pending.is_empty() {
+        while let Some(batch) = drain_debounced_batch(&rx, WATCHER_QUIET_WINDOW, WATCHER_MAX_WAIT) {
+            if batch.is_empty() {
                 continue;
-            }
-            let mut paths: Vec<String> = Vec::new();
-            let mut kinds: Vec<String> = Vec::new();
-            let mut md_paths: Vec<PathBuf> = Vec::new();
-            let mut md_seen = std::collections::HashSet::new();
-            let mut seen = std::collections::HashSet::new();
-            for (p, k) in pending.drain(..) {
-                let key = format!("{}|{}", p.display(), k);
-                if seen.insert(key) {
-                    if crate::metadata::md_index::is_markdown_path(&p) && md_seen.insert(p.clone())
-                    {
-                        md_paths.push(p.clone());
-                    }
-                    paths.push(p.to_string_lossy().to_string());
-                    kinds.push(k);
-                }
             }
             let _ = handle.emit(
                 "fs-changed",
-                serde_json::json!({ "paths": paths, "kinds": kinds }),
+                serde_json::json!({ "paths": batch.paths, "kinds": batch.kinds }),
             );
 
             // Single-file incremental refresh of the v0.8 derived Markdown index
-            // for any modified/created/deleted `.md` file inside the watched workspace.
-            if !md_paths.is_empty() {
+            // for each unique `.md` file inside the watched workspace (sorted order).
+            if !batch.md_paths.is_empty() {
                 let ws_dir_opt = ws_dir_shared.lock().unwrap().clone();
                 if let (Some(ws_dir), Some(meta)) = (
                     ws_dir_opt,
@@ -327,7 +463,7 @@ fn ensure_debounce_pump(app: &tauri::AppHandle, state: &WatcherState) {
                 ) {
                     let ws_canon = normalize_components(&canonicalize_lossy(&ws_dir));
                     let mut any_changed = false;
-                    for mp in md_paths {
+                    for mp in batch.md_paths {
                         if mp.starts_with(&ws_canon)
                             && meta
                                 .refresh_markdown_file_for_watcher(&ws_canon, &mp)
@@ -357,11 +493,18 @@ fn make_watcher(
         if let Ok(ev) = res {
             let kind = classify_kind(&ev.kind);
             for p in ev.paths {
+                // Filter obvious build/object storm paths before canonicalization & channel send.
+                if should_ignore_watcher_path(&p) {
+                    continue;
+                }
                 // FSEvents reports realpaths while users type symlinked
                 // paths (/tmp → /private/tmp) — canonicalize so frontend
                 // comparisons are consistent. Deletions still resolve
                 // through the parent directory.
                 let canon = normalize_components(&canonicalize_lossy(&p));
+                if should_ignore_watcher_path(&canon) {
+                    continue;
+                }
                 let _ = tx2.send((canon, kind.to_string()));
             }
         }
@@ -708,5 +851,123 @@ mod tests {
         assert_eq!(normalize_components(p), PathBuf::from("/a/c"));
         let rel = Path::new("../x");
         assert_eq!(normalize_components(rel), PathBuf::from("../x"));
+    }
+
+    #[test]
+    fn watcher_noise_filter_drops_object_and_build_storms_while_keeping_git_signals() {
+        // Noise paths that must be ignored
+        assert!(should_ignore_watcher_path(Path::new(
+            "/ws/.git/objects/ab/123456"
+        )));
+        assert!(should_ignore_watcher_path(Path::new(
+            "/ws/.git/logs/refs/heads/main"
+        )));
+        assert!(should_ignore_watcher_path(Path::new("/ws/.git/index.lock")));
+        assert!(should_ignore_watcher_path(Path::new(
+            "/ws/node_modules/pkg/index.js"
+        )));
+        assert!(should_ignore_watcher_path(Path::new(
+            "/ws/app/src-tauri/target/debug/workbench"
+        )));
+        assert!(should_ignore_watcher_path(Path::new("/ws/.DS_Store")));
+        assert!(should_ignore_watcher_path(Path::new(
+            "/ws/docs/.note.md.swp"
+        )));
+
+        // Lightweight Git state signals and real workspace files must be preserved
+        assert!(!should_ignore_watcher_path(Path::new("/ws/.git/HEAD")));
+        assert!(!should_ignore_watcher_path(Path::new("/ws/.git/index")));
+        assert!(!should_ignore_watcher_path(Path::new(
+            "/ws/.git/refs/heads/main"
+        )));
+        assert!(!should_ignore_watcher_path(Path::new(
+            "/ws/.git/MERGE_HEAD"
+        )));
+        assert!(!should_ignore_watcher_path(Path::new("/ws/docs/guide.md")));
+        assert!(!should_ignore_watcher_path(Path::new("/ws/src/main.rs")));
+    }
+
+    #[test]
+    fn coalesce_watcher_batch_deduplicates_burst_events_and_sorts_md_paths() {
+        let mut raw = Vec::new();
+        // Simulate 120+ burst events: repeated writes, mixed kinds, and noise storms.
+        for i in 0..40 {
+            raw.push((PathBuf::from("/ws/docs/z.md"), "modify".to_string()));
+            raw.push((PathBuf::from("/ws/docs/a.md"), "create".to_string()));
+            raw.push((PathBuf::from("/ws/docs/a.md"), "modify".to_string()));
+            raw.push((PathBuf::from("/ws/docs/a.md"), "other".to_string()));
+            raw.push((
+                PathBuf::from(format!("/ws/.git/objects/{i:02x}/deadbeef")),
+                "create".to_string(),
+            ));
+            raw.push((
+                PathBuf::from(format!("/ws/node_modules/dep-{i}/index.js")),
+                "modify".to_string(),
+            ));
+        }
+        raw.push((PathBuf::from("/ws/.git/HEAD"), "modify".to_string()));
+        raw.push((PathBuf::from("/ws/target/debug/app"), "modify".to_string()));
+
+        let batch = coalesce_watcher_batch(raw);
+        assert_eq!(
+            batch.paths,
+            vec!["/ws/.git/HEAD", "/ws/docs/a.md", "/ws/docs/z.md"]
+        );
+        // Trailing "other" never clobbers the meaningful "modify" kind on a.md.
+        assert_eq!(batch.kinds, vec!["modify", "modify", "modify"]);
+        assert_eq!(
+            batch.md_paths,
+            vec![
+                PathBuf::from("/ws/docs/a.md"),
+                PathBuf::from("/ws/docs/z.md")
+            ]
+        );
+    }
+
+    #[test]
+    fn drain_debounced_batch_enforces_max_wait_under_sustained_burst() {
+        use std::time::{Duration, Instant};
+
+        let (tx, rx) = std::sync::mpsc::channel::<(PathBuf, String)>();
+        let producer = std::thread::spawn(move || {
+            // Stream 120 events spaced 4ms apart (~480ms continuous stream, well over quiet_window=40ms).
+            for i in 0..120 {
+                let p = PathBuf::from(format!("/ws/docs/file-{}.md", i % 5));
+                if tx.send((p, "modify".to_string())).is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(4));
+            }
+        });
+
+        let started = Instant::now();
+        let first_batch =
+            drain_debounced_batch(&rx, Duration::from_millis(40), Duration::from_millis(90))
+                .expect("first debounced batch should flush");
+        let elapsed = started.elapsed();
+
+        // Bounded max_wait must flush well before the 480ms stream completes (no starvation)
+        // while still coalescing multiple events into a single deduplicated batch.
+        assert!(
+            elapsed < Duration::from_millis(300),
+            "expected max_wait flush without starvation, took {elapsed:?}"
+        );
+        assert!(!first_batch.is_empty());
+        assert!(first_batch.paths.len() <= 5);
+
+        // Drain remaining batches until producer closes channel; total batches must be far fewer than 120.
+        let mut batch_count = 1usize;
+        while let Some(batch) =
+            drain_debounced_batch(&rx, Duration::from_millis(40), Duration::from_millis(90))
+        {
+            if !batch.is_empty() {
+                batch_count += 1;
+            }
+        }
+        producer.join().unwrap();
+        assert!(
+            batch_count <= 15,
+            "120 burst events must coalesce into bounded batches, got {batch_count}"
+        );
     }
 }

@@ -76,6 +76,23 @@ const enAgent: Record<keyof typeof zhAgent, string> = {
   'agent.panel.inactivePendingTip': '{engine} has {count} pending approval(s)',
   'agent.panel.connectActive': 'Connect Active Engine',
   'agent.panel.noSessions': 'No sessions yet',
+
+  // ---- Agent Phase 2: Session Load, @ Picker, Thinking, Dynamic Model/Mode, Bg Approval (Issue #358) ----
+  'agent.atPicker.label': 'Reference workspace file or directory',
+  'agent.atPicker.heading': 'Workspace files & folders',
+  'agent.atPicker.matching': 'Matching “{query}”',
+  'agent.atPicker.hint': '↑↓ · ↩',
+  'agent.atPicker.empty': 'No matching files or folders',
+  'agent.atPicker.dirTag': 'Dir',
+  'agent.thinking.streaming': 'Thinking…',
+  'agent.thinking.done': 'Reasoning',
+  'agent.thinking.doneWithDuration': 'Thought for {duration}',
+  'agent.bgApproval.notice': '{engine} has {count} pending approval(s) in background',
+  'agent.bgApproval.action': 'Switch to review',
+  'agent.session.loading': 'Restoring session history…',
+  'antigravity.modelSelectLabel': 'Select Antigravity model',
+  'antigravity.modeSelectLabel': 'Select Antigravity mode',
+
   'antigravity.title': 'Antigravity',
   'antigravity.newSession': 'New Session',
   'antigravity.disconnect': 'Disconnect',

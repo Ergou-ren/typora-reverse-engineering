@@ -462,7 +462,7 @@ function AgentTopbar({ activeEngine, plat }: { activeEngine: AgentEngineId; plat
                       session.sessionId === agy.activeSessionId ? ' is-active' : ''
                     }`}
                     onClick={() => {
-                      selectAntigravitySession(session.sessionId)
+                      selectAntigravitySession(session.sessionId, root, plat)
                       setSessionMenuOpen(false)
                     }}
                   >

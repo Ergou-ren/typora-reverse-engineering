@@ -73,6 +73,23 @@ const zhAgent = {
   'agent.panel.inactivePendingTip': '{engine} 有 {count} 项待审批操作',
   'agent.panel.connectActive': '立即连接当前引擎',
   'agent.panel.noSessions': '暂无会话',
+
+  // ---- Agent Phase 2: Session Load, @ Picker, Thinking, Dynamic Model/Mode, Bg Approval (Issue #358) ----
+  'agent.atPicker.label': '引用工作区文件或目录',
+  'agent.atPicker.heading': '工作区文件与目录',
+  'agent.atPicker.matching': '匹配 “{query}”',
+  'agent.atPicker.hint': '↑↓ 选择 · ↩ 确认',
+  'agent.atPicker.empty': '未找到匹配的文件或目录',
+  'agent.atPicker.dirTag': '目录',
+  'agent.thinking.streaming': '思考中…',
+  'agent.thinking.done': '思考过程',
+  'agent.thinking.doneWithDuration': '已思考 {duration}',
+  'agent.bgApproval.notice': '后台 {engine} 有 {count} 项待审批操作',
+  'agent.bgApproval.action': '切去查看',
+  'agent.session.loading': '正在恢复历史会话…',
+  'antigravity.modelSelectLabel': '选择 Antigravity 模型',
+  'antigravity.modeSelectLabel': '选择 Antigravity 模式',
+
   'antigravity.title': 'Antigravity',
   'antigravity.newSession': '新建会话',
   'antigravity.disconnect': '断开连接',

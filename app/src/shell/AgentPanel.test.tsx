@@ -303,17 +303,27 @@ describe('Unified AgentPanel (Issue #352)', () => {
       })
       expect(host.querySelector('[data-testid="agent-engine-pending-antigravity"]')).not.toBeNull()
 
-      // Switch back to Antigravity -> draft & permission preserved, zero extra connect calls!
+      // Close popover and verify the bottom warm-amber background approval banner switches in 1 click (Issue #358)
+      act(() => {
+        enginePill.click()
+      })
+      const bgBanner = host.querySelector('[data-testid="agent-bg-approval-banner"]')
+      expect(bgBanner).not.toBeNull()
+      expect(bgBanner?.textContent).toContain('Antigravity')
+
+      // Click bottom background approval banner -> switches straight back to Antigravity in 1 click!
       await act(async () => {
         host
-          .querySelector<HTMLButtonElement>('[data-testid="agent-engine-option-antigravity"]')!
+          .querySelector<HTMLButtonElement>('[data-testid="agent-bg-approval-switch-btn"]')!
           .click()
         await Promise.resolve()
       })
+      expect(getUi().activeAgentEngine).toBe('antigravity')
       expect(h.antigravityConnect).toHaveBeenCalledTimes(1)
       expect(h.codexDisconnect).toHaveBeenCalledTimes(0)
       expect(getAntigravityState().composerDraft).toBe('Draft preserved while switching to Codex')
       expect(host.querySelector('[data-testid="agent-inactive-pending-dot"]')).toBeNull()
+      expect(host.querySelector('[data-testid="agent-bg-approval-banner"]')).toBeNull()
 
       // 5. Topbar '+' creates new session for active engine, and session selector switches sessions
       await act(async () => {

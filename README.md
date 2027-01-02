@@ -124,3 +124,13 @@ Use them primarily to understand the probe methodology. Before rerunning, review
 ## Legal and clean-room boundary
 
 This project is for lawful interoperability research and independent reimplementation planning. It does not analyze or bypass Typora licensing/activation. Implementation work should use the behavior specifications and independently written code rather than copying Typora resources or proprietary implementation details.
+
+## License
+
+Copyright (c) 2026-2027 Ergou-ren.
+
+**Pica** is licensed under the **[PolyForm Noncommercial License 1.0.0](LICENSE)** (`PolyForm-Noncommercial-1.0.0`), as recorded in [ADR 0007](docs/adr/0007-project-license.md).
+
+- **Noncommercial use**: Free to use, modify, and redistribute for personal, educational, research, and other noncommercial purposes under the terms of [`LICENSE`](LICENSE).
+- **Commercial use**: Any commercial use requires a separate written commercial license from the copyright holder (`Ergou-ren`).
+- **Third-party software**: Pica bundles permissive third-party dependencies along with approved exceptions (`elkjs` under `EPL-2.0` and `libgit2` under `GPL-2.0-only WITH GCC-exception-2.0`). See [`app/THIRD_PARTY_NOTICES.txt`](app/THIRD_PARTY_NOTICES.txt) for upstream notices and source availability.
